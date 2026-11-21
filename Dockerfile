@@ -24,6 +24,7 @@ ENV MIGRATIONS_DIR=/app/db/migrations \
 # Los tests de integración se saltan aquí (sin PGHOST); el CI los ejecuta aparte.
 FROM base AS test
 COPY tests ./tests
+COPY herramientas ./herramientas
 RUN pip install --no-cache-dir pytest && pytest -q -rs
 
 # Etapa de ejecución (por defecto)
