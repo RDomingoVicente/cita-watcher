@@ -16,21 +16,25 @@ PostgreSQL: la CLI escribe y termina; `vigilar` relee las búsquedas al empezar 
 
 ### Modelo: tres niveles
 
-1. **Titular**: NIE, nombre y nacionalidad (cifrados), identificados por un **alias**. El
-   alias es lo único que aparece en logs, avisos, ficheros y listados.
+1. **Titular**: NIE y nombre (cifrados) y nacionalidad (en claro: no identifica a nadie y
+   se compara con el catálogo `pais_icp`), identificados por un **alias**. El alias es lo
+   único que aparece en logs, avisos, ficheros y listados.
 2. **Búsqueda**: une un alias con un perfil de trámite (p. ej. `burgos-huella-tie`). Un
    alias puede tener varias búsquedas.
 3. **Horario**: días, franja, intervalo y jitter de cada búsqueda, **con vigencia**. Cada
    cambio cierra el horario vigente y abre uno nuevo; el anterior queda en el histórico
-   para saber qué horario regía en cada consulta.
+   para saber qué horario regía en cada consulta. Puede haber como mucho un horario
+   **programado** (con inicio futuro) a la vez.
 
 ### Órdenes
 
 ```
 # Titulares
 cita titular alta                                  # pide alias, NIE, nombre y nacionalidad por consola
-cita titular listar                                # alias, NIE enmascarado (Z12*****X), nacionalidad, nº de búsquedas
-cita titular baja <alias>                          # borra sus datos (DELETE real) y desactiva sus búsquedas
+cita titular listar                                # alias, NIE (Z12*****X) y nombre (M*** G***) enmascarados,
+                                                   # nacionalidad, nº de búsquedas
+cita titular baja <alias>                          # borra sus datos (DELETE real) y desactiva sus búsquedas;
+                                                   # confirmación escribiendo el alias
 
 # Búsquedas
 cita busqueda alta --nombre <n> --perfil <perfil> --titular <alias>   # nace inactiva hasta tener horario
@@ -38,12 +42,17 @@ cita busqueda listar [--titular <alias>]
 cita busqueda activar <n>
 cita busqueda desactivar <n>                       # pausa una búsqueda; conserva titular y horario
 cita busqueda desactivar --titular <alias>         # pausa todas las búsquedas de un alias
-cita busqueda activar --titular <alias>            # reanuda todas las que tengan horario
+cita busqueda activar --titular <alias>            # reanuda todas las que tengan horario (vigente o programado);
+                                                   # las demás se saltan con su motivo
 
 # Horarios
 cita busqueda horario <n> --dias 1-5 --desde 08:00 --hasta 14:30 --intervalo 12 --jitter 4
-                                                   # efectivo desde ahora; --efectivo "AAAA-MM-DD HH:MM" para programarlo
-cita busqueda horarios <n>                         # histórico de horarios con su vigencia
+                                                   # efectivo desde ahora; --efectivo "AAAA-MM-DD HH:MM" (hora de
+                                                   # Madrid, futuro) para programarlo
+cita busqueda horario <n> --cancelar-programado    # borra el horario programado que no llegó a regir
+                                                   # y reabre el anterior
+cita busqueda horarios <n>                         # histórico de horarios con su vigencia y estado
+                                                   # (histórico, vigente, programado)
 ```
 
 `cita` es el script `deploy/cita` del repo, que se copia junto al compose en el NAS:
@@ -66,23 +75,51 @@ Ejemplo completo en el NAS (como root, en /volume1/docker/cita-watcher):
 ### Reglas
 
 - Los datos personales se piden con `input()`, nunca como argumentos (no quedan en el
-  historial ni en `ps`). Antes de guardar se muestran enmascarados y se pide confirmación.
-- `titular baja` pide confirmación escribiendo el alias. Las consultas históricas se
-  conservan con `titular_id` a NULL.
-- Una búsqueda sin horario vigente no se puede activar.
+  historial ni en `ps`). Antes de guardar se muestran y se pide confirmación escribiendo
+  «si»: el NIE enmascarado y el nombre **en claro** (ICP exige que coincida exactamente y
+  lo comprueba quien lo acaba de escribir). Es la única salida con el nombre en claro;
+  nunca en logs ni listados.
+- Alias y nombre de búsqueda: minúsculas, cifras y guiones, hasta 40 caracteres. El alias
+  no puede parecer un número de documento ni contener parte del NIE o del nombre.
+- Un NIE ya dado de alta con otro alias se rechaza.
+- `titular baja` pide confirmación escribiendo el alias. Las búsquedas del titular quedan
+  desactivadas y con `titular_id` a NULL (evento `titular_baja`); las consultas, que
+  apuntan a la búsqueda, se conservan. Una búsqueda sin titular no se puede activar.
+  Tras el commit se ejecuta `VACUUM titular`, que limpia las tuplas muertas pero **no es
+  un borrado seguro** (puede quedar rastro en el WAL, en el disco o en copias): la
+  protección de los datos es el cifrado.
+- Una búsqueda sin horario vigente ni programado no se puede activar.
+- Horarios:
+  - `--efectivo` se interpreta en hora de Madrid y debe ser futuro; las horas inexistentes
+    o ambiguas por el cambio de hora se rechazan.
+  - Si ya hay un horario programado, cualquier nuevo `busqueda horario` se rechaza con un
+    mensaje que indica cómo cancelarlo. `--cancelar-programado` borra esa fila (es el
+    único caso en que se borra un horario) y reabre el que regía antes. Si era el único
+    horario y la búsqueda está activa, se exige desactivarla antes.
 - `--dias` admite rangos y listas ISO (`1-5`, `1,3,5`, `6-7`). `--desde < --hasta` dentro
   del mismo día (no se admiten franjas que crucen la medianoche en la etapa 1).
-- `--intervalo` mínimo 5 (el mínimo global de ICP) y `--jitter` < `--intervalo`.
+- `--intervalo` mínimo 5 (el mínimo global de ICP) y `--jitter` < `--intervalo`. Si
+  `intervalo − jitter` < 5 se avisa (sin bloquear): el cliente de ICP impone el mínimo.
 - Toda orden que cambie titulares, búsquedas u horarios termina con
-  `NOTIFY cita_busquedas` (ver E1.4).
+  `NOTIFY cita_busquedas` (ver E1.4), dentro de la misma transacción: solo se entrega si
+  hay commit. Una orden que no cambia nada (activar una ya activa) no avisa.
+- Todas las órdenes, salvo `migrar`, comprueban antes que el esquema es el que espera la
+  imagen y, si no, terminan con error.
 - Validación al dar de alta:
   - NIE: formato `[XYZ]\d{7}[A-Z]` y letra de control (módulo 23).
   - Nacionalidad: debe existir en el catálogo `pais_icp`, cargado desde el HTML del
-    desplegable de `acEntrada` (fixture). Hasta tenerlo: **no verificado**, texto libre.
-  - Nombre: tal como figura en el documento; se guarda sin normalizar. ICP exige que NIE,
-    nombre y nacionalidad coincidan exactamente.
-- Cifrado: `pgp_sym_encrypt` de pgcrypto con la clave `CITA_CLAVE_DATOS` (`.env`). El
-  descifrado se hace solo en el momento de rellenar `acEntrada`.
+    desplegable de `acEntrada` (fixture), sin distinguir mayúsculas; se guarda con la
+    grafía del catálogo. Mientras el catálogo esté vacío: **no verificado**, texto libre
+    con aviso.
+  - Nombre: tal como figura en el documento; se guarda sin normalizar (solo se quitan los
+    espacios de los extremos). ICP exige que NIE, nombre y nacionalidad coincidan
+    exactamente.
+- Cifrado: `pgp_sym_encrypt` de pgcrypto (AES-256) con la clave `CITA_CLAVE_DATOS`
+  (`.env`, mínimo 16 caracteres). La clave y los datos viajan como parámetros, nunca en el
+  texto del SQL. El descifrado en claro hacia Python se hace solo para rellenar
+  `acEntrada`. `titular listar` descifra y enmascara **dentro de PostgreSQL**: a Python
+  solo llega la máscara. El alta y el listado fallan si la clave no descifra los
+  titulares ya existentes (evita mezclar claves).
 - En logs, notificaciones y ficheros, la búsqueda se identifica por su nombre o por el
   alias del titular, nunca por sus datos.
 
@@ -106,44 +143,61 @@ un tipo nuevo.
 
 ## E1.3 Modelo de datos (migración 0001)
 
+Implementado en `db/migrations/0001_inicial.sql` (paso 1a). Resumen:
+
 ```sql
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS btree_gist;       -- para el EXCLUDE de busqueda_horario
 
-titular        (id, alias UNIQUE, nie_cif bytea, nombre_cif bytea, nacionalidad, creado)
+titular        (id, alias UNIQUE, nie_cif bytea, nombre_cif bytea, nacionalidad (en claro), creado)
 busqueda       (id, nombre UNIQUE, perfil, titular_id → titular ON DELETE SET NULL,
-                activa, creada, ultima_consulta timestamptz)
+                activa, creada, ultima_consulta timestamptz;
+                CHECK (NOT activa OR titular_id IS NOT NULL))
 busqueda_evento (id, busqueda_id, instante, evento CHECK ('alta','activada','desactivada',
                 'titular_baja'), origen)          -- histórico de activaciones y pausas
-busqueda_horario (id, busqueda_id, vigencia tstzrange '[)', dias smallint[] (ISO 1–7),
-                desde time, hasta time, intervalo_min CHECK >= 5, jitter_min CHECK < intervalo_min;
+busqueda_horario (id, busqueda_id, vigencia tstzrange '[)' con inicio finito,
+                dias smallint[] CHECK (dias <@ '{1,2,3,4,5,6,7}'::smallint[] AND cardinality(dias) > 0),
+                desde time, hasta time CHECK (desde < hasta), intervalo_min CHECK >= 5,
+                jitter_min CHECK (>= 0 AND < intervalo_min), creado;
                 EXCLUDE USING gist (busqueda_id WITH =, vigencia WITH &&))
-consulta.horario_id → busqueda_horario           -- qué horario regía en cada consulta
-consulta       (id bigserial, busqueda_id, inicio, fin timestamptz, estado text CHECK,
-                paso_alcanzado, ip_salida inet, asn int, support_id, mensaje, html_ref,
-                detalle jsonb)
-cita_ofertada  (consulta_id, oficina, fecha date NULL, hora time NULL, texto)
+consulta       (id bigint identity, busqueda_id, horario_id → busqueda_horario (qué horario
+                regía; NULL en una prueba sin horario), inicio, fin timestamptz,
+                estado text CHECK (los 8 estados), paso_alcanzado, ip_salida inet, asn int,
+                support_id, mensaje, html_ref, detalle jsonb)
+cita_ofertada  (id, consulta_id, oficina, fecha date NULL, hora time NULL, texto)
 sesion_reserva (consulta_id PK, abierta, cerrada timestamptz,
                 resultado CHECK ('confirmada','sin_confirmacion','cancelada'), dir_capturas)
 cita_reservada (id, consulta_id, localizador, fecha_cita, hora_cita, oficina, reservada,
                 origen CHECK ('detector','manual'))
 breaker_evento (id, abierto, cerrado timestamptz, causa, espera interval)
 pais_icp       (nombre PK)
-schema_migrations (version, aplicada, hash)
+schema_migrations (version, nombre, hash, aplicada)  -- la crea `migrar`
 
--- Vistas (legibles por cita_ro; base para Grafana en la etapa 2):
-v_consulta              -- consulta + búsqueda + perfil, hora local
-v_disponibilidad_franja -- día de la semana × tramo de 15 min (Europe/Madrid): n, n_hay_cita, %
-v_cita_reservada
+-- Vistas (legibles por cita_ro; base para Grafana en la etapa 2). Exponen el alias del
+-- titular, nunca un campo cifrado:
+v_consulta              -- consulta + búsqueda + perfil + alias, hora local, duración
+v_disponibilidad_franja -- búsqueda × día de la semana × tramo de 15 min (Europe/Madrid):
+                        -- n, n_hay_cita, pct_hay_cita; solo consultas concluyentes
+                        -- (SIN_CITA o HAY_CITA)
+v_cita_reservada        -- cita_reservada + búsqueda + alias
 ```
 
 `consulta` tiene una fila por ciclo, sea cual sea el estado, incluido `PREVIA_FALLIDA`.
-`titular` no es legible por `cita_ro`.
+`titular` no es legible por `cita_ro`. Los permisos de `cita_ro` se conceden tabla a tabla,
+sin `ALTER DEFAULT PRIVILEGES`, para que ninguna tabla con datos personales quede legible
+por accidente: cada migración nueva concede los suyos, y un test comprueba que `cita_ro`
+lee todas las tablas y vistas salvo `titular` y no puede escribir en ninguna.
+
+Migraciones: `migrar` guarda el sha256 de cada fichero (con finales de línea normalizados)
+y se niega a migrar si una migración aplicada ha cambiado o si la base tiene migraciones
+que la imagen no conoce. No se migra al arrancar (ver `deploy/README.md`).
 
 La vigencia de los horarios es `tstzrange` y no `daterange` (a diferencia de los
 parámetros de energia-monitor) porque en la fase de focalización se cambia el horario
 dentro del mismo día. Cambiar un horario es una transacción: cerrar el vigente en el
 instante efectivo y abrir el nuevo desde ese instante. El EXCLUDE garantiza que nunca hay
-dos vigentes a la vez.
+dos vigentes a la vez. Como un horario solo se cierra al abrir el siguiente (o se reabre al
+cancelar el programado), el último horario de una búsqueda siempre queda abierto.
 
 ## E1.4 Ciclo de vigilancia (`vigilar`)
 
@@ -253,11 +307,13 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 
 - **1a. Esqueleto y datos:** repo, Dockerfile, CI, compose, `deploy/cita`, migración
   0001, `migrar`, CLI completa de titulares, búsquedas (incluido `--titular`) y horarios
-  con vigencia, cifrado y `NOTIFY cita_busquedas`. Tests: letra de control del NIE,
-  cifrado de ida y vuelta, enmascarado, cambio de horario (cierre y apertura sin solape,
-  efectivo futuro), activar sin horario rechazado, `titular baja` borra los datos y
-  conserva las consultas con `titular_id` NULL, y que ningún listado ni log contiene el
-  NIE o el nombre en claro.
+  con vigencia, cifrado y `NOTIFY cita_busquedas`; `vigilar` provisional (solo escucha
+  los avisos y registra el plan) y `salud` (base y esquema). Tests: letra de control del
+  NIE, cifrado de ida y vuelta, enmascarado, cambio de horario (cierre y apertura sin
+  solape, efectivo futuro, cancelación del programado), activar sin horario rechazado,
+  `titular baja` borra los datos y deja sus búsquedas con `titular_id` NULL conservando
+  sus consultas, y que ningún listado ni log contiene el NIE o el nombre en claro.
+  **Hecho; pendiente de revisión.**
 - **1b. ICP sin red:** cliente con lista cerrada, perfiles, flujo con Playwright contra
   fixtures (`page.route`), clasificador con `html.parser`, ofuscación y test de «sin datos
   personales en logs».

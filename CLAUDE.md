@@ -14,7 +14,9 @@ Antes de cualquier cambio, leer:
 ## Estado
 
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
-  que se revisan uno a uno. Ninguno empezado.
+  que se revisan uno a uno. **1a hecho, pendiente de revisión**; 1b–1e sin empezar.
+- `vigilar` es provisional hasta el 1c: no contacta con ICP, solo escucha
+  `cita_busquedas` y registra el plan.
 
 ## Estructura
 
@@ -30,7 +32,8 @@ Antes de cualquier cambio, leer:
 ## Comandos
 
 - Tests (igual que en CI):   docker build --target test .
-- Tests en local:            pip install -e .[test] && pytest
+- Tests en local:            pip install -e .[test] && pytest   (integración: con PGHOST/PGPORT/PGUSER/PGPASSWORD)
+- Migrar (a mano, tras copia): docker compose run --rm watcher python -m cita_watcher migrar
 - Imagen de ejecución:       docker build -t cita-watcher:dev .
 - CLI:                       python -m cita_watcher <orden>   (ver docs/tareas/etapa-1-monitor.md)
 
