@@ -71,9 +71,20 @@ def orden_titular_listar(_: argparse.Namespace) -> int:
     print(
         _tabla(
             ["alias", "nie", "nombre", "nacionalidad", "búsquedas"],
-            [(f.alias, f.nie_mascara, f.nombre_mascara, f.nacionalidad, f.busquedas) for f in filas],
+            [
+                (
+                    f.alias,
+                    f.nie_mascara,
+                    f.nombre_mascara,
+                    f.nacionalidad if f.nacionalidad_en_catalogo else f"{f.nacionalidad} (!)",
+                    f.busquedas,
+                )
+                for f in filas
+            ],
         )
     )
+    if not all(f.nacionalidad_en_catalogo for f in filas):
+        print("(!) nacionalidad que no figura en pais_icp: ICP no la aceptará; dar de baja y de alta de nuevo")
     return 0
 
 

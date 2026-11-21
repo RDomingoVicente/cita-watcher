@@ -54,30 +54,46 @@ Harbor 9443, PostgreSQL de energía 5434. 8422, 8423 y 5435 confirmados libres
 
 ## Flujo de ICP
 
-Verificado con capturas del 20 y 21/11/2026 (Burgos, toma de huellas). Falta el HTML real
-de cada página: los selectores no están verificados hasta tener las fixtures.
+Verificado con el HTML real de cada página (tests/fixtures/icp/, ofuscado) y con un HAR
+del recorrido manual del 21/11/2026 (docs/icp-peticiones.md; el HAR queda fuera del
+repo). Burgos, toma de huellas.
 
-| # | Página | Acción | Verificado |
+| # | Página | Acción | Destino real |
 |---|---|---|---|
-| 1 | `index.html` | Seleccionar provincia («PROVINCIAS DISPONIBLES») → Aceptar | Captura |
-| 2 | `citar` | Oficina («Selecciona Oficina») y trámite en el desplegable de su grupo → Aceptar | Captura |
-| 3 | `acInfo` | Página informativa larga → botón de continuar al final | Captura parcial: falta el botón |
-| 4 | `acEntrada` | Tipo de documento N.I.E., NIE, nombre y apellidos, país de nacionalidad → Aceptar | Captura |
-| 5 | `acValidarEntrada` | Opciones: Solicitar Cita, Consultar, Anular, Salir → **Solicitar Cita** | Captura |
-| 6 | `acCitar` | Resultado («Paso 1 de 5») | Captura del caso sin citas |
+| 1 | `index.html` | `select#form` (las opciones son URLs; Burgos `/icpplus/citar?p=9&locale=es`) → `#btnAceptar` | `GET citar` |
+| 2 | `citar` | `#sede` 99 «Cualquier oficina» (ya seleccionada) y trámite 4010 en el desplegable con etiqueta «TRÁMITES POLICÍA NACIONAL» → `#btnAceptar` | `POST acInfo` |
+| 3 | `acInfo` | `#btnEntrar` («Presentación sin Cl@ve»). `#btnAccesoClave` nunca | `POST acEntrada` |
+| 4 | `acEntrada` | `#rdbTipoDocNie`, `#txtIdCitado`, `#txtDesCitado` (en mayúsculas), `#txtPaisNac` por código → `#btnEnviar` | `POST acValidarEntrada` |
+| 5 | `acValidarEntrada` | `#btnEnviar` «Solicitar Cita» | `POST acCitar` (directo) |
+| 6 | `acCitar` | Resultado («Paso 1 de 5») | — |
 
-Pasos 2 a 5 de la reserva (tras `HAY_CITA`): **no vistos**. Es probable que pidan
-teléfono y correo y, en algunas provincias, un código por SMS. Los recorre la persona.
+Además:
+
+- Al elegir trámite en `citar`, `cargaMensajesTramite()` hace `POST muestraMensajesTramite`
+  (parámetro `tramite`; devuelve un `div#divMensajesTramite`). Es la única petición en
+  segundo plano de ICP fuera de `/TSPD/`; la lista cerrada la admite solo así.
+- `cargaTramites()` (cambio de oficina) **no** es AJAX: envía el formulario a un destino
+  que el HAR no muestra. El flujo no toca la oficina si ya está seleccionada.
+- El challenge de F5 aparece en la primera carga de `index.html`, carga `/TSPD/` en un
+  iframe y sondea `127.0.0.1:8888` (lo bloquea la lista cerrada). Las páginas cargan
+  google-analytics y jsdelivr, que también se bloquean.
+- `acValidarEntrada` y `acCitar` muestran la línea «Identidad del usuario de cita» con el
+  nombre y el NIE del titular: el clasificador la excluye y la ofuscación la sustituye.
+- Las páginas hacen `history.forward(1)`: nunca se navega hacia atrás.
+
+Pasos 2 a 5 de la reserva (tras `HAY_CITA`): **no vistos**. El script de `acCitar` sugiere
+un `select#idSede` y el destino `acVerFormulario`. Es probable que pidan teléfono y correo
+y, en algunas provincias, un código por SMS. Los recorre la persona.
 
 ## Estados del clasificador
 
 | Estado | Señal | Verificado |
 |---|---|---|
-| `SIN_CITA` | Texto «En este momento no hay citas disponibles» (variantes: «…para la reserva sin cl@ve», con o sin la línea de Cl@ve) | Captura |
-| `HAY_CITA` | `acCitar` con selección de oficina o franjas | No |
-| `WAF_RECHAZO` | «The requested URL was rejected» + `support ID` | No (patrón conocido de F5) |
-| `CAPTCHA` | Presencia de captcha | No |
-| `SESION_CADUCADA` | Aviso de sesión caducada o vuelta a `index` | No |
+| `SIN_CITA` | Texto «En este momento no hay citas disponibles» en el bloque «Información» (variantes: «…para la reserva sin cl@ve», con o sin la línea de Cl@ve) | Fixture |
+| `HAY_CITA` | `acCitar` con `select#idSede` con opciones | No |
+| `WAF_RECHAZO` | «The requested URL was rejected» + `support ID`; o challenge de F5 que sigue presente tras ~15 s (`detalle.tipo = 'challenge_f5'`) | Challenge: fixture. Rechazo: no |
+| `CAPTCHA` | Widget visible (imagen, campo o `g-recaptcha`); el campo oculto `alert_captcha` de todas las páginas no cuenta | No |
+| `SESION_CADUCADA` | Aviso explícito de sesión caducada o vuelta a `index` (nunca «caducad» suelto: está en `acInfo`) | No |
 | `ERROR_RED` | Timeout, DNS, TLS | — |
 | `PREVIA_FALLIDA` | Comprobación de salida no superada (no se toca ICP) | — |
 | `DESCONOCIDO` | Cualquier otra cosa | — |

@@ -129,17 +129,26 @@ Ejemplo completo en el NAS (como root, en /volume1/docker/cita-watcher):
 
 ```toml
 id = "burgos-huella-tie"
-provincia = "Burgos"
-oficina = "Cualquier oficina"
+provincia = "Burgos"               # texto de la opción en index.html
 grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
-tramite = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
 documento = "nie"
 campos = ["nie", "nombre", "nacionalidad"]
+
+[oficina]
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]
+codigo = "4010"
+texto = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
 ```
 
-Las opciones de los desplegables se eligen por su texto visible, no por posición. Un
-trámite nuevo es un perfil más sus fixtures; solo se toca código si aparece una página de
-un tipo nuevo.
+Cada desplegable se selecciona por código (el `value` de la opción) y se verifica su texto
+visible; si no coinciden, `DESCONOCIDO` antes de enviar nada. El grupo del trámite se
+localiza por la etiqueta visible de su desplegable («TRÁMITES POLICÍA NACIONAL»), no por su
+índice. La nacionalidad se selecciona por el código de `pais_icp`. Un trámite nuevo es un
+perfil más sus fixtures; solo se toca código si aparece una página de un tipo nuevo. Solo
+se admite el prefijo `/icpplus/` hasta tener fixtures de otras provincias.
 
 ## E1.3 Modelo de datos (migración 0001)
 
@@ -170,7 +179,8 @@ sesion_reserva (consulta_id PK, abierta, cerrada timestamptz,
 cita_reservada (id, consulta_id, localizador, fecha_cita, hora_cita, oficina, reservada,
                 origen CHECK ('detector','manual'))
 breaker_evento (id, abierto, cerrado timestamptz, causa, espera interval)
-pais_icp       (nombre PK)
+pais_icp       (codigo PK, nombre UNIQUE)            -- 0002: 205 países de acEntrada
+icp_recorrido  (id, inicio, origen CHECK ('vigilar','probar'), busqueda_id)  -- 0002
 schema_migrations (version, nombre, hash, aplicada)  -- la crea `migrar`
 
 -- Vistas (legibles por cita_ro; base para Grafana en la etapa 2). Exponen el alias del
@@ -321,9 +331,17 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 - **1b. ICP sin red:** cliente con lista cerrada, perfiles, flujo con Playwright contra
   fixtures (`page.route`), clasificador con `html.parser`, ofuscación y test de «sin datos
   personales en logs».
-  - **Requisito del usuario:** guardar el HTML de cada página (Ctrl+S, «solo HTML») de un
-    recorrido real: `index`, `citar`, `acInfo`, `acEntrada`, `acValidarEntrada` y
-    `acCitar` sin citas.
+  - ~~**Requisito del usuario:** HTML de cada página y HAR del recorrido manual.~~ Hecho
+    (fixtures en tests/fixtures/icp/, .js extraídos con `herramientas/extraer_har.py`,
+    secuencia en docs/icp-peticiones.md).
+  - **Hecho (sin commit):** migración 0002 (`pais_icp` con código y nombre,
+    `icp_recorrido` para el intervalo mínimo global en PostgreSQL), perfil con código y
+    texto, lista cerrada (`icp/urls.py`), cliente (`icp/cliente.py`), análisis de páginas,
+    clasificador, ofuscación y sus tests; reglas estáticas (sin `go_back`, `reload`,
+    scripts de inicio, stealth ni proxies).
+  - **Pendiente:** flujo con los botones reales (`icp/flujo.py`) contra las fixtures y
+    los .js, espera del challenge de F5 (~15 s) y test de «sin datos personales» del
+    recorrido completo.
 - **1c. Vigilancia:** comprobación previa, planificador, breaker, registro en `consulta`,
   `vigilar`, `probar` y `salud`.
 - **1d. Avisos y sesión:** stack ntfy, notificador, resumen diario, noVNC con TLS, sesión de
@@ -349,7 +367,7 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 
 ## Pendiente del usuario
 
-- HTML de las seis páginas (paso 1b) y del desplegable de nacionalidades.
+- ~~HTML de las seis páginas (paso 1b) y del desplegable de nacionalidades.~~ Hecho.
 - ~~Confirmar que 8422, 8423 y 5435 están libres en el NAS.~~ Confirmado (21/11/2026).
 - ~~Crear el proyecto `cita` en Harbor y las variables y secretos del repo en Gitea.~~ Hecho
   (robot `robot$cita+ci`).

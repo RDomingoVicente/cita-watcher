@@ -89,7 +89,6 @@ def test_cancelar_en_la_confirmacion(conn: psycopg.Connection) -> None:
 
 
 def test_nacionalidad_con_catalogo(conn: psycopg.Connection) -> None:
-    conn.execute("INSERT INTO pais_icp VALUES ('MARRUECOS'), ('COLOMBIA')")
     with pytest.raises(ErrorUsuario, match="demasiados intentos"):
         titulares.alta_interactiva(
             conn, CLAVE, respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "Marruecos.", "Atlantis", "x"),
@@ -97,6 +96,20 @@ def test_nacionalidad_con_catalogo(conn: psycopg.Connection) -> None:
         )
     alta_titular(conn, nacionalidad="marruecos")
     assert titulares.descifrar(conn, CLAVE, "tf").nacionalidad == "MARRUECOS"
+    assert titulares.codigo_pais(conn, "MARRUECOS") == "348"
+    # También por código del desplegable.
+    alta_titular(conn, alias="otro", nie="X1234567L", nombre="Otra Persona", nacionalidad="212")
+    assert titulares.descifrar(conn, CLAVE, "otro").nacionalidad == "COLOMBIA"
+
+
+def test_listar_marca_nacionalidad_fuera_del_catalogo(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    assert titulares.listar(conn, CLAVE)[0].nacionalidad_en_catalogo
+    # Titular dado de alta antes de la 0002 con texto libre.
+    conn.execute("UPDATE titular SET nacionalidad = 'Marruecos (texto libre)'")
+    [fila] = titulares.listar(conn, CLAVE)
+    assert not fila.nacionalidad_en_catalogo
+    assert titulares.codigo_pais(conn, fila.nacionalidad) is None
 
 
 def test_baja_confirmacion_incorrecta_no_borra(conn: psycopg.Connection) -> None:

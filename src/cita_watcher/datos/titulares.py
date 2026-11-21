@@ -58,6 +58,7 @@ class FilaTitular:
     nombre_mascara: str
     nacionalidad: str
     busquedas: int
+    nacionalidad_en_catalogo: bool = True
 
 
 def validar_alias(alias: str) -> str:
@@ -93,8 +94,18 @@ def _alias_con_nie(conn: psycopg.Connection, clave: str, nie: str) -> str | None
 
 
 def paises(conn: psycopg.Connection) -> dict[str, str]:
-    """Catálogo pais_icp: {nombre en minúsculas: nombre tal cual}."""
-    return {f[0].casefold(): f[0] for f in conn.execute("SELECT nombre FROM pais_icp")}
+    """Catálogo pais_icp: {nombre o código en minúsculas: nombre tal cual}."""
+    catalogo: dict[str, str] = {}
+    for codigo, nombre in conn.execute("SELECT codigo, nombre FROM pais_icp"):
+        catalogo[nombre.casefold()] = nombre
+        catalogo[codigo] = nombre
+    return catalogo
+
+
+def codigo_pais(conn: psycopg.Connection, nacionalidad: str) -> str | None:
+    """Código del desplegable txtPaisNac de acEntrada para esa nacionalidad."""
+    fila = conn.execute("SELECT codigo FROM pais_icp WHERE nombre = %s", (nacionalidad,)).fetchone()
+    return fila[0] if fila else None
 
 
 def _preguntar_hasta_valido(
@@ -122,6 +133,8 @@ def alta_interactiva(
     escribir = escribir or print
     comprobar_clave(conn, clave)
     catalogo = paises(conn)
+    if not catalogo:
+        raise ErrorConfiguracion("catálogo pais_icp vacío: ¿falta migrar?")
 
     def validar_alias_nuevo(texto: str) -> str:
         alias = validar_alias(texto)
@@ -141,11 +154,9 @@ def alta_interactiva(
         nacionalidad = texto.strip()
         if not nacionalidad:
             raise ErrorUsuario("la nacionalidad no puede estar vacía")
-        if catalogo:
-            if nacionalidad.casefold() not in catalogo:
-                raise ErrorUsuario("esa nacionalidad no figura en el desplegable de ICP (pais_icp)")
-            return catalogo[nacionalidad.casefold()]
-        return nacionalidad
+        if nacionalidad.casefold() not in catalogo:
+            raise ErrorUsuario("esa nacionalidad no figura en el desplegable de ICP (pais_icp)")
+        return catalogo[nacionalidad.casefold()]
 
     escribir("Alta de titular. Escribe los datos tal como figuran en el documento.")
     alias = _preguntar_hasta_valido(preguntar, escribir, "Alias: ", validar_alias_nuevo)
@@ -156,9 +167,9 @@ def alta_interactiva(
     nombre = _preguntar_hasta_valido(
         preguntar, escribir, "Nombre y apellidos (como en el documento): ", validar_nombre
     )
-    if not catalogo:
-        escribir("  Aviso: catálogo de nacionalidades de ICP sin cargar; texto libre (no verificado).")
-    nacionalidad = _preguntar_hasta_valido(preguntar, escribir, "Nacionalidad (como en ICP): ", validar_nacionalidad)
+    nacionalidad = _preguntar_hasta_valido(
+        preguntar, escribir, "Nacionalidad (nombre o código, como en ICP): ", validar_nacionalidad
+    )
 
     intentos = 0
     while alias_revela_datos(alias, nie, nombre):
@@ -205,7 +216,8 @@ def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
         filas = conn.execute(
             f"""
             SELECT t.alias, {SQL_NIE_MASCARA}, {SQL_NOMBRE_MASCARA}, t.nacionalidad,
-                   (SELECT count(*) FROM busqueda b WHERE b.titular_id = t.id)
+                   (SELECT count(*) FROM busqueda b WHERE b.titular_id = t.id),
+                   EXISTS (SELECT 1 FROM pais_icp p WHERE p.nombre = t.nacionalidad)
             FROM titular t
             CROSS JOIN LATERAL (
                 SELECT pgp_sym_decrypt(t.nie_cif, %(clave)s)    AS nie,
@@ -274,7 +286,7 @@ def baja(
 
 
 def descifrar(conn: psycopg.Connection, clave: str, alias: str) -> DatosTitular:
-    """Datos en claro del titular. Solo para rellenar acEntrada (paso 1b) y los tests."""
+    """Datos en claro del titular. Solo para rellenar acEntrada y para ofuscar."""
     try:
         fila = conn.execute(
             """

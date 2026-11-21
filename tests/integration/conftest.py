@@ -31,7 +31,7 @@ NACIONALIDAD_FICTICIA = "MARRUECOS"
 
 TABLAS_DATOS = [
     "cita_reservada", "sesion_reserva", "cita_ofertada", "consulta", "busqueda_horario",
-    "busqueda_evento", "busqueda", "titular", "breaker_evento", "pais_icp",
+    "busqueda_evento", "busqueda", "titular", "breaker_evento", "icp_recorrido",
 ]
 
 

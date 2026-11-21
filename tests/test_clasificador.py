@@ -1,0 +1,122 @@
+import pytest
+
+from cita_watcher.icp import clasificador as c
+from cita_watcher.icp.pagina import analizar
+
+from .fixtures_icp import NIE, NOMBRE, con_titular, leer
+
+PAGINAS = ["index.html", "citar", "acInfo", "acEntrada", "acValidarEntrada"]
+
+
+@pytest.mark.parametrize("pagina", [*PAGINAS, "acCitar"])
+def test_identifica_cada_fixture(pagina: str) -> None:
+    assert c.identificar(analizar(leer(pagina))) == pagina
+
+
+@pytest.mark.parametrize("pagina", PAGINAS)
+def test_pagina_esperada_continua(pagina: str) -> None:
+    r = c.clasificar(analizar(leer(pagina)), pagina)
+    assert (r.estado, r.pagina) == (None, pagina)
+
+
+def test_sin_cita() -> None:
+    r = c.clasificar(analizar(leer("acCitar")), "acCitar")
+    assert r.estado == c.SIN_CITA
+    assert r.mensaje is not None and r.mensaje.startswith("En este momento no hay citas disponibles")
+    assert "CL@VE" in r.mensaje  # la línea «sí hay con Cl@ve» se guarda para análisis
+    assert "NOMBRE PRUEBA" not in r.mensaje and "Z0000000M" not in r.mensaje
+
+
+def test_challenge_f5_persistente_es_waf_rechazo() -> None:
+    r = c.clasificar(analizar(leer("challenge_f5")), "index.html")
+    assert (r.estado, r.detalle["tipo"], r.support_id) == (c.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
+
+
+def test_rechazo_waf() -> None:
+    html = (
+        "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. "
+        "Please consult with your administrator.<br><br>Your support ID is: 1234567890123456789"
+        "<br><br><a href='javascript:history.back();'>[Go Back]</a></body></html>"
+    )
+    r = c.clasificar(analizar(html), "acCitar")
+    assert (r.estado, r.detalle["tipo"], r.support_id) == (c.WAF_RECHAZO, "rechazo", "1234567890123456789")
+
+
+@pytest.mark.parametrize("pagina", [*PAGINAS, "acCitar"])
+def test_alert_captcha_oculto_no_es_captcha(pagina: str) -> None:
+    html = leer(pagina)
+    assert "alert_captcha" in html
+    assert c.clasificar(analizar(html), pagina).estado != c.CAPTCHA
+
+
+@pytest.mark.parametrize(
+    "widget",
+    [
+        '<img id="imgCaptcha" src="/icpplus/captcha.jpg">',
+        '<input type="text" name="txtCaptcha">',
+        '<div class="g-recaptcha" data-sitekey="x"></div>',
+        '<iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>',
+    ],
+)
+def test_captcha_visible(widget: str) -> None:
+    html = leer("acEntrada").replace("</form>", widget + "</form>", 1)
+    assert c.clasificar(analizar(html), "acEntrada").estado == c.CAPTCHA
+
+
+def test_caducado_en_acinfo_no_es_sesion_caducada() -> None:
+    html = leer("acInfo")
+    assert "caducado" in html
+    assert c.clasificar(analizar(html), "acInfo").estado is None
+
+
+def test_aviso_de_sesion_caducada() -> None:
+    html = leer("acCitar").replace("En este momento no hay citas disponibles", "Su sesión ha caducado")
+    assert c.clasificar(analizar(html), "acCitar").estado == c.SESION_CADUCADA
+
+
+def test_vuelta_a_index_es_sesion_caducada() -> None:
+    r = c.clasificar(analizar(leer("index.html")), "acEntrada")
+    assert (r.estado, r.detalle["tipo"]) == (c.SESION_CADUCADA, "vuelta_a_index")
+
+
+def test_pagina_inesperada_es_desconocido() -> None:
+    r = c.clasificar(analizar(leer("acInfo")), "acEntrada")
+    assert r.estado == c.DESCONOCIDO
+    assert r.detalle == {"motivo": "página inesperada", "esperada": "acEntrada", "identificada": "acInfo"}
+    assert c.clasificar(analizar("<html><body>Error 500</body></html>"), "citar").estado == c.DESCONOCIDO
+
+
+def test_hay_cita_supuesto_no_verificado() -> None:
+    selector = (
+        '<select id="idSede"><option value="">Selecciona</option>'
+        '<option value="4">CNP COMISARIA BURGOS, Avenida Castilla y León, 3, BURGOS</option></select>'
+    )
+    html = leer("acCitar").replace(
+        '<p class="mf-msg__info">En este momento no hay citas disponibles para la reserva sin cl@ve.',
+        selector + "<p>",
+    )
+    r = c.clasificar(analizar(html), "acCitar")
+    assert r.estado == c.HAY_CITA
+    assert r.ofertas == ["CNP COMISARIA BURGOS, Avenida Castilla y León, 3, BURGOS"]
+    assert r.detalle == {"verificado": False}
+
+
+def test_accitar_sin_senal_es_desconocido() -> None:
+    html = leer("acCitar").replace("En este momento no hay citas disponibles", "Mensaje nuevo de ICP")
+    assert c.clasificar(analizar(html), "acCitar").estado == c.DESCONOCIDO
+
+
+@pytest.mark.parametrize("pagina", ["acValidarEntrada", "acCitar"])
+def test_identidad_nunca_en_texto_ni_mensaje(pagina: str) -> None:
+    p = analizar(con_titular(pagina))
+    assert p.identidad
+    for texto in (p.texto, c.clasificar(p, "acCitar").mensaje or "", c.clasificar(p, "citar").mensaje or ""):
+        assert NIE not in texto and "QUINTANILLA" not in texto.upper()
+    assert NOMBRE  # usado
+
+
+def test_mensaje_de_pagina_desconocida_sin_identidad() -> None:
+    html = con_titular("acValidarEntrada").replace("Solicitar Cita", "Otra cosa")
+    r = c.clasificar(analizar(html), "acValidarEntrada")
+    assert r.estado == c.DESCONOCIDO
+    assert NIE not in (r.mensaje or "") and "QUINTANILLA" not in (r.mensaje or "")

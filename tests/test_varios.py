@@ -1,32 +1,15 @@
-"""Perfiles, ficheros de migración, repr seguro y validación de argumentos sin base."""
+"""Ficheros de migración, repr seguro y validación de argumentos sin base."""
 
 from pathlib import Path
 
 import pytest
 
-from cita_watcher import cli, db, perfiles
+from cita_watcher import cli, db
 from cita_watcher.datos.titulares import DatosTitular
-from cita_watcher.errores import ErrorMigracion, ErrorUsuario
+from cita_watcher.errores import ErrorMigracion
 
 RAIZ = Path(__file__).resolve().parents[1]
-PERFILES = RAIZ / "perfiles"
 MIGRACIONES = RAIZ / "db" / "migrations"
-
-
-def test_perfil_existente() -> None:
-    datos = perfiles.cargar("burgos-huella-tie", PERFILES)
-    assert datos["provincia"] == "Burgos"
-    assert datos["grupo_tramite"] == "policia"
-
-
-def test_perfil_inexistente(tmp_path: Path) -> None:
-    with pytest.raises(ErrorUsuario, match="no existe el perfil"):
-        perfiles.cargar("no-existe", PERFILES)
-    with pytest.raises(ErrorUsuario, match="no válido"):
-        perfiles.cargar("../etc/passwd", PERFILES)
-    (tmp_path / "otro.toml").write_text('id = "distinto"\n', encoding="utf-8")
-    with pytest.raises(ErrorUsuario, match="declara id"):
-        perfiles.cargar("otro", tmp_path)
 
 
 def test_migraciones_nombres_y_hash(tmp_path: Path) -> None:

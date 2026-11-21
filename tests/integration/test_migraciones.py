@@ -52,7 +52,7 @@ def test_migracion_pendiente_para_vigilar_y_salud(
 def test_base_mas_nueva_que_la_imagen(conn: psycopg.Connection, tmp_path: Path) -> None:
     vacio = tmp_path / "vacio"
     vacio.mkdir()
-    assert db.estado_migraciones(conn, vacio).desconocidas == ["0001"]
+    assert db.estado_migraciones(conn, vacio).desconocidas == ["0001", "0002"]
     with pytest.raises(ErrorMigracion, match="ausentes en la imagen"):
         db.migrar(conn, vacio)
 

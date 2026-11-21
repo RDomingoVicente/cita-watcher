@@ -1,0 +1,131 @@
+"""Lista cerrada de URLs de ICP (CLAUDE.md, «Reglas para ICP»).
+
+Toda petición del navegador pasa por `decidir`, que la clasifica en:
+
+- PERMITIR: navegación a una página de la lista o recurso del mismo origen.
+- BLOQUEAR: se aborta sin más (terceros, peticiones en segundo plano desconocidas).
+- VIOLACION: navegación de documento fuera de la lista. Se aborta y el recorrido se
+  detiene (clasificar, registrar y parar).
+
+Solo se admite el prefijo /icpplus/ (Burgos) hasta tener fixtures de otras provincias,
+que usan /icpco/, /icpplustie/, /icpplustieb/ o /icpplustiem/.
+
+Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
+
+- Todas las navegaciones son de la lista; «Solicitar Cita» va directamente a acCitar.
+- La única petición en segundo plano de ICP fuera de /TSPD/ es POST muestraMensajesTramite
+  desde citar (al elegir trámite). Se admite solo así: POST, en segundo plano y con la
+  pestaña en citar. Como navegación se rechaza.
+- El challenge de F5 carga /TSPD/ como documento en un iframe de index.html: se admite
+  solo en un marco secundario, nunca como navegación principal.
+- cargaTramites() (cambio de oficina en citar) no hace AJAX: envía el formulario a un
+  destino no visto en el HAR. El flujo no cambia la oficina si ya está seleccionada.
+"""
+
+from __future__ import annotations
+
+import enum
+import re
+from urllib.parse import unquote, urlsplit
+
+HOST = "icp.administracionelectronica.gob.es"
+ORIGEN = f"https://{HOST}"
+PREFIJOS_ADMITIDOS = ("/icpplus/",)
+PREFIJO = PREFIJOS_ADMITIDOS[0]
+URL_INDEX = f"{ORIGEN}{PREFIJO}index.html"
+
+# Páginas del recorrido de vigilancia, en orden.
+PAGINAS = ("index.html", "citar", "acInfo", "acEntrada", "acValidarEntrada", "acCitar")
+
+# Rutas del mismo origen fuera del prefijo que el WAF necesita (challenge de F5).
+RUTAS_WAF = ("/TSPD/",)
+
+# Peticiones en segundo plano admitidas: (página, método, página desde la que se lanza).
+SEGUNDO_PLANO = {("muestraMensajesTramite", "POST", "citar")}
+
+# Parámetro de ruta de sesión de Java (p. ej. «resources/js/a.js;jsessionid=…»).
+PATRON_JSESSIONID = re.compile(r";jsessionid=[^/?#]*", re.IGNORECASE)
+
+# Nunca, en ningún modo: Cl@ve y certificado digital.
+PATRON_PROHIBIDO = re.compile(r"cl@ve|clave|certificado|pasarela", re.IGNORECASE)
+
+# Tipos de recurso de Playwright (request.resource_type).
+TIPOS_DOCUMENTO = {"document"}
+TIPOS_SEGUNDO_PLANO = {"xhr", "fetch", "eventsource", "websocket", "beacon", "ping"}
+
+
+class Decision(enum.Enum):
+    PERMITIR = "permitir"
+    BLOQUEAR = "bloquear"
+    VIOLACION = "violacion"
+
+
+def _ruta_icp(url: str) -> str | None:
+    """Ruta dentro del prefijo admitido (sin ;jsessionid ni query), o None."""
+    partes = urlsplit(url)
+    if partes.scheme != "https" or partes.netloc != HOST:
+        return None
+    ruta = PATRON_JSESSIONID.sub("", partes.path)
+    for prefijo in PREFIJOS_ADMITIDOS:
+        if ruta.startswith(prefijo):
+            return ruta[len(prefijo):]
+    return None
+
+
+def pagina(url: str) -> str | None:
+    """Nombre de la página de la lista a la que apunta `url` (sin query), o None."""
+    resto = _ruta_icp(url)
+    return resto if resto in PAGINAS else None
+
+
+def prohibida(url: str) -> bool:
+    """Cl@ve o certificado, en la ruta o en la query (también codificados)."""
+    partes = urlsplit(url)
+    return bool(PATRON_PROHIBIDO.search(unquote(partes.netloc + partes.path + "?" + partes.query)))
+
+
+def mismo_origen(url: str) -> bool:
+    partes = urlsplit(url)
+    return partes.scheme == "https" and partes.netloc == HOST
+
+
+def decidir(
+    url: str,
+    tipo_recurso: str,
+    metodo: str = "GET",
+    pagina_actual: str | None = None,
+    marco_principal: bool = True,
+) -> Decision:
+    """Qué hacer con una petición del navegador durante un recorrido de vigilancia.
+
+    `pagina_actual` es la página de la lista en la que está el marco que lanza la
+    petición; `marco_principal`, si la petición es del marco principal de la pestaña.
+    """
+    es_documento = tipo_recurso in TIPOS_DOCUMENTO
+    if prohibida(url):
+        return Decision.VIOLACION if es_documento else Decision.BLOQUEAR
+    ruta = urlsplit(url).path
+    if es_documento:
+        if pagina(url):
+            return Decision.PERMITIR
+        if not marco_principal and mismo_origen(url) and ruta.startswith(RUTAS_WAF):
+            return Decision.PERMITIR  # iframe del challenge de F5
+        return Decision.VIOLACION
+    if not mismo_origen(url):
+        return Decision.BLOQUEAR  # terceros: jsdelivr, google-analytics, 127.0.0.1 y cualquier otro
+    if ruta.startswith(RUTAS_WAF):
+        return Decision.PERMITIR
+    if tipo_recurso in TIPOS_SEGUNDO_PLANO:
+        destino = _ruta_icp(url)
+        if (destino, metodo.upper(), pagina_actual) in SEGUNDO_PLANO:
+            return Decision.PERMITIR
+        return Decision.BLOQUEAR
+    if ruta.startswith(PREFIJOS_ADMITIDOS):
+        return Decision.PERMITIR  # scripts, estilos, imágenes y fuentes de ICP
+    return Decision.BLOQUEAR
+
+
+def resumen(url: str) -> str:
+    """URL sin query, fragmento ni ;jsessionid, para logs (pueden llevar tokens)."""
+    partes = urlsplit(url)
+    return f"{partes.scheme}://{partes.netloc}{PATRON_JSESSIONID.sub('', partes.path)}"

@@ -1,0 +1,79 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from cita_watcher import perfiles
+from cita_watcher.errores import ErrorUsuario
+from cita_watcher.icp import urls
+from cita_watcher.icp.pagina import analizar
+
+from .fixtures_icp import leer
+
+RAIZ = Path(__file__).resolve().parents[1]
+PERFILES = RAIZ / "perfiles"
+
+
+def base() -> dict[str, Any]:
+    return {
+        "id": "p",
+        "provincia": "Burgos",
+        "grupo_tramite": "policia",
+        "documento": "nie",
+        "campos": ["nie", "nombre", "nacionalidad"],
+        "oficina": {"codigo": "99", "texto": "Cualquier oficina"},
+        "tramite": {"codigo": "4010", "texto": "T"},
+    }
+
+
+def test_perfil_existente() -> None:
+    p = perfiles.cargar("burgos-huella-tie", PERFILES)
+    assert (p.provincia, p.grupo_tramite, p.etiqueta_grupo) == ("Burgos", "policia", "TRÁMITES POLICÍA NACIONAL")
+    assert p.oficina == perfiles.Opcion("99", "Cualquier oficina")
+    assert p.tramite.codigo == "4010"
+
+
+def test_perfil_inexistente(tmp_path: Path) -> None:
+    with pytest.raises(ErrorUsuario, match="no existe el perfil"):
+        perfiles.cargar("no-existe", PERFILES)
+    with pytest.raises(ErrorUsuario, match="no válido"):
+        perfiles.cargar("../etc/passwd", PERFILES)
+    (tmp_path / "otro.toml").write_text('id = "distinto"\n', encoding="utf-8")
+    with pytest.raises(ErrorUsuario, match="declara id"):
+        perfiles.cargar("otro", tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("cambio", "error"),
+    [
+        ({"grupo_tramite": "otro"}, "grupo_tramite"),
+        ({"documento": "pasaporte"}, "documento"),
+        ({"campos": ["nie"]}, "campos"),
+        ({"campos": ["nie", "nombre", "telefono"]}, "campos"),
+        ({"oficina": "Cualquier oficina"}, "tabla con codigo"),
+        ({"tramite": {"codigo": "abc", "texto": "T"}}, "numérico"),
+        ({"tramite": {"codigo": "4010"}}, "texto"),
+        ({"provincia": ""}, "provincia"),
+    ],
+)
+def test_perfil_invalido(cambio: dict[str, Any], error: str) -> None:
+    with pytest.raises(ErrorUsuario, match=error):
+        perfiles.validar({**base(), **cambio}, "p.toml")
+
+
+def test_perfil_coincide_con_el_html_real() -> None:
+    """Códigos y textos del perfil de Burgos frente a las fixtures de index y citar."""
+    p = perfiles.cargar("burgos-huella-tie", PERFILES)
+    index = analizar(leer("index.html"))
+    [provincia] = [o for o in index.desplegables["form"] if o.texto == p.provincia]
+    assert provincia.valor.startswith(urls.PREFIJO + "citar?")
+
+    citar = analizar(leer("citar"))
+    assert citar.valor("prov_selecc") == p.provincia
+    assert perfiles.Opcion("99", "Cualquier oficina") in [
+        perfiles.Opcion(o.valor, o.texto) for o in citar.desplegables["sede"]
+    ]
+    [grupo] = [id_ for id_, texto in citar.etiquetas.items() if texto == p.etiqueta_grupo]
+    assert grupo == "tramiteGrupo[1]"
+    opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
+    assert opciones[p.tramite.codigo] == p.tramite.texto

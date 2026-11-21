@@ -1,9 +1,16 @@
-# Burgos, toma de huellas (TIE). Textos de los desplegables tal como se ven en ICP
-# (capturas del 20 y 21/11/2026). Sin verificar contra el HTML real hasta el paso 1b.
+# Burgos, toma de huellas (TIE). Códigos y textos verificados contra el HTML real de
+# citar (tests/fixtures/icp/02-citar.html). Cada desplegable se selecciona por código
+# y se comprueba que el texto visible coincide; si no, DESCONOCIDO antes de enviar nada.
 id = "burgos-huella-tie"
-provincia = "Burgos"
-oficina = "Cualquier oficina"
+provincia = "Burgos"               # texto de la opción en index.html
 grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
-tramite = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
 documento = "nie"
 campos = ["nie", "nombre", "nacionalidad"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Burgos)
+codigo = "4010"
+texto = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
