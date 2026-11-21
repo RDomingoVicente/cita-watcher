@@ -7,3 +7,4 @@ capturas/
 citas/
 certs/
 pgdata/
+deploy/.env

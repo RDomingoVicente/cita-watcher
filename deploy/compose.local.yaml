@@ -1,0 +1,24 @@
+# Desarrollo en local (Fedora con SELinux). NO se usa en el NAS.
+#
+#   cd deploy
+#   docker compose -f compose.yaml -f compose.local.yaml up -d --build
+#
+# - La base usa un volumen con nombre: SELinux bloquea el bind mount ./pgdata
+#   («Permission denied» al arrancar PostgreSQL).
+# - El watcher se construye desde el repo (etapa runtime) en lugar de bajarse de Harbor.
+#   El .env local necesita igualmente HARBOR_REGISTRY (p. ej. localhost) porque
+#   compose.yaml lo exige al interpolar.
+
+services:
+  db:
+    volumes:
+      - pgdata-local:/var/lib/postgresql/data
+
+  watcher:
+    image: localhost/cita/watcher:dev
+    build:
+      context: ..
+      target: runtime
+
+volumes:
+  pgdata-local:

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cita-watcher"
+version = "0.1.0"
+description = "Monitor de disponibilidad de citas en ICP: detecta, avisa y deja la reserva a una persona"
+requires-python = ">=3.12"
+# Playwright fijado a la versión de la imagen base (Dockerfile).
+dependencies = ["psycopg[binary]>=3.2,<4", "playwright==1.65.2"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requiere PostgreSQL (PGHOST)"]

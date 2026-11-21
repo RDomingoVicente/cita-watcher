@@ -1,0 +1,52 @@
+name: cita-watcher
+
+# Paso 1a: base de datos y watcher con `vigilar` provisional. El puerto de noVNC y los
+# volúmenes perfil-firefox, citas, capturas y certs se añaden en los pasos 1b–1d.
+
+services:
+  db:
+    # PostgreSQL 17 (trixie), mismo digest que energia-monitor: un cambio de glibc
+    # obliga a REINDEX.
+    image: postgres:17-trixie@sha256:846a7ddaa67a4b354ae1d21087b683901aa6113a4ed626d3787cfbf6c85e3e07
+    restart: unless-stopped
+    # Configuración de logs por defecto. NO activar log_statement (ni
+    # log_min_duration_statement, ni auto_explain con parámetros): los parámetros
+    # de las consultas incluyen CITA_CLAVE_DATOS y el NIE en claro.
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cita}
+      POSTGRES_USER: ${POSTGRES_USER:-cita}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD en .env}
+      TZ: Europe/Madrid
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    ports:
+      # Solo para acceso desde el propio NAS (psql, copias).
+      - "127.0.0.1:${PG_PORT:-5435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  watcher:
+    image: ${HARBOR_REGISTRY:?definir HARBOR_REGISTRY en .env}/${HARBOR_PROJECT:-cita}/watcher:${WATCHER_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-cita}
+      PGUSER: ${POSTGRES_USER:-cita}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      CITA_CLAVE_DATOS: ${CITA_CLAVE_DATOS:?definir CITA_CLAVE_DATOS en .env}
+      # Solo la usa `migrar` para dar login al rol cita_ro.
+      CITA_RO_PASSWORD: ${CITA_RO_PASSWORD:-}
+      TZ: Europe/Madrid
+    healthcheck:
+      test: ["CMD", "python", "-m", "cita_watcher", "salud"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
