@@ -1,0 +1,3 @@
+﻿mkdir C:\icp-raw -Force
+Get-Clipboard -Raw | Set-Content -Path C:\icp-raw\05-acValidarEntrada.html -Encoding utf8
+Select-String -Path C:\icp-raw\05-acValidarEntrada.html -Pattern 'Solicitar Cita' | Measure-Object
