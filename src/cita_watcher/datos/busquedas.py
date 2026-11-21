@@ -1,0 +1,177 @@
+"""Búsquedas: unen un titular (alias) con un perfil de trámite.
+
+Nacen inactivas. Solo se activan si tienen titular y un horario vigente o
+programado. Cada activación y pausa queda en busqueda_evento.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from datetime import datetime
+
+import psycopg
+
+from cita_watcher import perfiles
+from cita_watcher.datos import notificar_cambio
+from cita_watcher.datos.horarios import Horario, tiene_vigente_o_programado
+from cita_watcher.errores import ErrorUsuario
+
+log = logging.getLogger(__name__)
+
+PATRON_NOMBRE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+@dataclass(frozen=True)
+class Resultado:
+    """Resultado de activar o desactivar: qué cambió y qué se saltó (con motivo)."""
+
+    cambiadas: list[str]
+    sin_cambio: list[str]
+    saltadas: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class FilaBusqueda:
+    nombre: str
+    perfil: str
+    titular: str | None
+    activa: bool
+    vigente: Horario | None
+    programado_desde: datetime | None
+    ultima_consulta: datetime | None
+
+
+def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str) -> None:
+    conn.execute(
+        "INSERT INTO busqueda_evento (busqueda_id, evento, origen) VALUES (%s, %s, %s)",
+        (busqueda_id, evento, origen),
+    )
+
+
+def alta(conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli") -> None:
+    if not PATRON_NOMBRE.match(nombre):
+        raise ErrorUsuario("nombre de búsqueda no válido: minúsculas, cifras y guiones, hasta 40 caracteres")
+    perfiles.cargar(perfil)
+    with conn.transaction():
+        fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
+        if not fila:
+            raise ErrorUsuario(f"no existe el titular {alias}")
+        if conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone():
+            raise ErrorUsuario(f"ya existe la búsqueda {nombre}")
+        nueva = conn.execute(
+            "INSERT INTO busqueda (nombre, perfil, titular_id) VALUES (%s, %s, %s) RETURNING id",
+            (nombre, perfil, fila[0]),
+        ).fetchone()
+        assert nueva is not None
+        _evento(conn, nueva[0], "alta", origen)
+        notificar_cambio(conn)
+    log.info("búsqueda %s dada de alta (perfil %s, titular %s), inactiva", nombre, perfil, alias)
+
+
+def _seleccion(
+    conn: psycopg.Connection, nombre: str | None, alias: str | None
+) -> list[tuple[int, str, bool, int | None]]:
+    """(id, nombre, activa, titular_id) de la búsqueda o de todas las del alias, bloqueadas."""
+    if (nombre is None) == (alias is None):
+        raise ErrorUsuario("indica una búsqueda o --titular <alias>, no ambos")
+    if nombre is not None:
+        filas = conn.execute(
+            "SELECT id, nombre, activa, titular_id FROM busqueda WHERE nombre = %s FOR UPDATE", (nombre,)
+        ).fetchall()
+        if not filas:
+            raise ErrorUsuario(f"no existe la búsqueda {nombre}")
+        return filas
+    if not conn.execute("SELECT 1 FROM titular WHERE alias = %s", (alias,)).fetchone():
+        raise ErrorUsuario(f"no existe el titular {alias}")
+    return conn.execute(
+        """
+        SELECT b.id, b.nombre, b.activa, b.titular_id FROM busqueda b
+        JOIN titular t ON t.id = b.titular_id WHERE t.alias = %s ORDER BY b.nombre FOR UPDATE OF b
+        """,
+        (alias,),
+    ).fetchall()
+
+
+def activar(
+    conn: psycopg.Connection, nombre: str | None = None, alias: str | None = None, origen: str = "cli"
+) -> Resultado:
+    """Activa una búsqueda (o todas las de un alias que tengan horario).
+
+    Con un nombre concreto, una búsqueda que no se puede activar es un error. Con
+    --titular, las que no se pueden se saltan con su motivo.
+    """
+    cambiadas: list[str] = []
+    sin_cambio: list[str] = []
+    saltadas: list[tuple[str, str]] = []
+    with conn.transaction():
+        for busqueda_id, nombre_b, activa, titular_id in _seleccion(conn, nombre, alias):
+            if activa:
+                sin_cambio.append(nombre_b)
+                continue
+            if titular_id is None:
+                motivo = "no tiene titular (dado de baja)"
+            elif not tiene_vigente_o_programado(conn, busqueda_id):
+                motivo = "no tiene horario vigente ni programado"
+            else:
+                motivo = None
+            if motivo:
+                if nombre is not None:
+                    raise ErrorUsuario(f"no se puede activar {nombre_b}: {motivo}")
+                saltadas.append((nombre_b, motivo))
+                continue
+            conn.execute("UPDATE busqueda SET activa = true WHERE id = %s", (busqueda_id,))
+            _evento(conn, busqueda_id, "activada", origen)
+            cambiadas.append(nombre_b)
+        if cambiadas:
+            notificar_cambio(conn)
+    for n in cambiadas:
+        log.info("búsqueda %s activada", n)
+    return Resultado(cambiadas, sin_cambio, saltadas)
+
+
+def desactivar(
+    conn: psycopg.Connection, nombre: str | None = None, alias: str | None = None, origen: str = "cli"
+) -> Resultado:
+    """Pausa una búsqueda (o todas las de un alias). Conserva titular y horario."""
+    cambiadas: list[str] = []
+    sin_cambio: list[str] = []
+    with conn.transaction():
+        for busqueda_id, nombre_b, activa, _ in _seleccion(conn, nombre, alias):
+            if not activa:
+                sin_cambio.append(nombre_b)
+                continue
+            conn.execute("UPDATE busqueda SET activa = false WHERE id = %s", (busqueda_id,))
+            _evento(conn, busqueda_id, "desactivada", origen)
+            cambiadas.append(nombre_b)
+        if cambiadas:
+            notificar_cambio(conn)
+    for n in cambiadas:
+        log.info("búsqueda %s desactivada", n)
+    return Resultado(cambiadas, sin_cambio, [])
+
+
+def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqueda]:
+    if alias is not None and not conn.execute("SELECT 1 FROM titular WHERE alias = %s", (alias,)).fetchone():
+        raise ErrorUsuario(f"no existe el titular {alias}")
+    filas = conn.execute(
+        """
+        SELECT b.nombre, b.perfil, t.alias, b.activa,
+               h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min,
+               (SELECT lower(p.vigencia) FROM busqueda_horario p
+                WHERE p.busqueda_id = b.id AND lower(p.vigencia) > now()),
+               b.ultima_consulta
+        FROM busqueda b
+        LEFT JOIN titular t ON t.id = b.titular_id
+        LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
+        WHERE %(alias)s::text IS NULL OR t.alias = %(alias)s
+        ORDER BY b.nombre
+        """,
+        {"alias": alias},
+    ).fetchall()
+    resultado = []
+    for f in filas:
+        vigente = Horario(tuple(f[4]), f[5], f[6], f[7], f[8]) if f[4] is not None else None
+        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10]))
+    return resultado
