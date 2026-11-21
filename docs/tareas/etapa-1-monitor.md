@@ -313,7 +313,11 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
   solape, efectivo futuro, cancelación del programado), activar sin horario rechazado,
   `titular baja` borra los datos y deja sus búsquedas con `titular_id` NULL conservando
   sus consultas, y que ningún listado ni log contiene el NIE o el nombre en claro.
-  **Hecho; pendiente de revisión.**
+  **Hecho y revisado. v0.1.0 desplegada en el NAS el 21/11/2026**: prueba de humo con un
+  titular ficticio (arranque sin esquema, `migrar`, alta con terminal real, búsqueda,
+  horario, activar y desactivar con aviso a `vigilar`, `salud`, permisos de `cita_ro`, 0
+  coincidencias del NIE y del nombre en logs y `pg_dumpall`, baja) y base reiniciada.
+  Sin probar: el login de `cita_ro` con contraseña (la prueba fue por el socket local).
 - **1b. ICP sin red:** cliente con lista cerrada, perfiles, flujo con Playwright contra
   fixtures (`page.route`), clasificador con `html.parser`, ofuscación y test de «sin datos
   personales en logs».
@@ -346,6 +350,7 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 ## Pendiente del usuario
 
 - HTML de las seis páginas (paso 1b) y del desplegable de nacionalidades.
-- Confirmar que 8422, 8423 y 5435 están libres en el NAS.
-- Crear el proyecto `cita` en Harbor y las variables y secretos del repo en Gitea.
+- ~~Confirmar que 8422, 8423 y 5435 están libres en el NAS.~~ Confirmado (21/11/2026).
+- ~~Crear el proyecto `cita` en Harbor y las variables y secretos del repo en Gitea.~~ Hecho
+  (robot `robot$cita+ci`).
 - Consentimiento de la titular para el tratamiento de su NIE y su nombre.

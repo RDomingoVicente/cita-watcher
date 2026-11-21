@@ -14,7 +14,7 @@ Antes de cualquier cambio, leer:
 ## Estado
 
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
-  que se revisan uno a uno. **1a hecho, pendiente de revisión**; 1b–1e sin empezar.
+  que se revisan uno a uno. **1a hecho, revisado y desplegado en el NAS (v0.1.0)**; 1b–1e sin empezar.
 - `vigilar` es provisional hasta el 1c: no contacta con ICP, solo escucha
   `cita_busquedas` y registra el plan.
 

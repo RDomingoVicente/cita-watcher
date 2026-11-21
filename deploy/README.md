@@ -91,8 +91,7 @@ La base de datos usa la configuración de logs por defecto. **No activar `log_st
 (ni `log_min_duration_statement` ni `auto_explain` con parámetros): los parámetros de las
 consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro.
 
-El puerto 5435 solo escucha en `127.0.0.1` del NAS (psql, copias). **Pendiente de
-confirmar que está libre** (`ss -ltn`).
+El puerto 5435 solo escucha en `127.0.0.1` del NAS (psql, copias).
 
 ## Desarrollo en local (Fedora)
 

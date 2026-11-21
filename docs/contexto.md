@@ -49,8 +49,8 @@ Pixel 10 (Tailscale siempre activo)
 ```
 
 Puertos ya usados en el NAS: Gitea 8418, Miniflux 8420, formulario de energía 8421,
-Harbor 9443, PostgreSQL de energía 5434. **8422, 8423 y 5435 pendientes de confirmar
-libres** (`ss -ltn`).
+Harbor 9443, PostgreSQL de energía 5434. 8422, 8423 y 5435 confirmados libres
+(21/11/2026).
 
 ## Flujo de ICP
 
