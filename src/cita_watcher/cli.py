@@ -1,0 +1,281 @@
+"""CLI: python -m cita_watcher <orden>  (en el NAS, ./cita <orden>).
+
+Los datos personales nunca se aceptan como argumentos: `titular alta` los pide por
+consola. Toda orden que cambia titulares, búsquedas u horarios emite
+NOTIFY cita_busquedas dentro de su transacción.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+from collections.abc import Sequence
+
+import psycopg
+
+from cita_watcher import config, db, logs, salud, vigilar
+from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
+from cita_watcher.tiempo import instante_local, local
+
+log = logging.getLogger("cita_watcher")
+
+
+def _tabla(cabecera: Sequence[str], filas: Sequence[Sequence[object]]) -> str:
+    texto = [[str(c) for c in cabecera]] + [["—" if c is None else str(c) for c in f] for f in filas]
+    anchos = [max(len(f[i]) for f in texto) for i in range(len(cabecera))]
+    lineas = ["  ".join(c.ljust(anchos[i]) for i, c in enumerate(f)).rstrip() for f in texto]
+    lineas.insert(1, "  ".join("-" * a for a in anchos))
+    return "\n".join(lineas)
+
+
+def _conectar_al_dia() -> psycopg.Connection:
+    conn = db.conectar()
+    db.comprobar_migraciones(conn)
+    return conn
+
+
+# --- órdenes -----------------------------------------------------------------
+
+
+def orden_migrar(_: argparse.Namespace) -> int:
+    with db.conectar() as conn:
+        aplicadas = db.migrar(conn)
+        print("migraciones aplicadas: " + (", ".join(aplicadas) if aplicadas else "ninguna (al día)"))
+        password = os.environ.get("CITA_RO_PASSWORD", "")
+        if password:
+            db.configurar_rol_ro(conn, password)
+            print(f"rol {db.ROL_RO}: login habilitado con CITA_RO_PASSWORD")
+        else:
+            print(f"aviso: CITA_RO_PASSWORD vacía; {db.ROL_RO} queda sin login", file=sys.stderr)
+    return 0
+
+
+def orden_titular_alta(_: argparse.Namespace) -> int:
+    clave = config.clave_datos()
+    with _conectar_al_dia() as conn:
+        alias = titulares.alta_interactiva(conn, clave)
+    print(f"titular {alias} guardado")
+    return 0
+
+
+def orden_titular_listar(_: argparse.Namespace) -> int:
+    clave = config.clave_datos()
+    with _conectar_al_dia() as conn:
+        filas = titulares.listar(conn, clave)
+    if not filas:
+        print("no hay titulares")
+        return 0
+    print(
+        _tabla(
+            ["alias", "nie", "nombre", "nacionalidad", "búsquedas"],
+            [(f.alias, f.nie_mascara, f.nombre_mascara, f.nacionalidad, f.busquedas) for f in filas],
+        )
+    )
+    return 0
+
+
+def orden_titular_baja(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        afectadas = titulares.baja(conn, args.alias)
+    print(f"titular {args.alias} borrado; búsquedas desactivadas y sin titular: {len(afectadas)}")
+    return 0
+
+
+def orden_busqueda_alta(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        busquedas.alta(conn, args.nombre, args.perfil, args.titular)
+    print(f"búsqueda {args.nombre} creada (inactiva). Siguiente paso: busqueda horario {args.nombre} ...")
+    return 0
+
+
+def orden_busqueda_listar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = busquedas.listar(conn, args.titular)
+    if not filas:
+        print("no hay búsquedas")
+        return 0
+    print(
+        _tabla(
+            ["nombre", "perfil", "titular", "activa", "horario vigente", "programado desde", "última consulta"],
+            [
+                (
+                    f.nombre,
+                    f.perfil,
+                    f.titular or "(baja)",
+                    "sí" if f.activa else "no",
+                    f.vigente.describir() if f.vigente else None,
+                    local(f.programado_desde) if f.programado_desde else None,
+                    local(f.ultima_consulta) if f.ultima_consulta else None,
+                )
+                for f in filas
+            ],
+        )
+    )
+    return 0
+
+
+def _informe(resultado: busquedas.Resultado, verbo: str) -> None:
+    for n in resultado.cambiadas:
+        print(f"{verbo}: {n}")
+    for n in resultado.sin_cambio:
+        print(f"sin cambios (ya estaba {verbo}): {n}")
+    for n, motivo in resultado.saltadas:
+        print(f"saltada: {n}: {motivo}")
+    if not (resultado.cambiadas or resultado.sin_cambio or resultado.saltadas):
+        print("ese titular no tiene búsquedas")
+
+
+def orden_busqueda_activar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        _informe(busquedas.activar(conn, args.nombre, args.titular), "activada")
+    return 0
+
+
+def orden_busqueda_desactivar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        _informe(busquedas.desactivar(conn, args.nombre, args.titular), "desactivada")
+    return 0
+
+
+def orden_busqueda_horario(args: argparse.Namespace) -> int:
+    valores = (args.dias, args.desde, args.hasta, args.intervalo, args.jitter)
+    if args.cancelar_programado:
+        if any(v is not None for v in valores) or args.efectivo:
+            raise ErrorUsuario("--cancelar-programado no admite otras opciones")
+        with _conectar_al_dia() as conn:
+            desde = horarios.cancelar_programado(conn, args.nombre)
+        print(f"cancelado el horario programado desde {local(desde)} de {args.nombre}")
+        return 0
+    if any(v is None for v in valores):
+        raise ErrorUsuario("faltan opciones: --dias, --desde, --hasta, --intervalo y --jitter")
+    horario = horarios.Horario(
+        dias=horarios.analizar_dias(args.dias),
+        desde=horarios.analizar_hora(args.desde, "--desde"),
+        hasta=horarios.analizar_hora(args.hasta, "--hasta"),
+        intervalo_min=args.intervalo,
+        jitter_min=args.jitter,
+    )
+    efectivo = instante_local(args.efectivo) if args.efectivo else None
+    for aviso in horario.avisos:
+        print(f"aviso: {aviso}", file=sys.stderr)
+    with _conectar_al_dia() as conn:
+        instante = horarios.establecer(conn, args.nombre, horario, efectivo)
+    print(f"horario de {args.nombre}: {horario.describir()}, efectivo desde {local(instante)} (hora de Madrid)")
+    return 0
+
+
+def orden_busqueda_horarios(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = horarios.historial(conn, args.nombre)
+    if not filas:
+        print(f"la búsqueda {args.nombre} no tiene horarios")
+        return 0
+    print(
+        _tabla(
+            ["desde", "hasta", "estado", "horario"],
+            [(local(f.desde), local(f.hasta) if f.hasta else None, f.estado, f.horario.describir()) for f in filas],
+        )
+    )
+    return 0
+
+
+def orden_vigilar(_: argparse.Namespace) -> int:
+    with db.conectar() as conn:
+        vigilar.ejecutar(conn)
+    return 0
+
+
+def orden_salud(_: argparse.Namespace) -> int:
+    sano, motivo = salud.comprobar()
+    print(("sano: " if sano else "no sano: ") + motivo)
+    return 0 if sano else 1
+
+
+# --- argumentos --------------------------------------------------------------
+
+
+def construir_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="cita_watcher", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="orden", required=True, metavar="<orden>")
+
+    sub.add_parser("migrar", help="aplica las migraciones pendientes (tras la copia de seguridad)").set_defaults(
+        func=orden_migrar
+    )
+    sub.add_parser("vigilar", help="bucle de vigilancia (provisional en el paso 1a)").set_defaults(func=orden_vigilar)
+    sub.add_parser("salud", help="healthcheck: base accesible y esquema al día").set_defaults(func=orden_salud)
+
+    tit = sub.add_parser("titular", help="titulares (datos cifrados)").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    tit.add_parser("alta", help="pide alias, NIE, nombre y nacionalidad por consola").set_defaults(
+        func=orden_titular_alta
+    )
+    tit.add_parser("listar", help="alias, NIE y nombre enmascarados").set_defaults(func=orden_titular_listar)
+    baja = tit.add_parser("baja", help="borra los datos del titular y desactiva sus búsquedas")
+    baja.add_argument("alias")
+    baja.set_defaults(func=orden_titular_baja)
+
+    bus = sub.add_parser("busqueda", help="búsquedas y horarios").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    alta = bus.add_parser("alta", help="nace inactiva hasta tener horario")
+    alta.add_argument("--nombre", required=True)
+    alta.add_argument("--perfil", required=True)
+    alta.add_argument("--titular", required=True, metavar="ALIAS")
+    alta.set_defaults(func=orden_busqueda_alta)
+
+    lis = bus.add_parser("listar")
+    lis.add_argument("--titular", metavar="ALIAS")
+    lis.set_defaults(func=orden_busqueda_listar)
+
+    for nombre, func, ayuda in (
+        ("activar", orden_busqueda_activar, "requiere titular y horario vigente o programado"),
+        ("desactivar", orden_busqueda_desactivar, "pausa; conserva titular y horario"),
+    ):
+        a = bus.add_parser(nombre, help=ayuda)
+        a.add_argument("nombre", nargs="?")
+        a.add_argument("--titular", metavar="ALIAS", help="todas las búsquedas del alias")
+        a.set_defaults(func=func)
+
+    hor = bus.add_parser("horario", help="nuevo horario (cierra el vigente) o cancela el programado")
+    hor.add_argument("nombre")
+    hor.add_argument("--dias", help="ISO 1-7: 1-5, 1,3,5, 6-7")
+    hor.add_argument("--desde", help="HH:MM, hora de Madrid")
+    hor.add_argument("--hasta", help="HH:MM, hora de Madrid")
+    hor.add_argument("--intervalo", type=int, help="minutos (mínimo 5)")
+    hor.add_argument("--jitter", type=int, help="minutos (menor que el intervalo)")
+    hor.add_argument("--efectivo", metavar='"AAAA-MM-DD HH:MM"', help="programarlo (hora de Madrid); por defecto, ahora")
+    hor.add_argument("--cancelar-programado", action="store_true", help="borra el horario futuro que no llegó a regir")
+    hor.set_defaults(func=orden_busqueda_horario)
+
+    hs = bus.add_parser("horarios", help="histórico de horarios con su vigencia")
+    hs.add_argument("nombre")
+    hs.set_defaults(func=orden_busqueda_horarios)
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = construir_parser().parse_args(argv)
+    # Las órdenes interactivas no necesitan los INFO en el terminal: su rastro queda
+    # en busqueda_evento.
+    logs.configurar(logging.INFO if args.orden in ("migrar", "vigilar") else logging.WARNING)
+    try:
+        return args.func(args)
+    except (ErrorUsuario, ErrorConfiguracion, ErrorMigracion) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\ncancelado: no se ha guardado nada", file=sys.stderr)
+        return 1
+    except psycopg.OperationalError as exc:
+        # Sin el texto completo: puede incluir detalles de conexión.
+        print(f"error: PostgreSQL no accesible ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    except psycopg.Error as exc:
+        # Solo el mensaje principal: el DETAIL puede contener valores de la fila.
+        primario = exc.diag.message_primary or type(exc).__name__
+        print(f"error de base de datos: {primario}", file=sys.stderr)
+        return 1

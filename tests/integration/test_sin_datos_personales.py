@@ -1,0 +1,124 @@
+"""Recorrido completo por la CLI con un titular ficticio.
+
+Comprueba que su NIE y su nombre no aparecen en ningún listado, mensaje ni log, ni
+en claro en ninguna columna de la base. Única excepción permitida: el nombre en la
+línea «Nombre:» de la confirmación interactiva del alta.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+
+import psycopg
+import pytest
+
+from cita_watcher import cli, logs, vigilar
+from cita_watcher.datos.nie import palabras_nombre, sin_acentos
+
+from .conftest import NACIONALIDAD_FICTICIA, NIE_FICTICIO, NOMBRE_FICTICIO, respuestas
+
+
+def fragmentos_prohibidos() -> list[str]:
+    """NIE completo, sus cifras y cada palabra del nombre (con y sin acentos)."""
+    palabras = [p for p in re.split(r"\s+", NOMBRE_FICTICIO) if len(p) >= 3]
+    return [NIE_FICTICIO, NIE_FICTICIO[1:8], *palabras, *palabras_nombre(NOMBRE_FICTICIO)]
+
+
+def comprobar_limpio(texto: str, donde: str) -> None:
+    normal = sin_acentos(texto)
+    for fragmento in fragmentos_prohibidos():
+        assert fragmento not in texto and sin_acentos(fragmento) not in normal, (
+            f"dato personal en {donde}"
+        )
+
+
+def test_flujo_completo_sin_datos_personales(
+    conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "builtins.input", respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "si")
+    )
+    assert cli.main(["titular", "alta"]) == 0
+    alta = capsys.readouterr()
+    comprobar_limpio(alta.err, "stderr del alta")
+    # En la confirmación: NIE enmascarado y nombre en claro solo en su línea.
+    assert NIE_FICTICIO not in alta.out and NIE_FICTICIO[1:8] not in alta.out
+    lineas_con_nombre = [linea for linea in alta.out.splitlines() if "Quintanilla" in linea]
+    assert len(lineas_con_nombre) == 1 and lineas_con_nombre[0].strip().startswith("Nombre:")
+
+    for orden in (
+        ["busqueda", "alta", "--nombre", "huella-burgos-tf", "--perfil", "burgos-huella-tie", "--titular", "tf"],
+        ["busqueda", "horario", "huella-burgos-tf", "--dias", "1-7", "--desde", "07:00", "--hasta", "23:00",
+         "--intervalo", "20", "--jitter", "5"],
+    ):
+        assert cli.main(orden) == 0, orden
+
+    # vigilar provisional en paralelo: recibe el aviso de la activación y relee el plan.
+    # Nivel propio: cada orden de la CLI reconfigura el logging raíz a WARNING.
+    logs.configurar()
+    logging.getLogger("cita_watcher.vigilar").setLevel(logging.INFO)
+    acumulado = capsys.readouterr()
+    salida_out, salida_err = acumulado.out, acumulado.err
+    with psycopg.connect(dbname=entorno, autocommit=True) as conn_vigilar:
+        hilo = threading.Thread(target=vigilar.ejecutar, args=(conn_vigilar,), kwargs={"max_avisos": 1})
+        hilo.start()
+        limite = time.monotonic() + 10
+        while "plan inicial" not in salida_err and time.monotonic() < limite:
+            time.sleep(0.05)
+            salida_err += capsys.readouterr().err
+        assert "plan inicial: ninguna búsqueda activa" in salida_err  # ya escucha
+        assert cli.main(["busqueda", "activar", "huella-burgos-tf"]) == 0
+        hilo.join(timeout=10)
+        assert not hilo.is_alive(), "vigilar no recibió el aviso"
+
+    resto = [
+        ["busqueda", "horario", "huella-burgos-tf", "--dias", "1-5", "--desde", "08:00", "--hasta", "14:30",
+         "--intervalo", "12", "--jitter", "4", "--efectivo", "2099-01-05 08:00"],
+        ["busqueda", "listar"],
+        ["busqueda", "listar", "--titular", "tf"],
+        ["busqueda", "horarios", "huella-burgos-tf"],
+        ["busqueda", "horario", "huella-burgos-tf", "--cancelar-programado"],
+        ["busqueda", "desactivar", "--titular", "tf"],
+        ["busqueda", "activar", "--titular", "tf"],
+        ["titular", "listar"],
+        ["salud"],
+    ]
+    for orden in resto:
+        assert cli.main(orden) == 0, orden
+    # Errores: tampoco repiten datos.
+    monkeypatch.setattr("builtins.input", respuestas("otro", NIE_FICTICIO))  # NIE duplicado
+    assert cli.main(["titular", "alta"]) == 1
+    monkeypatch.setattr("builtins.input", respuestas("tf"))
+    assert cli.main(["titular", "baja", "tf"]) == 0
+
+    final = capsys.readouterr()
+    salida_out += final.out
+    salida_err += final.err
+    assert "huella-burgos-tf" in salida_out and "Y76*****" in salida_out
+    assert "vigilar PROVISIONAL" in salida_err and "1 activa(s): huella-burgos-tf" in salida_err
+    comprobar_limpio(salida_out, "stdout")
+    comprobar_limpio(salida_err, "stderr/logs")
+
+    # Ninguna columna de ninguna tabla contiene los datos en claro (titular ya borrado,
+    # pero se comprueba igual todo el esquema).
+    tablas = [
+        f[0]
+        for f in conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+        )
+    ]
+    for tabla in tablas:
+        for (fila,) in conn.execute(f'SELECT t::text FROM "{tabla}" t'):
+            comprobar_limpio(fila, f"tabla {tabla}")
+
+
+def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "builtins.input", respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "si")
+    )
+    assert cli.main(["titular", "alta"]) == 0
+    for (fila,) in conn.execute("SELECT t::text FROM titular t"):
+        comprobar_limpio(fila, "tabla titular")
