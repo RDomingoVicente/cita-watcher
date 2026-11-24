@@ -1,0 +1,254 @@
+"""Recorrido completo con Firefox headless, botones reales y los .js de ICP (sin red).
+
+Incluye el test de «sin datos personales»: con un titular ficticio, su NIE y su nombre
+solo viajan en el POST de acEntrada; no aparecen en logs, mensajes, detalle ni HTML.
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import tempfile
+import re
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qs
+
+import pytest
+
+invisible_pw = pytest.importorskip("invisible_playwright")
+sync_api = pytest.importorskip("invisible_playwright._pw.sync_api")
+
+from invisible_playwright import InvisiblePlaywright  # noqa: E402
+
+from cita_watcher import perfiles  # noqa: E402
+from cita_watcher.datos.nie import palabras_nombre  # noqa: E402
+from cita_watcher.icp import clasificador as cl  # noqa: E402
+from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
+from cita_watcher.icp.cliente import ClienteICP  # noqa: E402
+from cita_watcher.icp.flujo import DatosEntrada, Resultado, recorrer  # noqa: E402
+from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
+from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
+
+from .fixtures_icp import NIE, NOMBRE, leer  # noqa: E402
+from .servidor_icp import Servidor  # noqa: E402
+
+PERFIL = perfiles.cargar("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+DATOS = DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS")
+_ids = iter(range(2_000_000, 3_000_000))
+
+SECUENCIA = [
+    ("GET", "/icpplus/index.html"),
+    ("GET", "/icpplus/citar"),
+    ("POST", "/icpplus/acInfo"),
+    ("POST", "/icpplus/acEntrada"),
+    ("POST", "/icpplus/acValidarEntrada"),
+    ("POST", "/icpplus/acCitar"),
+]
+
+
+@pytest.fixture(scope="module")
+def navegador() -> Iterator[sync_api.Browser]:
+    plantilla = plantilla_perfil()
+    directorio = Path(tempfile.mkdtemp(prefix="cita-test-firefox-"))
+    try:
+        shutil.copytree(plantilla, directorio, dirs_exist_ok=True)
+        with open(directorio / "user.js", "a", encoding="utf-8") as f:
+            f.write('\nuser_pref("network.websocket.max-connections", 0);\n')
+
+        try:
+            with InvisiblePlaywright(
+                headless=True,
+                profile_dir=str(directorio),
+            ) as b:
+                yield b
+        except sync_api.Error as exc:
+            pytest.skip(f"Firefox de InvisiblePlaywright no disponible: {exc.message.splitlines()[0]}")
+    finally:
+        shutil.rmtree(directorio, ignore_errors=True)
+
+
+class Banco:
+    def __init__(self, navegador: sync_api.Browser) -> None:
+        self.navegador = navegador
+        self.contextos: list[sync_api.BrowserContext] = []
+        self._tiene_new_context = hasattr(navegador, "new_context")
+
+    def recorrer(self, servidor: Servidor, datos: DatosEntrada | None = DATOS, hasta: str = "acCitar",
+                 **opciones: object) -> tuple[Resultado, ClienteICP]:
+        if self._tiene_new_context:
+            contexto = self.navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
+            self.contextos.append(contexto)
+        else:
+            contexto = self.navegador  # type: ignore[assignment]
+        contexto.route("**/*", servidor)
+        c = ClienteICP(contexto, PermisoRecorrido(next(_ids), datetime.now(UTC), "probar"), pausa_s=(0, 0))
+        return recorrer(c, PERFIL, datos, hasta, **opciones), c
+
+
+@pytest.fixture
+def banco(navegador: sync_api.Browser) -> Iterator[Banco]:
+    b = Banco(navegador)
+    yield b
+    for c in b.contextos:
+        c.close()
+
+
+def cuerpo(servidor: Servidor, ruta: str) -> dict[str, list[str]]:
+    [v] = [v for v in servidor.vistas if v.tipo == "document" and v.ruta.endswith(ruta)]
+    raw = v.cuerpo or ""
+    if "Content-Disposition: form-data;" in raw:
+        campos: dict[str, list[str]] = {}
+        for nombre, valor in re.findall(
+            r'Content-Disposition: form-data; name="([^"]+)"\r?\n\r?\n(.*?)(?=\r?\n--)',
+            raw,
+            re.S,
+        ):
+            campos.setdefault(nombre, []).append(valor)
+        return campos
+    return parse_qs(raw)
+
+
+def prohibidos() -> list[str]:
+    return [NIE, NIE.lower(), NIE[1:8], *palabras_nombre(NOMBRE), "Quintanilla", "QUINTANILLA", "ÉBANO", "Zacarías"]
+
+
+def sin_datos(texto: str, donde: str) -> None:
+    for p in prohibidos():
+        assert p.lower() not in texto.lower(), f"dato personal en {donde}"
+
+
+# --- recorridos ---------------------------------------------------------------
+
+
+def test_hasta_acinfo_no_envia_datos_personales(banco: Banco) -> None:
+    servidor = Servidor()
+    r, c = banco.recorrer(servidor, datos=None, hasta="acInfo")
+    assert (r.estado, r.paso_alcanzado) == (None, "acInfo")
+    assert servidor.documentos() == SECUENCIA[:3]
+    assert [(v.metodo, v.cuerpo) for v in servidor.vistas if v.ruta.endswith("muestraMensajesTramite")] == [
+        ("POST", "tramite=4010")
+    ]
+    formulario = cuerpo(servidor, "/acInfo")
+    assert formulario["sede"] == ["99"] and formulario["tramiteGrupo[1]"] == ["4010"]
+    assert not any(v.ruta.endswith(("/acEntrada", "/acValidarEntrada", "/acCitar")) for v in servidor.vistas)
+    assert servidor.hosts() == {"icp.administracionelectronica.gob.es"}
+    assert not c.violaciones and r.html.keys() == {"acInfo"}
+
+
+def test_recorrido_completo_sin_cita_y_sin_datos_personales(
+    banco: Banco, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    servidor = Servidor(titular=True)
+    r, c = banco.recorrer(servidor, guardar_html=True)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert r.paso_alcanzado == "acCitar"
+    assert servidor.documentos() == SECUENCIA
+    assert not c.violaciones
+
+    # Lo que se envía en acEntrada: NIE y nombre en mayúsculas y país por código.
+    entrada = cuerpo(servidor, "/acValidarEntrada")
+    assert entrada["txtIdCitado"] == [NIE.upper()]
+    #assert "txtIdCitado" in entrada, f"Cuerpo recibido en /acValidarEntrada: {entrada!r}"
+    assert entrada["txtIdCitado"] == [NIE.upper()]
+
+    assert entrada["txtDesCitado"] == [NOMBRE.upper()]
+    assert entrada["txtPaisNac"] == ["348"]
+    assert entrada["rdbTipoDoc"] == ["N.I.E."]
+
+    # El NIE y el nombre solo viajan en ese POST.
+    for v in servidor.vistas:
+        if not v.ruta.endswith("/acValidarEntrada"):
+            sin_datos(v.ruta + (v.cuerpo or ""), f"petición {v.metodo} {v.ruta}")
+
+    # Nada de lo que devuelve o registra el recorrido los contiene.
+    assert r.html.keys() == {"index.html", "citar", "acInfo", "acEntrada", "acValidarEntrada", "acCitar"}
+    for paso, html in r.html.items():
+        sin_datos(html, f"HTML de {paso}")
+        assert "NOMBRE PRUEBA - Z0000000M" in html or paso not in ("acValidarEntrada", "acCitar")
+    sin_datos(r.mensaje or "", "mensaje")
+    sin_datos(repr(r.detalle) + repr(r.ofertas) + repr(DATOS), "detalle/ofertas/repr")
+    sin_datos(caplog.text, "logs")
+    assert r.mensaje and r.mensaje.startswith("En este momento no hay citas disponibles")
+
+
+def test_challenge_que_se_resuelve_solo_no_es_un_estado(banco: Banco) -> None:
+    servidor = Servidor(challenge="resuelve")
+    r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
+    #assert (r.estado, r.paso_alcanzado) == (None, "citar")
+    assert (r.estado, r.paso_alcanzado) == (None, "citar"), f"detalle={r.detalle!r} docs={servidor.documentos()!r}"
+    assert r.detalle == {"challenge_f5_resuelto": True}
+    assert servidor.documentos()[:2] == [("GET", "/icpplus/index.html"), ("GET", "/icpplus/index.html")]
+
+
+def test_challenge_en_dos_fases_como_en_icp_real(banco: Banco) -> None:
+    # Lo visto el 22/11/2026: challenge clásico, después el cargador y, en un navegador
+    # normal, el index real. Que se resuelva solo con Playwright está sin verificar.
+    servidor = Servidor(challenge="resuelve", variantes=("challenge_f5", "challenge_f5_cargador"))
+    r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
+    assert (r.estado, r.paso_alcanzado) == (None, "citar")
+    assert r.detalle == {"challenge_f5_resuelto": True}
+    assert servidor.documentos()[:3] == [("GET", "/icpplus/index.html")] * 3
+
+
+def test_cargador_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
+    servidor = Servidor(challenge="persiste", variantes=("challenge_f5_cargador",))
+    r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
+    assert (r.estado, r.paso_alcanzado, r.detalle["tipo"]) == (cl.WAF_RECHAZO, None, "challenge_f5")
+    assert r.detalle["challenge_f5_resuelto"] is False
+    assert servidor.documentos() == [("GET", "/icpplus/index.html")]
+
+
+def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
+    servidor = Servidor(challenge="persiste")
+    r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
+    assert (r.estado, r.detalle["tipo"], r.support_id) == (cl.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
+    assert r.detalle["challenge_f5_resuelto"] is False
+    assert servidor.documentos() == [("GET", "/icpplus/index.html")]
+    assert "index.html" in r.html
+
+
+def test_tramite_con_otro_texto_para_antes_de_enviar(banco: Banco) -> None:
+    servidor = Servidor()
+    servidor.paginas["citar"] = lambda: leer("citar").replace("POLICÍA-TOMA DE HUELLAS", "POLICÍA-TOMA DE HUELLA", 1)
+    r, _ = banco.recorrer(servidor)
+    assert (r.estado, r.paso_alcanzado, r.detalle["motivo"]) == (
+        cl.DESCONOCIDO, "citar", "trámite no encontrado o con otro texto"
+    )
+    assert servidor.documentos() == SECUENCIA[:2]
+
+
+def test_nacionalidad_ausente_para_sin_escribir_datos(banco: Banco) -> None:
+    servidor = Servidor()
+    r, _ = banco.recorrer(servidor, datos=DatosEntrada(NIE, NOMBRE, "999", "ATLANTIDA"))
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "acEntrada")
+    assert r.detalle["motivo"] == "nacionalidad no encontrada en el desplegable"
+    assert servidor.documentos() == SECUENCIA[:4]
+    for v in servidor.vistas:
+        sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
+
+
+def test_vuelta_a_index_es_sesion_caducada(banco: Banco) -> None:
+    servidor = Servidor()
+    servidor.paginas["acEntrada"] = lambda: leer("index.html")
+    r, _ = banco.recorrer(servidor)
+    assert (r.estado, r.detalle["tipo"]) == (cl.SESION_CADUCADA, "vuelta_a_index")
+    assert servidor.documentos() == SECUENCIA[:4]
+
+
+def test_rechazo_del_waf_a_mitad_para_el_recorrido(banco: Banco) -> None:
+    servidor = Servidor()
+    servidor.paginas["acValidarEntrada"] = lambda: (
+        "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. "
+        "Please consult with your administrator.<br><br>Your support ID is: 9876543210987654321</body></html>"
+    )
+    r, _ = banco.recorrer(servidor)
+    assert (r.estado, r.support_id, r.detalle["tipo"]) == (cl.WAF_RECHAZO, "9876543210987654321", "rechazo")
+    assert servidor.documentos() == SECUENCIA[:5]
+
+
+def test_sin_datos_no_se_pasa_de_acinfo() -> None:
+    with pytest.raises(ValueError, match="hasta acInfo"):
+        recorrer(None, PERFIL, None, "acEntrada")  # type: ignore[arg-type]

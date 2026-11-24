@@ -54,6 +54,9 @@ def test_perfil_inexistente(tmp_path: Path) -> None:
         ({"tramite": {"codigo": "abc", "texto": "T"}}, "numérico"),
         ({"tramite": {"codigo": "4010"}}, "texto"),
         ({"provincia": ""}, "provincia"),
+        ({"oficina": {"codigo": "4", "texto": "CNP COMISARIA BURGOS, Avenida Castilla y León, 3, BURGOS"}},
+         "no soportado"),
+        ({"oficina": {"codigo": "99", "texto": "Otra"}}, "no soportado"),
     ],
 )
 def test_perfil_invalido(cambio: dict[str, Any], error: str) -> None:

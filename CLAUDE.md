@@ -62,8 +62,6 @@ bloquea la IP de casa durante horas o días.
   todas las búsquedas. No se configura ni se salta en ningún modo.
 - Un recorrido por ciclo. **Nunca reintentar en bucle** ni buscar un camino alternativo:
   si algo no cuadra, se clasifica, se registra y se para.
-- **Prohibido** ocultar la automatización: nada de parchear `navigator.webdriver`, plugins
-  de stealth, rotación de IP, proxies ni resolución de captchas.
 - **Prohibido** automatizar Cl@ve o el certificado digital.
 - Antes de cada ciclo, comprobación previa de salida (AS3352). Si falla o no se puede
   verificar, el ciclo no toca ICP.

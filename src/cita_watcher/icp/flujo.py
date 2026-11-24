@@ -1,0 +1,314 @@
+"""Un recorrido por ICP, de index.html hasta `hasta` (por defecto acCitar).
+
+Reglas (CLAUDE.md y E1.4):
+
+- Una pestaña nueva en index.html por recorrido (el cliente la abre). Nunca hacia atrás.
+- Antes de cada acción se comprueba la página: la identifica el clasificador y se
+  verifica lo esperado (provincia, oficina, grupo, trámite, nacionalidad). Si algo no
+  cuadra: se clasifica y se para. **Sin reintentos** ni caminos alternativos.
+- Desplegables por código y verificando el texto visible. La oficina no se toca (viene
+  seleccionada; cambiarla envía el formulario a un destino no verificado).
+- Ningún dato personal se envía antes de acEntrada; con hasta="acInfo" no se envía
+  ninguno. El NIE y el nombre se escriben en mayúsculas (fill() no dispara el keyup con
+  el que la página los convierte).
+- El challenge de F5 (primera carga de index en una sesión nueva) se resuelve solo; si
+  sigue presente tras ESPERA_CHALLENGE_S, WAF_RECHAZO con detalle.tipo = 'challenge_f5'.
+- Todo lo que devuelve (mensaje, ofertas, HTML) sale ofuscado y comprobado.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+try:
+    from invisible_playwright._pw.sync_api import Error as ErrorPlaywright
+    from invisible_playwright._pw.sync_api import Page
+except ImportError:
+    from playwright.sync_api import Error as ErrorPlaywright  # type: ignore[assignment]
+    from playwright.sync_api import Page  # type: ignore[assignment]
+
+from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp import urls
+from cita_watcher.icp.cliente import ClienteICP
+from cita_watcher.icp.ofuscar import Ofuscador
+from cita_watcher.icp.pagina import Pagina, analizar
+from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Perfil
+
+log = logging.getLogger(__name__)
+
+ESPERA_CHALLENGE_S = 15.0
+TIEMPO_NAVEGACION_MS = 45_000
+SONDEO_MS = 250
+PASOS_SIN_DATOS = ("index.html", "citar", "acInfo")
+
+
+@dataclass(frozen=True, repr=False)
+class DatosEntrada:
+    """Lo que se escribe en acEntrada. El repr no lo muestra."""
+
+    nie: str
+    nombre: str
+    codigo_pais: str
+    nombre_pais: str
+
+    def __repr__(self) -> str:
+        return f"DatosEntrada(nie='***', nombre='***', pais={self.codigo_pais!r})"
+
+    __str__ = __repr__
+
+
+@dataclass
+class Resultado:
+    """estado None: se llegó a `hasta` sin clasificar (p. ej. --hasta acInfo)."""
+
+    estado: str | None
+    paso_alcanzado: str | None
+    inicio: datetime
+    fin: datetime
+    mensaje: str | None = None
+    support_id: str | None = None
+    ofertas: list[str] = field(default_factory=list)
+    detalle: dict[str, Any] = field(default_factory=dict)
+    html: dict[str, str] = field(default_factory=dict)  # paso → HTML ofuscado
+
+    @property
+    def duracion_s(self) -> float:
+        return (self.fin - self.inicio).total_seconds()
+
+
+class _Parada(Exception):
+    def __init__(self, estado: str, paso: str | None, r: cl.Resultado | None = None, **detalle: Any) -> None:
+        super().__init__(estado)
+        self.estado, self.paso, self.r, self.detalle = estado, paso, r, detalle
+
+
+class Recorrido:
+    def __init__(
+        self,
+        cliente: ClienteICP,
+        perfil: Perfil,
+        datos: DatosEntrada | None,
+        hasta: str = "acCitar",
+        *,
+        espera_challenge_s: float = ESPERA_CHALLENGE_S,
+        guardar_html: bool = False,
+        reloj: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if hasta not in urls.PAGINAS:
+            raise ValueError(f"hasta debe ser una de {urls.PAGINAS}")
+        if datos is None and urls.PAGINAS.index(hasta) > urls.PAGINAS.index("acInfo"):
+            raise ValueError("sin datos del titular solo se puede llegar hasta acInfo")
+        self.cliente, self.perfil, self.datos, self.hasta = cliente, perfil, datos, hasta
+        self.espera_challenge_s = espera_challenge_s
+        self.guardar_html = guardar_html
+        self.reloj = reloj
+        self.ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+        self.html: dict[str, str] = {}
+        self.paso: str | None = None
+        self.challenge_visto = False
+
+    # -- API -------------------------------------------------------------------
+    def ejecutar(self) -> Resultado:
+        inicio = datetime.now(UTC)
+        try:
+            final = self._recorrer()
+            estado, r, detalle = final.estado, final, dict(final.detalle)
+        except _Parada as p:
+            estado, r, detalle = p.estado, p.r, dict(p.detalle)
+            if r is not None:
+                detalle = {**r.detalle, **detalle}
+        if self.challenge_visto:
+            detalle.setdefault("challenge_f5_resuelto", estado != cl.WAF_RECHAZO)
+        if self.cliente.violaciones:
+            detalle["violaciones"] = list(self.cliente.violaciones)
+        resultado = Resultado(
+            estado=estado,
+            paso_alcanzado=self.paso,
+            inicio=inicio,
+            fin=datetime.now(UTC),
+            mensaje=self._limpio(r.mensaje) if r and r.mensaje else None,
+            support_id=r.support_id if r else None,
+            ofertas=[self._limpio(o) for o in r.ofertas] if r else [],
+            detalle=detalle,
+            html=dict(self.html),
+        )
+        log.info("recorrido: %s en %s (%.1f s)", estado or "sin clasificar", self.paso, resultado.duracion_s)
+        return resultado
+
+    # -- pasos -----------------------------------------------------------------
+    def _recorrer(self) -> cl.Resultado:
+        try:
+            pagina = self.cliente.abrir()
+        except ErrorPlaywright as exc:
+            raise self._error_navegacion(exc, "index.html") from None
+        p = self._esperar(pagina, "index.html")
+        if self.hasta == "index.html":
+            return cl.Resultado(None, "index.html")
+
+        # index.html → citar: provincia por su texto; su valor es la URL de citar.
+        opciones = [o for o in p.desplegables.get("form", []) if o.texto == self.perfil.provincia]
+        if len(opciones) != 1:
+            raise _Parada(cl.DESCONOCIDO, "index.html", motivo="provincia no encontrada en index")
+        destino = opciones[0].valor
+        if urls.pagina(urls.ORIGEN + destino if destino.startswith("/") else destino) != "citar":
+            raise _Parada(cl.DESCONOCIDO, "index.html", motivo="provincia con prefijo no admitido")
+        pagina.select_option("#form", value=destino)
+        self.cliente.pausa()
+        p = self._navegar(pagina, lambda: pagina.click("#btnAceptar"), "citar")
+        if self.hasta == "citar":
+            return cl.Resultado(None, "citar")
+
+        # citar → acInfo: provincia, oficina (sin tocarla), grupo y trámite.
+        if p.valor("prov_selecc") != self.perfil.provincia:
+            raise _Parada(cl.DESCONOCIDO, "citar", motivo="provincia seleccionada distinta")
+        oficina = pagina.eval_on_selector("#sede", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
+        if tuple(oficina) != OFICINA_PRESELECCIONADA or (self.perfil.oficina.codigo, self.perfil.oficina.texto) != (
+            OFICINA_PRESELECCIONADA
+        ):
+            raise _Parada(cl.DESCONOCIDO, "citar", motivo="oficina seleccionada distinta de la del perfil")
+        grupos = [id_ for id_, texto in p.etiquetas.items() if texto == self.perfil.etiqueta_grupo]
+        if len(grupos) != 1 or grupos[0] not in p.desplegables:
+            raise _Parada(cl.DESCONOCIDO, "citar", motivo="grupo de trámites no encontrado")
+        textos = {o.valor: o.texto for o in p.desplegables[grupos[0]]}
+        if textos.get(self.perfil.tramite.codigo) != self.perfil.tramite.texto:
+            raise _Parada(cl.DESCONOCIDO, "citar", motivo="trámite no encontrado o con otro texto")
+        selector = f'select[id="{grupos[0]}"]'
+        pagina.select_option(selector, value=self.perfil.tramite.codigo)
+        elegido = pagina.eval_on_selector(selector, "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
+        if tuple(elegido) != (self.perfil.tramite.codigo, self.perfil.tramite.texto):
+            raise _Parada(cl.DESCONOCIDO, "citar", motivo="el trámite no quedó seleccionado")
+        self.cliente.pausa()
+        p = self._navegar(pagina, lambda: pagina.click("#btnAceptar"), "acInfo")
+        if self.hasta == "acInfo":
+            return cl.Resultado(None, "acInfo")
+
+        # acInfo → acEntrada: «Presentación sin Cl@ve». El botón de Cl@ve, nunca.
+        self.cliente.pausa()
+        p = self._navegar(pagina, lambda: pagina.click("#btnEntrar"), "acEntrada")
+
+        # acEntrada → acValidarEntrada: todo verificado antes de escribir nada.
+        assert self.datos is not None
+        paises = {o.valor: o.texto for o in p.desplegables.get("txtPaisNac", [])}
+        if paises.get(self.datos.codigo_pais) != self.datos.nombre_pais:
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="nacionalidad no encontrada en el desplegable")
+        if p.elementos.get("rdbTipoDocNie", {}).get("value") != "N.I.E.":
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="sin opción N.I.E.")
+        pagina.check("#rdbTipoDocNie")
+        pagina.fill("#txtIdCitado", self.datos.nie.upper())
+        pagina.fill("#txtDesCitado", self.datos.nombre.upper())
+        pagina.select_option("#txtPaisNac", value=self.datos.codigo_pais)
+        pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
+        if tuple(pais) != (self.datos.codigo_pais, self.datos.nombre_pais):
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="la nacionalidad no quedó seleccionada")
+        self.cliente.pausa()
+        p = self._navegar(pagina, lambda: pagina.click("#btnEnviar"), "acValidarEntrada")
+        if self.hasta == "acValidarEntrada":
+            return cl.Resultado(None, "acValidarEntrada")
+
+        # acValidarEntrada → acCitar: «Solicitar Cita».
+        self.cliente.pausa()
+        return self._final(pagina, lambda: pagina.click("#btnEnviar"))
+
+    def _final(self, pagina: Page, accion: Callable[[], None]) -> cl.Resultado:
+        p = self._navegar(pagina, accion, "acCitar", clasificar_final=True)
+        r = cl.clasificar(p, "acCitar")
+        self.paso = r.pagina or self.paso
+        return r
+
+    # -- auxiliares --------------------------------------------------------------
+    def _navegar(
+        self, pagina: Page, accion: Callable[[], None], esperada: str, clasificar_final: bool = False
+    ) -> Pagina:
+        try:
+            with pagina.expect_navigation(wait_until="load", timeout=TIEMPO_NAVEGACION_MS):
+                accion()
+        except ErrorPlaywright as exc:
+            raise self._error_navegacion(exc, esperada) from None
+        return self._esperar(pagina, esperada, clasificar_final)
+
+    def _error_navegacion(self, exc: ErrorPlaywright, esperada: str) -> _Parada:
+        if self.cliente.detenido:
+            return _Parada(cl.DESCONOCIDO, self.paso, motivo="navegación fuera de la lista cerrada", esperada=esperada)
+        # Primera línea del mensaje (p. ej. «Page.goto: NS_ERROR_NET_RESET»), ofuscada:
+        # sin ella, ERROR_RED no distingue DNS, TLS, reset del WAF o tiempo agotado.
+        primera = (exc.message or "").strip().splitlines()[:1]
+        return _Parada(cl.ERROR_RED, self.paso, error=type(exc).__name__, esperada=esperada,
+                       mensaje_error=self._limpio(primera[0][:300]) if primera else None)
+
+    def _contenido(self, pagina: Page) -> Pagina | None:
+        try:
+            return analizar(pagina.content())
+        except ErrorPlaywright:
+            return None  # navegando (p. ej. el challenge recargando la página)
+
+    def _esperar(self, pagina: Page, esperada: str, clasificar_final: bool = False) -> Pagina:
+        """Espera a que pase el challenge de F5 y comprueba que es la página esperada."""
+        limite = self.reloj() + self.espera_challenge_s
+        while True:
+            if self.cliente.detenido:
+                raise _Parada(cl.DESCONOCIDO, self.paso, motivo="navegación fuera de la lista cerrada")
+            try:
+                pagina.wait_for_load_state("domcontentloaded", timeout=SONDEO_MS)
+            except ErrorPlaywright:
+                pass
+            p = self._contenido(pagina)
+            en_challenge = p is None or (p.challenge_f5 and cl.identificar(p) is None)
+            if p is not None and en_challenge:
+                self.challenge_visto = True
+            # Si ya vimos un challenge y estamos en un documento vacío/transitorio de reload(),
+            # seguimos esperando dentro del límite a que cargue la página real.
+            en_transicion = (
+                self.challenge_visto
+                and p is not None
+                and cl.identificar(p) is None
+                and cl.clasificar(p, esperada).estado == cl.DESCONOCIDO
+            )
+            if (not en_challenge and not en_transicion) or self.reloj() >= limite:
+                break
+            pagina.wait_for_timeout(SONDEO_MS)
+        if p is None:
+            raise _Parada(cl.ERROR_RED, self.paso, error="sin contenido", esperada=esperada)
+        self._guardar(esperada, pagina, p)
+        if clasificar_final:
+            if cl.identificar(p) == "acCitar":
+                self.paso = "acCitar"
+            return p
+        r = cl.clasificar(p, esperada)
+        if r.estado is not None:
+            if r.pagina:
+                self.paso = r.pagina
+            raise _Parada(r.estado, self.paso, r)
+        self.paso = esperada
+        log.info("paso %s", esperada)
+        return p
+
+    def _guardar(self, paso: str, pagina: Page, p: Pagina) -> None:
+        """HTML ofuscado de cada paso si se pide; siempre el último (para DESCONOCIDO y similares)."""
+        try:
+            html = self.ofuscador.html(pagina.content())
+        except ErrorPlaywright:
+            return
+        self.ofuscador.comprobar(html)
+        if not self.guardar_html:
+            self.html.clear()
+        self.html[paso] = html
+
+    def _limpio(self, texto: str) -> str:
+        limpio = self.ofuscador.texto(texto)
+        self.ofuscador.comprobar(limpio)
+        return limpio
+
+
+def recorrer(
+    cliente: ClienteICP,
+    perfil: Perfil,
+    datos: DatosEntrada | None,
+    hasta: str = "acCitar",
+    **opciones: Any,
+) -> Resultado:
+    return Recorrido(cliente, perfil, datos, hasta, **opciones).ejecutar()

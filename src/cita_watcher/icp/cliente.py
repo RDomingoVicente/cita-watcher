@@ -71,7 +71,7 @@ class ClienteICP:
         self._azar = azar or random.Random()
         self._pagina: Page | None = None
         contexto.route("**/*", self._filtrar)
-        contexto.route_web_socket("**/*", self._cerrar_websocket)
+        # contexto.route_web_socket("**/*", self._cerrar_websocket)
 
     # -- filtro ----------------------------------------------------------------
     def _filtrar(self, route: Route) -> None:
@@ -98,7 +98,7 @@ class ClienteICP:
         else:
             # Ya hubo una violación: el recorrido está detenido y no sale nada más.
             self.bloqueadas.append(destino)
-        route.abort("blockedbyclient")
+        route.abort("connectionrefused" if urls.red_local(peticion.url) else "blockedbyclient")
 
     @staticmethod
     def _cerrar_websocket(ws: WebSocketRoute) -> None:

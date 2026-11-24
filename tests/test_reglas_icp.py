@@ -18,7 +18,12 @@ FICHEROS = sorted(SRC.rglob("*.py"))
 NOMBRES_PROHIBIDOS = {
     "go_back", "go_forward", "reload", "add_init_script", "expose_function", "expose_binding",
     "proxy", "set_extra_http_headers", "user_agent",
+    # Ni desactivar la verificación TLS ni cambiar el navegador por opciones o
+    # preferencias: el certificado intermedio de ICP va en el perfil (icp/navegador.py).
+    "ignore_https_errors", "firefox_user_prefs", "bypass_csp",
 }
+# Opciones de lanzamiento del navegador (p. ej. args=["--disable-blink-features=..."]).
+ARGUMENTOS_LANZAMIENTO_PROHIBIDOS = {"args", "ignore_default_args"}
 TEXTOS_PROHIBIDOS = ("webdriver", "stealth", "captcha_solver", "2captcha", "anticaptcha")
 
 
@@ -47,6 +52,7 @@ def test_sin_apis_prohibidas(fichero: Path) -> None:
             assert nodo.id not in NOMBRES_PROHIBIDOS, f"{nodo.id} en {_relativo(fichero)}:{nodo.lineno}"
         elif isinstance(nodo, ast.keyword) and nodo.arg:
             assert nodo.arg not in NOMBRES_PROHIBIDOS, f"{nodo.arg}= en {_relativo(fichero)}"
+            assert nodo.arg not in ARGUMENTOS_LANZAMIENTO_PROHIBIDOS, f"{nodo.arg}= en {_relativo(fichero)}"
         elif isinstance(nodo, (ast.Import, ast.ImportFrom)):
             modulos = [a.name for a in nodo.names] + [getattr(nodo, "module", None) or ""]
             assert not any("stealth" in m for m in modulos), _relativo(fichero)
@@ -78,3 +84,23 @@ def test_cliente_unico_acceso_a_playwright() -> None:
     for fichero in FICHEROS:
         if "playwright" in fichero.read_text(encoding="utf-8") and fichero.parent.name != "icp":
             raise AssertionError(f"Playwright fuera de icp/: {_relativo(fichero)}")
+
+
+LLAMADAS_NAVEGADOR = {"launch", "launch_persistent_context", "new_context", "new_page"}
+OPCIONES_NAVEGADOR_PROHIBIDAS = ARGUMENTOS_LANZAMIENTO_PROHIBIDOS | {
+    "ignore_https_errors", "firefox_user_prefs", "bypass_csp", "proxy", "user_agent", "extra_http_headers",
+}
+RAIZ = SRC.parents[1]
+FICHEROS_TODOS = sorted([*FICHEROS, *(RAIZ / "tests").rglob("*.py"), *(RAIZ / "herramientas").rglob("*.py")])
+
+
+@pytest.mark.parametrize("fichero", FICHEROS_TODOS, ids=lambda f: str(f.relative_to(RAIZ)))
+def test_navegador_sin_opciones_prohibidas(fichero: Path) -> None:
+    """También en tests y herramientas: el navegador se lanza tal cual (sin args, sin
+    desactivar TLS, sin cambiar preferencias ni cabeceras)."""
+    for nodo in ast.walk(ast.parse(fichero.read_text(encoding="utf-8"))):
+        if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute) and nodo.func.attr in LLAMADAS_NAVEGADOR:
+            for k in nodo.keywords:
+                assert k.arg not in OPCIONES_NAVEGADOR_PROHIBIDAS, (
+                    f"{nodo.func.attr}({k.arg}=...) en {fichero.relative_to(RAIZ)}:{nodo.lineno}"
+                )

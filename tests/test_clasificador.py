@@ -3,7 +3,7 @@ import pytest
 from cita_watcher.icp import clasificador as c
 from cita_watcher.icp.pagina import analizar
 
-from .fixtures_icp import NIE, NOMBRE, con_titular, leer
+from .fixtures_icp import FIXTURES, NIE, NOMBRE, con_titular, leer
 
 PAGINAS = ["index.html", "citar", "acInfo", "acEntrada", "acValidarEntrada"]
 
@@ -25,6 +25,16 @@ def test_sin_cita() -> None:
     assert r.mensaje is not None and r.mensaje.startswith("En este momento no hay citas disponibles")
     assert "CL@VE" in r.mensaje  # la línea «sí hay con Cl@ve» se guarda para análisis
     assert "NOMBRE PRUEBA" not in r.mensaje and "Z0000000M" not in r.mensaje
+
+
+def test_sin_cita_pagina_informacion_real() -> None:
+    # Página real de ICP (23/11/2026): título «Información», aviso en .mf-msg__info,
+    # sin «Paso 1 de 5» ni la línea de Cl@ve del fixture 06 sintético.
+    p = analizar((FIXTURES / "06b-acCitar-informacion.html").read_text(encoding="utf-8"))
+    assert c.identificar(p) == "acCitar"
+    r = c.clasificar(p, "acCitar")
+    assert r.estado == c.SIN_CITA
+    assert r.mensaje is not None and r.mensaje.startswith("En este momento no hay citas disponibles")
 
 
 def test_challenge_f5_persistente_es_waf_rechazo() -> None:
@@ -120,3 +130,17 @@ def test_mensaje_de_pagina_desconocida_sin_identidad() -> None:
     r = c.clasificar(analizar(html), "acValidarEntrada")
     assert r.estado == c.DESCONOCIDO
     assert NIE not in (r.mensaje or "") and "QUINTANILLA" not in (r.mensaje or "")
+
+
+def test_cargador_f5_es_challenge_y_persistente_es_waf_rechazo() -> None:
+    p = analizar(leer("challenge_f5_cargador"))
+    assert p.challenge_f5 and c.identificar(p) is None
+    r = c.clasificar(p, "index.html")
+    assert (r.estado, r.detalle["tipo"]) == (c.WAF_RECHAZO, "challenge_f5")
+
+
+def test_loaderconfig_en_una_pagina_de_icp_no_es_challenge() -> None:
+    # acCitar también define loaderConfig: tiene texto y elementos, así que no cuenta.
+    p = analizar(leer("acCitar"))
+    assert 'window["loaderConfig"]' in leer("acCitar")
+    assert not p.challenge_f5 and c.identificar(p) == "acCitar"

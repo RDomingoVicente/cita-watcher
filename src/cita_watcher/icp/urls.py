@@ -25,6 +25,7 @@ Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
 from __future__ import annotations
 
 import enum
+import ipaddress
 import re
 from urllib.parse import unquote, urlsplit
 
@@ -82,6 +83,23 @@ def prohibida(url: str) -> bool:
     """Cl@ve o certificado, en la ruta o en la query (también codificados)."""
     partes = urlsplit(url)
     return bool(PATRON_PROHIBIDO.search(unquote(partes.netloc + partes.path + "?" + partes.query)))
+
+
+def red_local(url: str) -> bool:
+    """localhost, loopback, red privada o enlace local (p. ej. el sondeo 127.0.0.1:8888 de F5).
+
+    El cliente las aborta con «connectionrefused», lo que vería un navegador normal sin
+    nada escuchando. Ningún código depende de ese comportamiento: es solo el código de
+    error con el que se bloquean.
+    """
+    host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified
 
 
 def mismo_origen(url: str) -> bool:

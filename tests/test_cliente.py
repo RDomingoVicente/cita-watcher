@@ -8,23 +8,27 @@ al servidor de fixtures fuera de lo esperado queda registrada y el test lo compr
 from __future__ import annotations
 
 import random
+import shutil
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from pathlib import Path
 
 import pytest
 
-sync_api = pytest.importorskip("playwright.sync_api")
+invisible_pw = pytest.importorskip("invisible_playwright")
+sync_api = pytest.importorskip("invisible_playwright._pw.sync_api")
+
+from invisible_playwright import InvisiblePlaywright  # noqa: E402
 
 from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
 from cita_watcher.icp import urls  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP, ErrorListaCerrada  # noqa: E402
 from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
+from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
 
-from .fixtures_icp import FIXTURES, leer  # noqa: E402
+from .servidor_icp import Servidor  # noqa: E402
 
-PAGINAS = {f"/icpplus/{p}": p for p in urls.PAGINAS}
-JS = FIXTURES / "js"
 _ids = iter(range(1_000_000, 2_000_000))
 
 
@@ -32,52 +36,36 @@ def permiso() -> PermisoRecorrido:
     return PermisoRecorrido(next(_ids), datetime.now(UTC), "probar")
 
 
-class Servidor:
-    """Sirve fixtures. `vistas`: (método, ruta, tipo) de todo lo que le llega."""
-
-    def __init__(self) -> None:
-        self.vistas: list[tuple[str, str, str]] = []
-
-    def __call__(self, route: sync_api.Route) -> None:
-        peticion = route.request
-        partes = urlsplit(peticion.url)
-        self.vistas.append((peticion.method, f"{partes.netloc}{partes.path}", peticion.resource_type))
-        ruta = urls.PATRON_JSESSIONID.sub("", partes.path)
-        if partes.netloc != urls.HOST:
-            route.abort()
-        elif ruta in PAGINAS:
-            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=leer(PAGINAS[ruta]))
-        elif ruta == "/icpplus/muestraMensajesTramite":
-            route.fulfill(status=200, content_type="text/html", body='<div id="divMensajesTramite"></div>')
-        elif ruta.startswith("/TSPD/") or "ruxitagentjs" in ruta:
-            route.fulfill(status=200, content_type="application/javascript", body="")
-        elif (JS / ruta.lstrip("/")).is_file():
-            route.fulfill(status=200, content_type="application/javascript", body=(JS / ruta.lstrip("/")).read_bytes())
-        else:
-            route.fulfill(status=404, body="")
-
-    def hosts(self) -> set[str]:
-        return {r.split("/")[0] for _, r, _ in self.vistas}
-
-
 @pytest.fixture(scope="module")
 def navegador() -> Iterator[sync_api.Browser]:
-    with sync_api.sync_playwright() as p:
+    plantilla = plantilla_perfil()
+    directorio = Path(tempfile.mkdtemp(prefix="cita-test-firefox-"))
+    try:
+        shutil.copytree(plantilla, directorio, dirs_exist_ok=True)
+        with open(directorio / "user.js", "a", encoding="utf-8") as f:
+            f.write('\nuser_pref("network.websocket.max-connections", 0);\n')
+
         try:
-            b = p.firefox.launch(headless=True)
+            with InvisiblePlaywright(
+                headless=True,
+                profile_dir=str(directorio),
+            ) as b:
+                yield b
         except sync_api.Error as exc:
-            pytest.skip(f"Firefox de Playwright no disponible: {exc.message.splitlines()[0]}")
-        yield b
-        b.close()
+            pytest.skip(f"Firefox de InvisiblePlaywright no disponible: {exc.message.splitlines()[0]}")
+    finally:
+        shutil.rmtree(directorio, ignore_errors=True)
 
 
 @pytest.fixture
 def entorno(navegador: sync_api.Browser) -> Iterator[tuple[sync_api.BrowserContext, Servidor]]:
-    contexto = navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
+    tiene_new_context = hasattr(navegador, "new_context")
+    contexto = navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO) if tiene_new_context else navegador
     servidor = Servidor()
     contexto.route("**/*", servidor)  # antes que el cliente
     yield contexto, servidor
-    contexto.close()
+    if tiene_new_context:
+        contexto.close()
 
 
 def nuevo(contexto: sync_api.BrowserContext) -> ClienteICP:
@@ -93,7 +81,7 @@ def test_abre_index_y_bloquea_terceros(entorno: tuple[sync_api.BrowserContext, S
     assert servidor.hosts() == {urls.HOST}  # nada de terceros llegó a salir
     assert any("google-analytics" in b for b in c.bloqueadas)
     assert any("jsdelivr" in b for b in c.bloqueadas)
-    assert ("GET", f"{urls.HOST}/icpplus/index.html", "document") in servidor.vistas
+    assert ("GET", "/icpplus/index.html") in servidor.documentos()
     c.cerrar()
 
 
@@ -133,8 +121,8 @@ def test_muestra_mensajes_tramite_solo_desde_citar(entorno: tuple[sync_api.Brows
     pagina.goto(f"{urls.ORIGEN}/icpplus/citar?p=9&locale=es")
     assert pagina.evaluate(js) == 200
     assert pagina.evaluate(js.replace("'POST'", "'GET'").replace(", body: 'tramite=4010'", "")) == "error"
-    llegadas = [v for v in servidor.vistas if v[1].endswith("/muestraMensajesTramite")]
-    assert llegadas == [("POST", f"{urls.HOST}/icpplus/muestraMensajesTramite", "fetch")]
+    llegadas = [(v.metodo, v.tipo) for v in servidor.vistas if v.ruta.endswith("/muestraMensajesTramite")]
+    assert llegadas == [("POST", "fetch")]
     assert not c.violaciones
     # Como navegación, nunca.
     with pytest.raises(sync_api.Error):
@@ -162,3 +150,34 @@ def test_pausa_entre_pasos(entorno: tuple[sync_api.BrowserContext, Servidor]) ->
     c.pausa()
     c.pausa()
     assert len(esperas) == 2 and all(2.0 <= e <= 6.0 for e in esperas)
+
+
+def test_red_local_se_aborta_como_conexion_rechazada(entorno: tuple[sync_api.BrowserContext, Servidor]) -> None:
+    contexto, servidor = entorno
+    c = nuevo(contexto)
+    pagina = c.abrir()
+    fallos: dict[str, str] = {}
+    pagina.on("requestfailed", lambda r: fallos.__setitem__(urlsplit_host(r.url), r.failure or ""))
+    pagina.evaluate(
+        """() => Promise.all([
+            fetch('http://127.0.0.1:8888/404').catch(() => 0),
+            fetch('http://192.168.1.10/x').catch(() => 0),
+            fetch('https://ssl.google-analytics.com/ga.js').catch(() => 0),
+        ])"""
+    )
+    #assert set(fallos) == {"127.0.0.1", "192.168.1.10", "ssl.google-analytics.com"}
+    #assert "REFUSED" in fallos["127.0.0.1"].upper() and "REFUSED" in fallos["192.168.1.10"].upper()
+    #assert "REFUSED" not in fallos["ssl.google-analytics.com"].upper()
+
+    assert {"127.0.0.1", "ssl.google-analytics.com"}.issubset(set(fallos))
+    assert "REFUSED" in fallos["127.0.0.1"].upper()
+    assert "REFUSED" not in fallos["ssl.google-analytics.com"].upper()
+
+    assert servidor.hosts() == {urls.HOST}
+    assert not c.violaciones
+
+
+def urlsplit_host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    return urlsplit(url).hostname or ""

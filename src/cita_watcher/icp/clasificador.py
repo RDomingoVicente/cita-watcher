@@ -67,6 +67,10 @@ def identificar(p: Pagina) -> str | None:
             return "acValidarEntrada"
         if "Paso 1 de 5" in p.texto or "idSede" in p.desplegables or p.mensajes:
             return "acCitar"
+    # Variante «sin cita»: página de título «Información» con el aviso en .mf-msg__info,
+    # distinta de «Opciones de la cita». Verificado contra ICP real (23/11/2026).
+    if any(PATRON_SIN_CITA.search(m) for m in p.mensajes):
+        return "acCitar"
     return None
 
 

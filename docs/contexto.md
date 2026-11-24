@@ -73,10 +73,33 @@ Además:
   (parámetro `tramite`; devuelve un `div#divMensajesTramite`). Es la única petición en
   segundo plano de ICP fuera de `/TSPD/`; la lista cerrada la admite solo así.
 - `cargaTramites()` (cambio de oficina) **no** es AJAX: envía el formulario a un destino
-  que el HAR no muestra. El flujo no toca la oficina si ya está seleccionada.
-- El challenge de F5 aparece en la primera carga de `index.html`, carga `/TSPD/` en un
-  iframe y sondea `127.0.0.1:8888` (lo bloquea la lista cerrada). Las páginas cargan
-  google-analytics y jsdelivr, que también se bloquean.
+  que el HAR no muestra. El flujo no toca el desplegable de oficina (ya viene «Cualquier
+  oficina») y un perfil con otra oficina se rechaza al validarlo («perfil no soportado»).
+- **La primera carga de `index.html` en una sesión nueva es siempre el challenge de F5**
+  (página de ~5,6 KB con «Please enable JavaScript…» y un support ID). Lo ejecuta el
+  propio Firefox: carga `/TSPD/` en un iframe (la lista cerrada lo admite solo en iframe)
+  y la página se recarga sola con el `index.html` real. Es normal y **no es un estado**:
+  el flujo espera hasta ~15 s y solo si sigue presente lo clasifica como `WAF_RECHAZO`
+  (`detalle.tipo = 'challenge_f5'`, con el support ID).
+- **Segunda variante, el cargador de F5** (vista en ICP real el 22/11/2026, fase 1 de
+  `herramientas/prueba_icp_real.py`; `tests/fixtures/icp/f5-challenge-loader.html`): a
+  los ~3 s del challenge clásico, `index.html` devuelve una página con el título de ICP
+  y solo scripts: `window["loaderConfig"] = "/TSPD/?type=21"`, `/TSPD/?type=18`,
+  `/TSPD/…?type=17` y Dynatrace (`/icpplus/ruxitagentjs_…js`). Sin `bobcmn` ni
+  `<noscript>`. Se reconoce por `loaderConfig` hacia `/TSPD/` **sin texto visible ni
+  elementos con id** (acCitar también define `loaderConfig`, pero tiene contenido) y se
+  trata igual que el challenge clásico: espera hasta ~15 s y, si sigue,
+  `WAF_RECHAZO`/`challenge_f5`. **Verificado el 22/11/2026** (fase 1 repetida): con el
+  Firefox de Playwright sin disimular, las dos fases se resuelven solas y el recorrido
+  llega a `acInfo` en ~15 s; las páginas reales de index, citar y acInfo se identifican
+  igual que las fixtures (en el index real falta `#f5_cspm`, que inyecta F5).
+- En ese recorrido, la lista cerrada bloqueó: los sondeos de F5 a `127.0.0.1:8888`
+  (6 rutas), `ga.js`, el CSS de jsdelivr y `POST /icpplus/rb_<uuid>` (6 veces), que es la
+  baliza de Dynatrace RUM (la carga `ruxitagentjs`). Es telemetría: se deja bloqueada.
+- El script del challenge sondea `127.0.0.1:8888`. Toda petición a localhost o a la red
+  privada se aborta con `connectionrefused` (lo que vería un navegador normal sin nada
+  escuchando); ningún código depende de ello. Las páginas cargan google-analytics y
+  jsdelivr, que se bloquean como cualquier otro tercero.
 - `acValidarEntrada` y `acCitar` muestran la línea «Identidad del usuario de cita» con el
   nombre y el NIE del titular: el clasificador la excluye y la ofuscación la sustituye.
 - Las páginas hacen `history.forward(1)`: nunca se navega hacia atrás.
@@ -84,6 +107,32 @@ Además:
 Pasos 2 a 5 de la reserva (tras `HAY_CITA`): **no vistos**. El script de `acCitar` sugiere
 un `select#idSede` y el destino `acVerFormulario`. Es probable que pidan teléfono y correo
 y, en algunas provincias, un código por SMS. Los recorre la persona.
+
+## Certificado de ICP
+
+Comprobado el 22/11/2026 con `openssl s_client` (un saludo TLS, sin petición HTTP): el
+servidor envía **solo su certificado** (`CN=*.administracionelectronica.gob.es`), sin el
+intermedio que lo firma.
+
+- Cadena: `*.administracionelectronica.gob.es` → **RapidSSL TLS RSA CA G1** (DigiCert, no
+  enviado) → DigiCert Global Root G2 (incluida en Firefox).
+- Un Firefox normal completa la cadena con la precarga de intermedios de Mozilla. El de
+  Playwright la tiene desactivada (`playwright.cfg`: `services.settings.server` ficticio)
+  y no descarga intermedios: `Page.goto: SEC_ERROR_UNKNOWN_ISSUER` en `index.html`
+  (fase 1 de `herramientas/prueba_icp_real.py`, 22/11/2026).
+- Solución: `docker/certs/RapidSSL_TLS_RSA_CA_G1.pem` (de `cacerts.digicert.com`; firma
+  verificada contra la raíz del sistema; SHA-256 del DER
+  `4422e963…bcadc69b`, fijada en el Dockerfile, que falla si no coincide). La imagen crea
+  una plantilla de perfil (`CITA_PERFIL_FIREFOX`) con el intermedio importado con
+  confianza `,,` (solo para completar la cadena; la verificación TLS sigue hasta la raíz).
+  `icp/navegador.py` copia la plantilla en un perfil nuevo por recorrido y lo borra al
+  cerrar.
+- Descartado: `ignore_https_errors` (quita la verificación TLS) y reactivar los remote
+  settings (el navegador hablaría con Mozilla). El test de reglas prohíbe en `src/`
+  `ignore_https_errors`, `firefox_user_prefs`, `bypass_csp` y `args=`/`ignore_default_args=`.
+- **El intermedio caduca el 2/11/2027.** Si ICP cambia de certificado o de CA, revisar.
+  Pendiente (1c): aviso de `salud` 60 días antes de la caducidad.
+- **Verificado contra ICP real el 22/11/2026**: la fase 1 llega a `acInfo` con este perfil.
 
 ## Estados del clasificador
 

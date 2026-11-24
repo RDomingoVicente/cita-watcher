@@ -20,6 +20,10 @@ VACIOS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "m
 PATRON_CAPTCHA = re.compile(r"captcha", re.IGNORECASE)
 CLASES_CAPTCHA = re.compile(r"g-recaptcha|h-captcha|cf-turnstile", re.IGNORECASE)
 MARCA_CHALLENGE_F5 = 'window["bobcmn"]'
+# Segunda variante, vista en ICP real el 22/11/2026 (f5-challenge-loader.html): solo
+# scripts, con window["loaderConfig"] = "/TSPD/?type=21". acCitar también define
+# loaderConfig, así que solo cuenta si la página no tiene texto visible ni elementos.
+PATRON_CARGADOR_F5 = re.compile(r'window\["loaderConfig"\]\s*=\s*"/TSPD/')
 
 
 def normalizar(texto: str) -> str:
@@ -194,8 +198,12 @@ class _Analizador(HTMLParser):
         self._cerrar_opcion()
         self.p.texto = normalizar(" ".join(self._texto))
         self.p.noscript = normalizar(" ".join(self._noscript))
-        self.p.challenge_f5 = MARCA_CHALLENGE_F5 in "".join(self._script) or (
-            "Please enable JavaScript to view the page content" in self.p.noscript
+        script = "".join(self._script)
+        cargador = bool(PATRON_CARGADOR_F5.search(script)) and not self.p.texto and not self.p.elementos
+        self.p.challenge_f5 = (
+            MARCA_CHALLENGE_F5 in script
+            or "Please enable JavaScript to view the page content" in self.p.noscript
+            or cargador
         )
         return self.p
 

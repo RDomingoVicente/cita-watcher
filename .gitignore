@@ -8,3 +8,16 @@ citas/
 certs/
 pgdata/
 deploy/.env
+!docker/certs/
+capturas-prueba/
+Dockerfile.back
+herramientas/prueba_icp_real.py.fake
+src/cita_watcher/icp/navegador.py.fake
+tests/test_cliente.py.fake
+tests/test_flujo.py.fake
+tests/servidor_icp.py.fake
+tests/test_navegador.py.fake
+src/cita_watcher/icp/flujo.py.fake
+Dockerfile.back
+Dockerfile_bueno_A
+Dockerfile_*

@@ -115,3 +115,29 @@ def test_tspd_como_documento_solo_en_iframe() -> None:
 def test_jsessionid_en_la_ruta() -> None:
     assert urls.pagina(f"{O}/icpplus/citar;jsessionid=ABC.n1?p=9") == "citar"
     assert urls.resumen(f"{O}/icpplus/a.js;jsessionid=ABC.n1?v=1") == f"{O}/icpplus/a.js"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8888/404",
+        "http://localhost:8080/x",
+        "https://api.localhost/x",
+        "http://[::1]:8888/x",
+        "http://192.168.1.10/x",
+        "http://10.0.0.1/x",
+        "http://172.16.5.4/x",
+        "http://169.254.1.1/x",
+        "http://0.0.0.0/x",
+    ],
+)
+def test_red_local(url: str) -> None:
+    assert urls.red_local(url)
+    assert urls.decidir(url, "script") is Decision.BLOQUEAR
+    assert urls.decidir(url, "xhr") is Decision.BLOQUEAR
+    assert urls.decidir(url, "document") is Decision.VIOLACION
+
+
+@pytest.mark.parametrize("url", [f"{O}/icpplus/index.html", "https://ssl.google-analytics.com/ga.js", "https://8.8.8.8/"])
+def test_no_es_red_local(url: str) -> None:
+    assert not urls.red_local(url)

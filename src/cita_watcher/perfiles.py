@@ -25,6 +25,10 @@ ETIQUETAS_GRUPO = {
     "extranjeria": "TRÁMITES OFICINAS DE EXTRANJERÍA",
 }
 DOCUMENTOS = {"nie"}
+
+# Oficina que citar trae seleccionada (02-citar). Cambiarla dispara cargaTramites(), que
+# envía el formulario a un destino no verificado: hasta verlo, solo se admite esta.
+OFICINA_PRESELECCIONADA = ("99", "Cualquier oficina")
 CAMPOS = {"nie", "nombre", "nacionalidad"}
 
 
@@ -82,10 +86,17 @@ def validar(datos: dict[str, Any], origen: str) -> Perfil:
         or len(set(campos)) != len(campos)
     ):
         raise ErrorUsuario(f"perfil {origen}: campos debe incluir nie y nombre, de entre {sorted(CAMPOS)}")
+    oficina = _opcion(datos, "oficina", origen)
+    if (oficina.codigo, oficina.texto) != OFICINA_PRESELECCIONADA:
+        raise ErrorUsuario(
+            f"perfil {origen} no soportado: oficina distinta de «{OFICINA_PRESELECCIONADA[1]}» "
+            f"(código {OFICINA_PRESELECCIONADA[0]}). Cambiar de oficina en citar envía el "
+            "formulario a un destino no verificado"
+        )
     return Perfil(
         id=_texto(datos, "id", origen),
         provincia=_texto(datos, "provincia", origen),
-        oficina=_opcion(datos, "oficina", origen),
+        oficina=oficina,
         grupo_tramite=grupo,
         tramite=_opcion(datos, "tramite", origen),
         documento=documento,

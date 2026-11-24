@@ -339,9 +339,22 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
     texto, lista cerrada (`icp/urls.py`), cliente (`icp/cliente.py`), análisis de páginas,
     clasificador, ofuscación y sus tests; reglas estáticas (sin `go_back`, `reload`,
     scripts de inicio, stealth ni proxies).
-  - **Pendiente:** flujo con los botones reales (`icp/flujo.py`) contra las fixtures y
-    los .js, espera del challenge de F5 (~15 s) y test de «sin datos personales» del
-    recorrido completo.
+  - **Hecho (sin commit):** flujo con los botones reales (`icp/flujo.py`) contra las
+    fixtures y los .js, espera del challenge de F5 (~15 s), navegador con perfil nuevo
+    por recorrido y el intermedio de RapidSSL que ICP no envía (`icp/navegador.py`,
+    docs/contexto.md, «Certificado de ICP») y `herramientas/prueba_icp_real.py` (prueba
+    manual del usuario, provisional hasta `probar`).
+  - **Pendiente:** en las fixtures, «Solicitar Cita» navega a `acCitarB` (fuera de la
+    lista cerrada) y el test del recorrido completo falla. Se decide con la fase 2 de
+    `prueba_icp_real.py` contra ICP real. Fase 1 (22/11/2026): primero `ERROR_RED`
+    `SEC_ERROR_UNKNOWN_ISSUER` (resuelto con el perfil); después `DESCONOCIDO` por una
+    variante del challenge (el cargador de F5), ya reconocida. **Repetida: llega a
+    `acInfo`** (challenge en dos fases resuelto solo, ~15 s). Falta la fase 2 (hasta
+    `acCitar`, con NIE y nombre), que espera al consentimiento de la titular.
+  - **Pendiente:** `test_cliente.py::test_navegacion_fuera_de_la_lista_se_aborta_y_detiene`
+    falla a veces: peticiones permitidas antes de la parada llegan al servidor de
+    fixtures después de medir `antes` (carrera del test, no del filtro).
+  - **Pendiente:** `test_red_local_se_aborta_como_conexion_rechazada` (192.168.1.10).
 - **1c. Vigilancia:** comprobación previa, planificador, breaker, registro en `consulta`,
   `vigilar`, `probar` y `salud`.
 - **1d. Avisos y sesión:** stack ntfy, notificador, resumen diario, noVNC con TLS, sesión de
