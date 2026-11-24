@@ -1,0 +1,16 @@
+# Burgos, toma de huellas (TIE). Códigos y textos verificados contra el HTML real de
+# citar (tests/fixtures/icp/02-citar.html). Cada desplegable se selecciona por código
+# y se comprueba que el texto visible coincide; si no, DESCONOCIDO antes de enviar nada.
+id = "badajoz-huella-tie"
+provincia = "Badajoz"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre", "nacionalidad"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Badajoz)
+codigo = "4010"
+texto = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"

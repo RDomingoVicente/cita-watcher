@@ -131,17 +131,25 @@ def test_muestra_mensajes_tramite_solo_desde_citar(entorno: tuple[sync_api.Brows
     assert c.violaciones == [f"{urls.ORIGEN}/icpplus/muestraMensajesTramite"]
 
 
-def test_un_recorrido_por_permiso(entorno: tuple[sync_api.BrowserContext, Servidor]) -> None:
+def test_una_sesion_por_cliente_y_un_permiso_por_consulta(entorno: tuple[sync_api.BrowserContext, Servidor]) -> None:
     contexto, _ = entorno
     p = permiso()
     c = ClienteICP(contexto, p, pausa_s=(0, 0))
     c.abrir()
-    with pytest.raises(RuntimeError, match="un recorrido por permiso"):
+    with pytest.raises(RuntimeError, match="la sesión ya está abierta"):
         c.abrir()
     with pytest.raises(RuntimeError, match="ya se usó"):
         ClienteICP(contexto, p)
     with pytest.raises(TypeError):
         ClienteICP(contexto, object())  # type: ignore[arg-type]
+    # Otra consulta en la misma sesión: permiso nuevo, nunca el mismo dos veces.
+    nuevo = permiso()
+    c.renovar(nuevo)
+    assert c.permiso is nuevo
+    with pytest.raises(RuntimeError, match="ya se usó"):
+        c.renovar(nuevo)
+    with pytest.raises(TypeError):
+        c.renovar(object())  # type: ignore[arg-type]
 
 
 def test_pausa_entre_pasos(entorno: tuple[sync_api.BrowserContext, Servidor]) -> None:

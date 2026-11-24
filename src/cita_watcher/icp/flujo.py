@@ -2,7 +2,12 @@
 
 Reglas (CLAUDE.md y E1.4):
 
-- Una pestaña nueva en index.html por recorrido (el cliente la abre). Nunca hacia atrás.
+- Una pestaña nueva en index.html por sesión (el cliente la abre). `repetir` hace otra
+  consulta en la misma pestaña: desde acCitar (sin cita) pulsa «Aceptar», cuyo JS cambia
+  la acción del formulario «info» de salirInicio a index.html (POST index.html, visto en
+  la página real 06b), y vuelve a recorrer desde index. Verificado a mano contra ICP real
+  el 24/11/2026: 200 sin redirección, portada con provincias, mismo JSESSIONID, y el
+  recorrido se repite sin error ni sesión caducada. Nunca hacia atrás ni recargar.
 - Antes de cada acción se comprueba la página: la identifica el clasificador y se
   verifica lo esperado (provincia, oficina, grupo, trámite, nacionalidad). Si algo no
   cuadra: se clasifica y se para. **Sin reintentos** ni caminos alternativos.
@@ -113,10 +118,11 @@ class Recorrido:
         self.challenge_visto = False
 
     # -- API -------------------------------------------------------------------
-    def ejecutar(self) -> Resultado:
+    def ejecutar(self, repetir: bool = False) -> Resultado:
+        """`repetir=True`: otra consulta en la sesión ya abierta (ver `_repetir`)."""
         inicio = datetime.now(UTC)
         try:
-            final = self._recorrer()
+            final = self._repetir() if repetir else self._recorrer()
             estado, r, detalle = final.estado, final, dict(final.detalle)
         except _Parada as p:
             estado, r, detalle = p.estado, p.r, dict(p.detalle)
@@ -147,6 +153,27 @@ class Recorrido:
         except ErrorPlaywright as exc:
             raise self._error_navegacion(exc, "index.html") from None
         p = self._esperar(pagina, "index.html")
+        return self._desde_index(pagina, p)
+
+    def _repetir(self) -> cl.Resultado:
+        """Otra consulta en la misma sesión: desde acCitar (sin cita), «Aceptar» y de nuevo
+        desde index. El turno (cliente.renovar) lo pide quien llama, antes. Nunca tras
+        HAY_CITA: esa sesión se deja a la persona."""
+        pagina = self.cliente.pagina
+        actual = self._contenido(pagina)
+        if actual is None or cl.identificar(actual) != "acCitar":
+            raise _Parada(cl.DESCONOCIDO, self.paso, motivo="repetir sin estar en acCitar")
+        if "btnSubmit" not in actual.elementos:
+            raise _Parada(cl.DESCONOCIDO, "acCitar", motivo="acCitar sin botón Aceptar")
+        self.paso = "acCitar"
+        self.cliente.pausa()
+        # Aceptar → enviar() pone action="index.html" → POST index.html → se espera
+        # index.html; si sale otra cosa, se clasifica y se para. Verificado a mano el 24/11/2026.
+        p = self._navegar(pagina, lambda: pagina.click("#btnSubmit"), "index.html")
+        return self._desde_index(pagina, p)
+
+    def _desde_index(self, pagina: Page, p: Pagina) -> cl.Resultado:
+        """Pasos comunes a abrir y a repetir: de index.html hasta `hasta`."""
         if self.hasta == "index.html":
             return cl.Resultado(None, "index.html")
 
@@ -237,8 +264,13 @@ class Recorrido:
         # Primera línea del mensaje (p. ej. «Page.goto: NS_ERROR_NET_RESET»), ofuscada:
         # sin ella, ERROR_RED no distingue DNS, TLS, reset del WAF o tiempo agotado.
         primera = (exc.message or "").strip().splitlines()[:1]
-        return _Parada(cl.ERROR_RED, self.paso, error=type(exc).__name__, esperada=esperada,
-                       mensaje_error=self._limpio(primera[0][:300]) if primera else None)
+        return _Parada(
+            cl.ERROR_RED,
+            self.paso,
+            error=type(exc).__name__,
+            esperada=esperada,
+            mensaje_error=self._limpio(primera[0][:300]) if primera else None,
+        )
 
     def _contenido(self, pagina: Page) -> Pagina | None:
         try:
@@ -312,3 +344,15 @@ def recorrer(
     **opciones: Any,
 ) -> Resultado:
     return Recorrido(cliente, perfil, datos, hasta, **opciones).ejecutar()
+
+
+def repetir(
+    cliente: ClienteICP,
+    perfil: Perfil,
+    datos: DatosEntrada | None,
+    hasta: str = "acCitar",
+    **opciones: Any,
+) -> Resultado:
+    """Otra consulta en la misma sesión: desde acCitar (sin cita), «Aceptar» y de nuevo
+    hasta `hasta`. El turno (cliente.renovar) lo pide quien llama, antes."""
+    return Recorrido(cliente, perfil, datos, hasta, **opciones).ejecutar(repetir=True)

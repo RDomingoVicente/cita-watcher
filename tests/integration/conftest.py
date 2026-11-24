@@ -28,6 +28,8 @@ CLAVE = "clave-de-pruebas-0123456789"
 NIE_FICTICIO = "Y7654321" + letra_control("Y7654321")
 NOMBRE_FICTICIO = "Zacarías Quintanilla Ébano"
 NACIONALIDAD_FICTICIA = "MARRUECOS"
+MOVIL_FICTICIO = "612345678"
+EMAIL_FICTICIO = "ficticio@ejemplo.test"
 
 TABLAS_DATOS = [
     "cita_reservada", "sesion_reserva", "cita_ofertada", "consulta", "busqueda_horario",
@@ -108,7 +110,12 @@ def alta_titular(
     nie: str = NIE_FICTICIO,
     nombre: str = NOMBRE_FICTICIO,
     nacionalidad: str = NACIONALIDAD_FICTICIA,
+    movil: str = MOVIL_FICTICIO,
+    email: str = EMAIL_FICTICIO,
 ) -> str:
     return titulares.alta_interactiva(
-        conn, CLAVE, respuestas(alias, nie, nombre, nacionalidad, "si"), escribir=lambda _: None
+        conn,
+        CLAVE,
+        respuestas(alias, nie, nombre, nacionalidad, movil, email, "si"),
+        escribir=lambda _: None,
     )

@@ -22,6 +22,7 @@ HAY_CITA = "HAY_CITA"
 WAF_RECHAZO = "WAF_RECHAZO"
 CAPTCHA = "CAPTCHA"
 SESION_CADUCADA = "SESION_CADUCADA"
+ERROR_ICP = "ERROR_ICP"
 ERROR_RED = "ERROR_RED"
 PREVIA_FALLIDA = "PREVIA_FALLIDA"
 DESCONOCIDO = "DESCONOCIDO"
@@ -36,6 +37,10 @@ PATRON_CADUCADA = re.compile(
     r"|(sesi[oó]n\s+(caducada|expirada))"
     r"|(tiempo\s+(m[aá]ximo\s+)?de\s+(la\s+)?sesi[oó]n)",
     re.IGNORECASE,
+)
+# Errores del propio ICP (transitorios, lado servidor): página de error del sistema o 500.
+PATRON_ERROR_ICP = re.compile(
+    r"Se ha producido un error en el sistema|Internal Server Error", re.IGNORECASE
 )
 LONGITUD_MENSAJE = 500
 
@@ -107,6 +112,8 @@ def clasificar(p: Pagina, esperada: str) -> Resultado:
         return Resultado(CAPTCHA, identificada, _mensaje(p), sid)
     if PATRON_CADUCADA.search(p.texto):
         return Resultado(SESION_CADUCADA, identificada, _mensaje(p), sid, detalle={"tipo": "aviso"})
+    if PATRON_ERROR_ICP.search(p.texto) or any(PATRON_ERROR_ICP.search(m) for m in p.mensajes):
+        return Resultado(ERROR_ICP, identificada, _mensaje(p), sid, detalle={"tipo": "error_sistema"})
 
     if esperada == "acCitar" and identificada == "acCitar":
         mensaje = _mensaje(p)

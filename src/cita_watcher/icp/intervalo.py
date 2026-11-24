@@ -1,12 +1,17 @@
-"""Intervalo mínimo global entre recorridos contra ICP (5 minutos, no configurable).
+"""Suelo global entre consultas a ICP (parámetro `intervalo.minimo_s`, dinámico).
+
+Sustituye al intervalo fijo de 5 minutos (decisión del 24/11/2026). El suelo sale de la
+tabla `parametro` en cada reserva; si no hay fila vigente, INTERVALO_POR_DEFECTO. La
+cadencia de cada franja horaria (más lenta) la decide el planificador; esto solo impide
+que dos consultas, de cualquier proceso, salgan más juntas que el suelo.
 
 Se comprueba en PostgreSQL (tabla icp_recorrido) y no en memoria, porque `vigilar` y
 `probar` son procesos distintos. La reserva se hace antes de tocar ICP, bajo un
-advisory lock de transacción, con el reloj de la base: dos procesos nunca obtienen
-permiso dentro de la misma ventana de 5 minutos.
+advisory lock de transacción, con el reloj de la base.
 
-`PermisoRecorrido` solo se obtiene con `reservar`; el cliente de ICP lo exige para abrir
-un recorrido. Un test comprueba que ningún otro módulo de src/ lo construye.
+`PermisoRecorrido` solo se obtiene con `reservar` y vale para **una** consulta; el
+cliente de ICP lo exige para abrir la sesión y para cada consulta que repite dentro de
+ella. Un test comprueba que ningún otro módulo de src/ lo construye.
 """
 
 from __future__ import annotations
@@ -19,13 +24,16 @@ import psycopg
 
 from cita_watcher.errores import ErrorUsuario
 
-INTERVALO_MINIMO = timedelta(minutes=5)
+# Solo si la tabla `parametro` no tiene `intervalo.minimo_s` vigente. Se mantiene el
+# nombre INTERVALO_MINIMO por compatibilidad (herramientas/catalogo_tramites.py).
+INTERVALO_POR_DEFECTO = timedelta(seconds=20)
+INTERVALO_MINIMO = INTERVALO_POR_DEFECTO
 LOCK_RECORRIDO = 2_481_126_002
 ORIGENES = ("vigilar", "probar")
 
 
 class IntervaloNoCumplido(ErrorUsuario):
-    """Aún no han pasado 5 minutos desde el último recorrido. No se toca ICP."""
+    """Aún no ha pasado el suelo global desde la última consulta. No se toca ICP."""
 
     def __init__(self, restante: timedelta) -> None:
         self.restante = restante
@@ -42,10 +50,23 @@ class PermisoRecorrido:
     origen: str
 
 
-def restante(conn: psycopg.Connection) -> timedelta:
-    """Tiempo que falta para poder hacer otro recorrido (cero si ya se puede)."""
+def minimo(conn: psycopg.Connection) -> timedelta:
+    """Suelo vigente (`intervalo.minimo_s` de la tabla `parametro`)."""
     fila = conn.execute(
-        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido", (INTERVALO_MINIMO,)
+        """
+        SELECT valor FROM parametro
+        WHERE nombre = 'intervalo.minimo_s' AND vigencia @> clock_timestamp()
+        """
+    ).fetchone()
+    if fila is None or isinstance(fila[0], bool) or not isinstance(fila[0], int | float) or fila[0] <= 0:
+        return INTERVALO_POR_DEFECTO
+    return timedelta(seconds=fila[0])
+
+
+def restante(conn: psycopg.Connection) -> timedelta:
+    """Tiempo que falta para poder hacer otra consulta (cero si ya se puede)."""
+    fila = conn.execute(
+        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido", (minimo(conn),)
     ).fetchone()
     falta = fila[0] if fila else None
     return falta if falta is not None and falta > timedelta(0) else timedelta(0)

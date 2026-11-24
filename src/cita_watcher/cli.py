@@ -8,6 +8,7 @@ NOTIFY cita_busquedas dentro de su transacción.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -16,7 +17,7 @@ from collections.abc import Sequence
 import psycopg
 
 from cita_watcher import config, db, logs, salud, vigilar
-from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.datos import busquedas, horarios, parametros, titulares
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import instante_local, local
 
@@ -70,12 +71,14 @@ def orden_titular_listar(_: argparse.Namespace) -> int:
         return 0
     print(
         _tabla(
-            ["alias", "nie", "nombre", "nacionalidad", "búsquedas"],
+            ["alias", "nie", "nombre", "móvil", "email", "nacionalidad", "búsquedas"],
             [
                 (
                     f.alias,
                     f.nie_mascara,
                     f.nombre_mascara,
+                    f.movil_mascara or "-",
+                    f.email_mascara or "-",
                     f.nacionalidad if f.nacionalidad_en_catalogo else f"{f.nacionalidad} (!)",
                     f.busquedas,
                 )
@@ -205,6 +208,28 @@ def orden_salud(_: argparse.Namespace) -> int:
     return 0 if sano else 1
 
 
+def orden_parametro_listar(_: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = parametros.listar(conn)
+    if not filas:
+        print("no hay parámetros vigentes (¿falta migrar?)")
+        return 0
+    print(
+        _tabla(
+            ["parámetro", "valor", "vigente desde"],
+            [(f.nombre, json.dumps(f.valor, ensure_ascii=False), local(f.desde)) for f in filas],
+        )
+    )
+    return 0
+
+
+def orden_parametro_fijar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        valor = parametros.fijar(conn, args.nombre, args.valor)
+    print(f"parámetro {args.nombre} = {json.dumps(valor, ensure_ascii=False)} (desde ahora)")
+    return 0
+
+
 # --- argumentos --------------------------------------------------------------
 
 
@@ -217,6 +242,15 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("vigilar", help="bucle de vigilancia (provisional en el paso 1a)").set_defaults(func=orden_vigilar)
     sub.add_parser("salud", help="healthcheck: base accesible y esquema al día").set_defaults(func=orden_salud)
+
+    par = sub.add_parser("parametro", help="parámetros de funcionamiento (frecuencias, breaker…)").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    par.add_parser("listar", help="valores vigentes").set_defaults(func=orden_parametro_listar)
+    fij = par.add_parser("fijar", help="nuevo valor desde ahora (conserva el histórico)")
+    fij.add_argument("nombre", help="p. ej. intervalo.minimo_s")
+    fij.add_argument("valor", help="JSON: 30, o '[{...}]' para frecuencia.franjas")
+    fij.set_defaults(func=orden_parametro_fijar)
 
     tit = sub.add_parser("titular", help="titulares (datos cifrados)").add_subparsers(
         dest="sub", required=True, metavar="<acción>"

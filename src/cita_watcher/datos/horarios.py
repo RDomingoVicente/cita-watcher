@@ -21,8 +21,15 @@ from cita_watcher.tiempo import local
 
 log = logging.getLogger(__name__)
 
-INTERVALO_MINIMO = 5  # mínimo global entre recorridos de ICP (CLAUDE.md)
+# Lo que exige la tabla busqueda_horario (0001). Desde el paso 1c el horario solo marca la
+# ventana de actividad: la cadencia la deciden las franjas de la tabla `parametro`.
+INTERVALO_MINIMO = 5
 INTERVALO_MAXIMO = 24 * 60
+AVISO_CADENCIA = (
+    "el intervalo y el jitter del horario ya no marcan la cadencia: la deciden las franjas "
+    "de la tabla parametro (python -m cita_watcher parametro listar); el horario solo "
+    "marca la ventana de actividad"
+)
 PATRON_HORA = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 
@@ -46,12 +53,7 @@ class Horario:
 
     @property
     def avisos(self) -> list[str]:
-        if self.intervalo_min - self.jitter_min < INTERVALO_MINIMO:
-            return [
-                f"intervalo − jitter < {INTERVALO_MINIMO} min: el cliente de ICP impondrá el "
-                f"mínimo global de {INTERVALO_MINIMO} min"
-            ]
-        return []
+        return [AVISO_CADENCIA]
 
     def describir(self) -> str:
         return (

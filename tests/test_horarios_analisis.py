@@ -2,7 +2,7 @@ from datetime import UTC, datetime, time
 
 import pytest
 
-from cita_watcher.datos.horarios import Horario, analizar_dias, analizar_hora, formatear_dias
+from cita_watcher.datos.horarios import AVISO_CADENCIA, Horario, analizar_dias, analizar_hora, formatear_dias
 from cita_watcher.errores import ErrorUsuario
 from cita_watcher.tiempo import instante_local
 
@@ -54,7 +54,7 @@ def horario(**cambios: object) -> Horario:
 def test_horario_valido() -> None:
     h = horario()
     assert h.describir() == "días 1-2, 08:00–14:30, cada 12±4 min"
-    assert h.avisos == []
+    assert h.avisos == [AVISO_CADENCIA]
 
 
 @pytest.mark.parametrize(
@@ -74,8 +74,9 @@ def test_horario_invalido(cambios: dict[str, object]) -> None:
         horario(**cambios)
 
 
-def test_aviso_si_intervalo_menos_jitter_baja_del_minimo() -> None:
-    assert horario(intervalo_min=8, jitter_min=4).avisos
+def test_aviso_la_cadencia_la_marcan_las_franjas() -> None:
+    # Desde el 1c el intervalo del horario no marca la cadencia (tabla parametro).
+    assert horario(intervalo_min=8, jitter_min=4).avisos == [AVISO_CADENCIA]
 
 
 def test_instante_local_madrid() -> None:

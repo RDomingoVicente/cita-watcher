@@ -37,6 +37,27 @@ def test_sin_cita_pagina_informacion_real() -> None:
     assert r.mensaje is not None and r.mensaje.startswith("En este momento no hay citas disponibles")
 
 
+def test_error_sistema_icp() -> None:
+    # Página real de ICP (24/11/2026) en citar -> acInfo: título vacío, aviso en mf-msg__error.
+    html = (
+        '<html><head><title></title></head><body>'
+        '<div class="mf-msg__error"><span>Se ha producido un error en el sistema, '
+        'por favor inténtelo de nuevo.</span></div></body></html>'
+    )
+    r = c.clasificar(analizar(html), "acInfo")
+    assert r.estado == c.ERROR_ICP
+    assert r.detalle.get("tipo") == "error_sistema"
+    assert r.mensaje is not None and "error en el sistema" in r.mensaje.lower()
+
+
+def test_error_500_es_error_icp() -> None:
+    html = (
+        "<html><head><title>500 Internal Server Error</title></head>"
+        "<body><h1>Internal Server Error</h1></body></html>"
+    )
+    assert c.clasificar(analizar(html), "acInfo").estado == c.ERROR_ICP
+
+
 def test_challenge_f5_persistente_es_waf_rechazo() -> None:
     r = c.clasificar(analizar(leer("challenge_f5")), "index.html")
     assert (r.estado, r.detalle["tipo"], r.support_id) == (c.WAF_RECHAZO, "challenge_f5", "14541277773678967931")

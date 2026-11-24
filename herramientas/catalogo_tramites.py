@@ -1,0 +1,272 @@
+"""Catálogo provincia ↔ trámites de ICP (paso previo al diseño de búsquedas por catálogo).
+
+Modos:
+
+- ``--bootstrap-provincias``: OFFLINE. Genera ``herramientas/catalogo/provincias.toml``
+  a partir del fixture del index (las 52 provincias, con su ``p`` y su ``base_path``),
+  todas con ``objetivo = false`` salvo Burgos. No toca ICP.
+
+- ``--desde-fixtures``: OFFLINE. Extrae los trámites de Burgos del fixture de ``citar``
+  y los escribe en el catálogo de salida. Sirve para validar el formato sin tocar ICP.
+
+- (por defecto) CRAWL incremental y pausado. Coge la siguiente provincia con
+  ``objetivo = true`` que aún no esté capturada (o la de ``--provincia``), carga su
+  ``citar`` con el navegador honesto (reutiliza ``flujo.recorrer`` hasta ``citar``),
+  extrae los trámites estáticos y los añade a ``herramientas/catalogo/tramites.json``.
+  **Un recorrido por ejecución**, respetando el intervalo global de 5 min y parando ante
+  ``WAF_RECHAZO``. Toca ICP real: **lo ejecuta el usuario** (CLAUDE.md, «Reglas para ICP»).
+
+Los trámites son datos públicos (nombres y códigos del desplegable), así que el catálogo
+de salida no lleva datos personales y no se ofusca.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import random
+import re
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+from cita_watcher import db
+from cita_watcher.icp import intervalo, navegador
+from cita_watcher.icp.clasificador import WAF_RECHAZO
+from cita_watcher.icp.cliente import ClienteICP
+from cita_watcher.icp.flujo import recorrer
+from cita_watcher.icp.pagina import analizar
+from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Opcion, Perfil
+
+RAIZ = Path(__file__).resolve().parents[1]
+CATALOGO = RAIZ / "herramientas" / "catalogo"
+PROVINCIAS_TOML = CATALOGO / "provincias.toml"
+TRAMITES_JSON = CATALOGO / "tramites.json"
+FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
+
+
+# --- extracción de datos de las páginas (sirve para fixtures y para ICP real) ---
+
+def _base_path(url: str) -> str | None:
+    m = re.match(r"^(/[a-z]+)/citar", url)
+    return m.group(1) if m else None
+
+
+def _p(url: str) -> int | None:
+    m = re.search(r"[?&]p=(\d+)", url)
+    return int(m.group(1)) if m else None
+
+
+def extraer_provincias(index_html: str) -> list[dict]:
+    """De las opciones de select#form del index: nombre, p y base_path de cada provincia."""
+    provincias = []
+    for op in analizar(index_html).desplegables.get("form", []):
+        nombre = op.texto.strip()
+        base, p = _base_path(op.valor), _p(op.valor)
+        if nombre and base and p is not None:
+            provincias.append({"nombre": nombre, "p": p, "base_path": base})
+    provincias.sort(key=lambda d: d["nombre"])
+    return provincias
+
+
+def extraer_tramites(citar_html: str) -> list[dict]:
+    """Trámites estáticos de los desplegables tramiteGrupo[0] y [1] del citar."""
+    tramites: list[dict] = []
+    for n in (0, 1):
+        sel = re.search(rf"<select[^>]*tramiteGrupo\[{n}\][^>]*>(.*?)</select>", citar_html, re.S)
+        if not sel:
+            continue
+        etq = re.search(
+            rf"<label[^>]*for=['\"]tramiteGrupo\[{n}\]['\"][^>]*>(.*?)</label>", citar_html, re.S
+        )
+        grupo = re.sub(r"<[^>]+>", "", etq.group(1)).strip() if etq else f"tramiteGrupo[{n}]"
+        for codigo, texto in re.findall(r"<option value=['\"](\d+)['\"][^>]*>([^<]*)", sel.group(1)):
+            if codigo == "-1":
+                continue
+            tramites.append({"grupo": grupo, "codigo": codigo, "texto": texto.strip()})
+    return tramites
+
+
+# --- lectura/escritura del catálogo ---
+
+def cargar_provincias() -> list[dict]:
+    if not PROVINCIAS_TOML.exists():
+        raise SystemExit(f"no existe {PROVINCIAS_TOML}; ejecuta antes --bootstrap-provincias")
+    return tomllib.loads(PROVINCIAS_TOML.read_text(encoding="utf-8"))["provincia"]
+
+
+def cargar_tramites() -> dict:
+    if TRAMITES_JSON.exists():
+        return json.loads(TRAMITES_JSON.read_text(encoding="utf-8"))
+    return {}
+
+
+def guardar_tramites(catalogo: dict) -> None:
+    CATALOGO.mkdir(parents=True, exist_ok=True)
+    TRAMITES_JSON.write_text(
+        json.dumps(catalogo, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def _esc(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def escribir_provincias_toml(provincias: list[dict]) -> None:
+    CATALOGO.mkdir(parents=True, exist_ok=True)
+    lineas = [
+        "# Provincias de ICP (de tests/fixtures/icp/01-index.html).",
+        "# Fuente de verdad del crawler: pon objetivo = true en la provincia que quieras",
+        "# capturar y ejecuta el script (una por ejecución). Empieza por Burgos.",
+        "",
+    ]
+    for prov in provincias:
+        objetivo = "true" if prov["nombre"] == "Burgos" else "false"
+        lineas += [
+            "[[provincia]]",
+            f'nombre = "{_esc(prov["nombre"])}"',
+            f'p = {prov["p"]}',
+            f'base_path = "{prov["base_path"]}"',
+            f"objetivo = {objetivo}",
+            "",
+        ]
+    PROVINCIAS_TOML.write_text("\n".join(lineas), encoding="utf-8")
+
+
+def _registrar(catalogo: dict, prov: dict, tramites: list[dict], fuente: str) -> None:
+    catalogo[prov["nombre"]] = {
+        "p": prov["p"],
+        "base_path": prov["base_path"],
+        "capturado": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "fuente": fuente,
+        "tramites": tramites,
+    }
+    guardar_tramites(catalogo)
+    print(f"  {prov['nombre']}: {len(tramites)} trámites guardados en {TRAMITES_JSON}")
+
+
+# --- modos ---
+
+def modo_bootstrap() -> int:
+    provincias = extraer_provincias((FIXTURES / "01-index.html").read_text(encoding="utf-8"))
+    escribir_provincias_toml(provincias)
+    print(f"{len(provincias)} provincias escritas en {PROVINCIAS_TOML} (objetivo=true solo Burgos)")
+    return 0
+
+
+def modo_fixtures() -> int:
+    prov = next((p for p in cargar_provincias() if p["nombre"] == "Burgos"), None)
+    if prov is None:
+        raise SystemExit("Burgos no está en provincias.toml")
+    tramites = extraer_tramites((FIXTURES / "02-citar.html").read_text(encoding="utf-8"))
+    _registrar(cargar_tramites(), prov, tramites, fuente="fixture")
+    return 0
+
+
+def _perfil_crawl(nombre: str) -> Perfil:
+    # Solo se usa hasta «citar», que únicamente necesita la provincia; oficina/trámite
+    # son marcadores (no se tocan en ese tramo).
+    return Perfil(
+        id=f"crawl-{nombre}",
+        provincia=nombre,
+        oficina=Opcion(*OFICINA_PRESELECCIONADA),
+        grupo_tramite="policia",
+        tramite=Opcion("0", "(crawler)"),
+        documento="nie",
+        campos=("nie", "nombre", "nacionalidad"),
+    )
+
+
+def modo_crawl(nombre: str | None) -> int:
+    from cita_watcher.salida import PreviaFallida, comprobar_salida
+
+    catalogo = cargar_tramites()
+    provincias = cargar_provincias()
+    if nombre:
+        pendientes = [p for p in provincias if p["nombre"] == nombre]
+        if not pendientes:
+            raise SystemExit(f"{nombre} no está en provincias.toml")
+    else:
+        pendientes = [p for p in provincias if p["objetivo"] and p["nombre"] not in catalogo]
+    if not pendientes:
+        print("nada pendiente: no hay provincias objetivo sin capturar")
+        return 0
+    prov = pendientes[0]
+    print(f"provincia objetivo: {prov['nombre']} (p={prov['p']}, {prov['base_path']})")
+
+    try:
+        s = comprobar_salida()
+    except PreviaFallida as exc:
+        raise SystemExit(f"comprobación previa: {exc}; no se toca ICP")
+    print(f"salida: AS{s.asn} ({s.ip})")
+
+    with db.conectar() as conn:
+        permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si <5 min
+
+    with navegador.contexto_recorrido(headless=False) as ctx:
+        cliente = ClienteICP(ctx, permiso)
+        r = recorrer(cliente, _perfil_crawl(prov["nombre"]), None, hasta="citar", guardar_html=True)
+
+    if r.estado == WAF_RECHAZO:
+        print(f"WAF_RECHAZO en {prov['nombre']} (support {r.support_id}); PARA y espera a otro día")
+        return 2
+    if r.estado is not None:
+        print(f"estado inesperado {r.estado} en {prov['nombre']} (paso {r.paso_alcanzado}); "
+              f"se omite (¿provincia de otra app o fuera de la lista cerrada?)")
+        return 1
+    html = r.html.get("citar")
+    if not html:
+        print("no se guardó el HTML de citar; nada que extraer")
+        return 1
+    _registrar(catalogo, prov, extraer_tramites(html), fuente="icp")
+    return 0
+
+
+def modo_todas(maximo: int) -> int:
+    """Bucle desatendido: una provincia tras otra, esperando el intervalo global entre
+    cada una. NO salta el intervalo (sigue siendo `intervalo.reservar` quien manda); solo
+    automatiza la espera. Para en seco ante WAF_RECHAZO o un estado inesperado."""
+    hechas = 0
+    while hechas < maximo:
+        pendientes = [
+            p for p in cargar_provincias() if p["objetivo"] and p["nombre"] not in cargar_tramites()
+        ]
+        if not pendientes:
+            print("no quedan provincias objetivo sin capturar")
+            return 0
+        if hechas > 0:  # antes de la primera no hace falta esperar
+            espera = intervalo.INTERVALO_MINIMO.total_seconds() + 10 + random.uniform(0, 30)
+            print(f"esperando {espera:.0f} s (intervalo global de 5 min + jitter)…")
+            time.sleep(espera)
+        codigo = modo_crawl(None)
+        if codigo != 0:
+            print("tanda detenida (rechazo o estado inesperado): revisa y reanuda cuando quieras")
+            return codigo
+        hechas += 1
+    print(f"tanda completa: {hechas} provincia(s) capturada(s)")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--bootstrap-provincias", action="store_true", help="offline: genera provincias.toml")
+    ap.add_argument("--desde-fixtures", action="store_true", help="offline: trámites de Burgos del fixture")
+    ap.add_argument("--provincia", help="fuerza una provincia concreta (por nombre)")
+    ap.add_argument("--todas", action="store_true",
+                    help="bucle desatendido: una provincia tras otra, esperando el intervalo")
+    ap.add_argument("--max", type=int, default=5, dest="maximo",
+                    help="provincias por tanda en --todas (por defecto 5)")
+    args = ap.parse_args()
+    if args.bootstrap_provincias:
+        return modo_bootstrap()
+    if args.desde_fixtures:
+        return modo_fixtures()
+    if args.todas:
+        return modo_todas(args.maximo)
+    return modo_crawl(args.provincia)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,13 +18,33 @@ import pytest
 from cita_watcher import cli, logs, vigilar
 from cita_watcher.datos.nie import palabras_nombre, sin_acentos
 
-from .conftest import NACIONALIDAD_FICTICIA, NIE_FICTICIO, NOMBRE_FICTICIO, respuestas
+from .conftest import (
+    EMAIL_FICTICIO,
+    MOVIL_FICTICIO,
+    NACIONALIDAD_FICTICIA,
+    NIE_FICTICIO,
+    NOMBRE_FICTICIO,
+    respuestas,
+)
 
 
 def fragmentos_prohibidos() -> list[str]:
-    """NIE completo, sus cifras y cada palabra del nombre (con y sin acentos)."""
+    """NIE y sus cifras, palabras del nombre (con y sin acentos), móvil y email.
+
+    Del email se prohíbe el valor completo y la parte local; el dominio se muestra en el
+    enmascarado (f***@dominio), así que no se incluye.
+    """
     palabras = [p for p in re.split(r"\s+", NOMBRE_FICTICIO) if len(p) >= 3]
-    return [NIE_FICTICIO, NIE_FICTICIO[1:8], *palabras, *palabras_nombre(NOMBRE_FICTICIO)]
+    local_email = EMAIL_FICTICIO.split("@", 1)[0]
+    return [
+        NIE_FICTICIO,
+        NIE_FICTICIO[1:8],
+        *palabras,
+        *palabras_nombre(NOMBRE_FICTICIO),
+        MOVIL_FICTICIO,
+        EMAIL_FICTICIO,
+        local_email,
+    ]
 
 
 def comprobar_limpio(texto: str, donde: str) -> None:
@@ -39,7 +59,8 @@ def test_flujo_completo_sin_datos_personales(
     conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "builtins.input", respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "si")
+        "builtins.input",
+        respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, MOVIL_FICTICIO, EMAIL_FICTICIO, "si"),
     )
     assert cli.main(["titular", "alta"]) == 0
     alta = capsys.readouterr()
@@ -117,7 +138,8 @@ def test_flujo_completo_sin_datos_personales(
 
 def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "builtins.input", respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "si")
+        "builtins.input",
+        respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, MOVIL_FICTICIO, EMAIL_FICTICIO, "si"),
     )
     assert cli.main(["titular", "alta"]) == 0
     for (fila,) in conn.execute("SELECT t::text FROM titular t"):

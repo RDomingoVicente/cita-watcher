@@ -1,12 +1,13 @@
 """Cliente de ICP: el único punto de acceso del navegador a ICP.
 
-- Exige un PermisoRecorrido (intervalo mínimo global de 5 minutos, icp/intervalo.py) y
-  solo admite un recorrido por permiso.
+- Exige un PermisoRecorrido (suelo global dinámico, icp/intervalo.py) por **consulta**:
+  uno al abrir la sesión y otro (`renovar`) por cada consulta que se repite dentro de
+  ella. Un permiso no vale dos veces.
 - Filtra **todas** las peticiones del contexto con la lista cerrada (icp/urls.py): una
   navegación fuera de la lista se aborta y deja el cliente detenido; los terceros y las
   peticiones en segundo plano desconocidas se abortan sin más. Los WebSocket se cierran.
-- Cada recorrido empieza en index.html con una pestaña nueva. No se navega nunca hacia
-  atrás (las páginas de ICP hacen history.forward(1)) ni se recarga.
+- Cada sesión empieza en index.html con una pestaña nueva (`abrir`, una vez). No se
+  navega nunca hacia atrás (las páginas de ICP hacen history.forward(1)) ni se recarga.
 - Sin ocultar la automatización: ni stealth, ni scripts de inicio, ni cambios de
   navigator.webdriver o del user agent.
 
@@ -114,13 +115,24 @@ class ClienteICP:
             raise ErrorListaCerrada(f"navegación fuera de la lista cerrada: {self.violaciones[0]}")
 
     def abrir(self) -> Page:
-        """Pestaña nueva en index.html. Solo una vez por cliente (y por permiso)."""
+        """Pestaña nueva en index.html. Una vez por cliente (por sesión); las consultas
+        siguientes de la sesión piden turno con `renovar`."""
         if self._pagina is not None:
-            raise RuntimeError("el recorrido ya está abierto: un recorrido por permiso")
+            raise RuntimeError("la sesión ya está abierta: para otra consulta, renovar(permiso)")
         self._pagina = self.contexto.new_page()
         self._pagina.goto(urls.URL_INDEX, wait_until="load")
         self.comprobar()
         return self._pagina
+
+    def renovar(self, permiso: PermisoRecorrido) -> None:
+        """Turno para otra consulta dentro de la misma sesión (sesión reutilizada)."""
+        if not isinstance(permiso, PermisoRecorrido):
+            raise TypeError("hace falta un PermisoRecorrido de intervalo.reservar")
+        if permiso.id in _permisos_usados:
+            raise RuntimeError(f"el permiso {permiso.id} ya se usó: un permiso por consulta")
+        self.comprobar()  # una sesión detenida por la lista cerrada no se reutiliza
+        _permisos_usados.add(permiso.id)
+        self.permiso = permiso
 
     @property
     def pagina(self) -> Page:

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import psycopg
 
 from cita_watcher.datos import notificar_cambio
+from cita_watcher.datos.contacto import enmascarar_email, enmascarar_movil, validar_email, validar_movil
 from cita_watcher.datos.nie import alias_revela_datos, enmascarar_nie, validar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 
@@ -28,9 +29,11 @@ LONGITUD_MAXIMA_NOMBRE = 200
 INTENTOS = 3
 OPCIONES_CIFRADO = "cipher-algo=aes256"
 
-# Enmascarado dentro de PostgreSQL (mismo formato que nie.enmascarar_nie).
+# Enmascarado dentro de PostgreSQL (mismo formato que nie/contacto.enmascarar_*).
 SQL_NIE_MASCARA = "left(d.nie, 3) || repeat('*', greatest(length(d.nie) - 4, 0)) || right(d.nie, 1)"
 SQL_NOMBRE_MASCARA = r"regexp_replace(d.nombre, '(\S)\S*', '\1***', 'g')"
+SQL_MOVIL_MASCARA = "repeat('*', greatest(length(d.movil) - 3, 0)) || right(d.movil, 3)"
+SQL_EMAIL_MASCARA = "left(d.email, 1) || '***@' || split_part(d.email, '@', 2)"
 
 Preguntar = Callable[[str], str]
 Escribir = Callable[[str], None]
@@ -44,9 +47,16 @@ class DatosTitular:
     nie: str
     nombre: str
     nacionalidad: str
+    movil: str | None = None
+    email: str | None = None
 
     def __repr__(self) -> str:
-        return f"DatosTitular(alias={self.alias!r}, nie={enmascarar_nie(self.nie)!r}, nombre='***')"
+        movil = enmascarar_movil(self.movil) if self.movil else "***"
+        email = enmascarar_email(self.email) if self.email else "***"
+        return (
+            f"DatosTitular(alias={self.alias!r}, nie={enmascarar_nie(self.nie)!r}, "
+            f"nombre='***', movil={movil!r}, email={email!r})"
+        )
 
     __str__ = __repr__
 
@@ -56,6 +66,8 @@ class FilaTitular:
     alias: str
     nie_mascara: str
     nombre_mascara: str
+    movil_mascara: str | None
+    email_mascara: str | None
     nacionalidad: str
     busquedas: int
     nacionalidad_en_catalogo: bool = True
@@ -170,6 +182,8 @@ def alta_interactiva(
     nacionalidad = _preguntar_hasta_valido(
         preguntar, escribir, "Nacionalidad (nombre o código, como en ICP): ", validar_nacionalidad
     )
+    movil = _preguntar_hasta_valido(preguntar, escribir, "Móvil (español, 9 cifras): ", validar_movil)
+    email = _preguntar_hasta_valido(preguntar, escribir, "Email: ", validar_email)
 
     intentos = 0
     while alias_revela_datos(alias, nie, nombre):
@@ -184,6 +198,8 @@ def alta_interactiva(
     escribir(f"  NIE:          {enmascarar_nie(nie)}")
     escribir(f"  Nombre:       {nombre}")
     escribir(f"  Nacionalidad: {nacionalidad}")
+    escribir(f"  Móvil:        {movil}")
+    escribir(f"  Email:        {email}")
     respuesta = preguntar("¿Guardar? Escribe «si» para confirmar: ").strip().lower()
     if respuesta not in ("si", "sí"):
         raise ErrorUsuario("cancelado: no se ha guardado nada")
@@ -191,17 +207,21 @@ def alta_interactiva(
     with conn.transaction():
         conn.execute(
             """
-            INSERT INTO titular (alias, nie_cif, nombre_cif, nacionalidad)
+            INSERT INTO titular (alias, nie_cif, nombre_cif, nacionalidad, movil_cif, email_cif)
             VALUES (%(alias)s,
                     pgp_sym_encrypt(%(nie)s, %(clave)s, %(opciones)s),
                     pgp_sym_encrypt(%(nombre)s, %(clave)s, %(opciones)s),
-                    %(nacionalidad)s)
+                    %(nacionalidad)s,
+                    pgp_sym_encrypt(%(movil)s, %(clave)s, %(opciones)s),
+                    pgp_sym_encrypt(%(email)s, %(clave)s, %(opciones)s))
             """,
             {
                 "alias": alias,
                 "nie": nie,
                 "nombre": nombre,
                 "nacionalidad": nacionalidad,
+                "movil": movil,
+                "email": email,
                 "clave": clave,
                 "opciones": OPCIONES_CIFRADO,
             },
@@ -215,13 +235,18 @@ def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
     try:
         filas = conn.execute(
             f"""
-            SELECT t.alias, {SQL_NIE_MASCARA}, {SQL_NOMBRE_MASCARA}, t.nacionalidad,
+            SELECT t.alias, {SQL_NIE_MASCARA}, {SQL_NOMBRE_MASCARA}, {SQL_MOVIL_MASCARA}, {SQL_EMAIL_MASCARA},
+                   t.nacionalidad,
                    (SELECT count(*) FROM busqueda b WHERE b.titular_id = t.id),
                    EXISTS (SELECT 1 FROM pais_icp p WHERE p.nombre = t.nacionalidad)
             FROM titular t
             CROSS JOIN LATERAL (
                 SELECT pgp_sym_decrypt(t.nie_cif, %(clave)s)    AS nie,
-                       pgp_sym_decrypt(t.nombre_cif, %(clave)s) AS nombre
+                       pgp_sym_decrypt(t.nombre_cif, %(clave)s) AS nombre,
+                       CASE WHEN t.movil_cif IS NULL THEN NULL
+                            ELSE pgp_sym_decrypt(t.movil_cif, %(clave)s) END AS movil,
+                       CASE WHEN t.email_cif IS NULL THEN NULL
+                            ELSE pgp_sym_decrypt(t.email_cif, %(clave)s) END AS email
             ) d
             ORDER BY t.alias
             """,
@@ -291,7 +316,9 @@ def descifrar(conn: psycopg.Connection, clave: str, alias: str) -> DatosTitular:
         fila = conn.execute(
             """
             SELECT alias, pgp_sym_decrypt(nie_cif, %(clave)s), pgp_sym_decrypt(nombre_cif, %(clave)s),
-                   nacionalidad
+                   nacionalidad,
+                   CASE WHEN movil_cif IS NULL THEN NULL ELSE pgp_sym_decrypt(movil_cif, %(clave)s) END,
+                   CASE WHEN email_cif IS NULL THEN NULL ELSE pgp_sym_decrypt(email_cif, %(clave)s) END
             FROM titular WHERE alias = %(alias)s
             """,
             {"clave": clave, "alias": alias},

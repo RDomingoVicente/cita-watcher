@@ -143,6 +143,7 @@ intermedio que lo firma.
 | `WAF_RECHAZO` | «The requested URL was rejected» + `support ID`; o challenge de F5 que sigue presente tras ~15 s (`detalle.tipo = 'challenge_f5'`) | Challenge: fixture. Rechazo: no |
 | `CAPTCHA` | Widget visible (imagen, campo o `g-recaptcha`); el campo oculto `alert_captcha` de todas las páginas no cuenta | No |
 | `SESION_CADUCADA` | Aviso explícito de sesión caducada o vuelta a `index` (nunca «caducad» suelto: está en `acInfo`) | No |
+| `ERROR_ICP` | Error del propio ICP: «Se ha producido un error en el sistema» (`mf-msg__error`) o «Internal Server Error» (500). Transitorio; en `vigilar` no abre el breaker | Real (24/11/2026) |
 | `ERROR_RED` | Timeout, DNS, TLS | — |
 | `PREVIA_FALLIDA` | Comprobación de salida no superada (no se toca ICP) | — |
 | `DESCONOCIDO` | Cualquier otra cosa | — |

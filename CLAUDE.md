@@ -14,7 +14,11 @@ Antes de cualquier cambio, leer:
 ## Estado
 
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
-  que se revisan uno a uno. **1a hecho, revisado y desplegado en el NAS (v0.1.0)**; 1b–1e sin empezar.
+  que se revisan uno a uno. **1a hecho y desplegado en el NAS (v0.1.0)**; **1b hecho**
+  (flujo honesto verificado contra ICP real hasta `acCitar`, `SIN_CITA` y `ERROR_ICP`);
+  **1c en curso**: fase A (parámetros, planificador, breaker, registro) hecha; fase B
+  (sesión reutilizada, `vigilar` real, `probar`, `salud`) pendiente de `flujo.repetir()` y
+  de verificar contra ICP real el «Aceptar» de acCitar (POST index.html).
 - `vigilar` es provisional hasta el 1c: no contacta con ICP, solo escucha
   `cita_busquedas` y registra el plan.
 
@@ -58,13 +62,19 @@ bloquea la IP de casa durante horas o días.
 - Todo acceso pasa por el cliente de ICP (`icp/cliente.py`), que comprueba la URL contra
   una lista cerrada: `index.html`, `citar`, `acInfo`, `acEntrada`, `acValidarEntrada`,
   `acCitar` y, solo durante una sesión de reserva humana, las páginas siguientes.
-- El cliente impone un **intervalo mínimo global de 5 minutos** entre recorridos, sumando
-  todas las búsquedas. No se configura ni se salta en ningún modo.
-- Un recorrido por ciclo. **Nunca reintentar en bucle** ni buscar un camino alternativo:
-  si algo no cuadra, se clasifica, se registra y se para.
+- **Frecuencia dinámica** (decisión del usuario, 24/11/2026; asume el riesgo de bloqueo
+  del WAF y ajusta los parámetros si aparecen rechazos): la cadencia la marcan las franjas
+  horarias de la tabla `parametro` (`frecuencia.franjas`, `frecuencia.por_defecto`) y el
+  cliente impone un **suelo global** entre consultas (`intervalo.minimo_s`), sumando todas
+  las búsquedas y en la base de datos. Nada de esto va en constantes del código.
+- **Sesión reutilizada:** una sesión de navegador sirve para varias consultas hasta que
+  caduca, falla o llega a `sesion.max_consultas`/`sesion.max_s`. Cada consulta pide su
+  propio turno (`intervalo.reservar`). Ante cualquier error la sesión se cierra, se
+  clasifica y se registra. **Nunca reintentar en bucle un error** ni buscar un camino
+  alternativo; el breaker (parámetros `breaker.*`) frena solo ante `WAF_RECHAZO`.
 - **Prohibido** automatizar Cl@ve o el certificado digital.
-- Antes de cada ciclo, comprobación previa de salida (AS3352). Si falla o no se puede
-  verificar, el ciclo no toca ICP.
+- Comprobación previa de salida (ASN de `parametro`, `.env` como respaldo) al abrir cada
+  sesión y cada `salida.revalidar_s`. Si falla o no se puede verificar, no se toca ICP.
 - Los tests nunca contactan con ICP: se sirven las fixtures con `page.route`.
 - **Las pruebas contra ICP real las hace el usuario**: proponer el comando exacto y esperar
   el resultado. Nunca ejecutarlo por iniciativa propia.

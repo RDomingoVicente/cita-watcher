@@ -8,7 +8,15 @@ from cita_watcher.datos import busquedas, horarios, titulares
 from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 
-from .conftest import CLAVE, NIE_FICTICIO, NOMBRE_FICTICIO, alta_titular, respuestas
+from .conftest import (
+    CLAVE,
+    EMAIL_FICTICIO,
+    MOVIL_FICTICIO,
+    NIE_FICTICIO,
+    NOMBRE_FICTICIO,
+    alta_titular,
+    respuestas,
+)
 
 
 def test_cifrado_ida_y_vuelta(conn: psycopg.Connection) -> None:
@@ -49,6 +57,35 @@ def test_listar_enmascarado(conn: psycopg.Connection) -> None:
     assert fila.busquedas == 1
 
 
+def test_movil_email_cifrado_ida_y_vuelta(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    fila = conn.execute("SELECT movil_cif, email_cif FROM titular WHERE alias = 'tf'").fetchone()
+    assert fila is not None
+    movil_cif, email_cif = fila
+    assert MOVIL_FICTICIO.encode() not in movil_cif
+    assert EMAIL_FICTICIO.encode() not in email_cif and b"ficticio" not in email_cif
+    datos = titulares.descifrar(conn, CLAVE, "tf")
+    assert (datos.movil, datos.email) == (MOVIL_FICTICIO, EMAIL_FICTICIO)
+
+
+def test_listar_enmascara_movil_email(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    [fila] = titulares.listar(conn, CLAVE)
+    assert fila.movil_mascara == "******" + MOVIL_FICTICIO[-3:]
+    assert fila.email_mascara == EMAIL_FICTICIO[0] + "***@" + EMAIL_FICTICIO.split("@", 1)[1]
+
+
+def test_movil_no_espanol_tres_veces_no_guarda(conn: psycopg.Connection) -> None:
+    with pytest.raises(ErrorUsuario, match="demasiados intentos"):
+        titulares.alta_interactiva(
+            conn,
+            CLAVE,
+            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "912345678", "12345", "812345678"),
+            escribir=lambda _: None,
+        )
+    assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
+
+
 def test_nie_invalido_tres_veces_no_guarda_ni_repite_el_valor(conn: psycopg.Connection) -> None:
     mensajes: list[str] = []
     with pytest.raises(ErrorUsuario, match="demasiados intentos"):
@@ -63,7 +100,9 @@ def test_alias_que_revela_el_nombre_se_vuelve_a_pedir(conn: psycopg.Connection) 
     alias = titulares.alta_interactiva(
         conn,
         CLAVE,
-        respuestas("quintanilla", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "tf", "si"),
+        respuestas(
+            "quintanilla", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "tf", "si"
+        ),
         escribir=lambda _: None,
     )
     assert alias == "tf"
@@ -83,7 +122,10 @@ def test_nie_duplicado(conn: psycopg.Connection) -> None:
 def test_cancelar_en_la_confirmacion(conn: psycopg.Connection) -> None:
     with pytest.raises(ErrorUsuario, match="cancelado"):
         titulares.alta_interactiva(
-            conn, CLAVE, respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "no"), escribir=lambda _: None
+            conn,
+            CLAVE,
+            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "no"),
+            escribir=lambda _: None,
         )
     assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
 

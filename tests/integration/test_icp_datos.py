@@ -9,7 +9,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from cita_watcher.datos import busquedas
+from cita_watcher.datos import busquedas, parametros
 from cita_watcher.icp import intervalo
 from cita_watcher.icp.pagina import analizar
 
@@ -31,23 +31,33 @@ def test_primer_recorrido_permitido_y_segundo_rechazado(conn: psycopg.Connection
     assert permiso.origen == "probar"
     with pytest.raises(intervalo.IntervaloNoCumplido, match="faltan") as exc:
         intervalo.reservar(conn, "vigilar")
-    assert timedelta(minutes=4) < exc.value.restante <= timedelta(minutes=5)
+    # Suelo sembrado en la 0004: intervalo.minimo_s = 20.
+    assert timedelta(seconds=15) < exc.value.restante <= timedelta(seconds=20)
     # El rechazo no registra nada.
     assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (1,)
 
 
-def test_permitido_al_cumplirse_los_5_minutos(conn: psycopg.Connection) -> None:
+def test_permitido_al_cumplirse_el_suelo(conn: psycopg.Connection) -> None:
     alta_titular(conn)
     busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
     conn.execute(
-        "INSERT INTO icp_recorrido (inicio, origen) VALUES (clock_timestamp() - interval '5 minutes 1 second', 'vigilar')"
+        "INSERT INTO icp_recorrido (inicio, origen) VALUES (clock_timestamp() - interval '21 seconds', 'vigilar')"
     )
     busqueda_id = conn.execute("SELECT id FROM busqueda").fetchone()[0]  # type: ignore[index]
     permiso = intervalo.reservar(conn, "vigilar", busqueda_id)
     assert conn.execute("SELECT busqueda_id FROM icp_recorrido WHERE id = %s", (permiso.id,)).fetchone() == (
         busqueda_id,
     )
-    assert intervalo.restante(conn) > timedelta(minutes=4)
+    assert intervalo.restante(conn) > timedelta(seconds=15)
+
+
+def test_el_suelo_sigue_al_parametro(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        parametros.fijar(conn, "intervalo.minimo_s", "60")
+        intervalo.reservar(conn, "probar")
+        with pytest.raises(intervalo.IntervaloNoCumplido) as exc:
+            intervalo.reservar(conn, "vigilar")
+        assert timedelta(seconds=55) < exc.value.restante <= timedelta(seconds=60)
 
 
 def test_registro_con_fecha_futura_tambien_bloquea(conn: psycopg.Connection) -> None:

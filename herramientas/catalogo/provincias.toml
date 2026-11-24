@@ -1,0 +1,315 @@
+# Provincias de ICP (de tests/fixtures/icp/01-index.html).
+# Fuente de verdad del crawler: pon objetivo = true en la provincia que quieras
+# capturar y ejecuta el script (una por ejecución). Empieza por Burgos.
+
+[[provincia]]
+nombre = "A Coruña"
+p = 15
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Albacete"
+p = 2
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Alicante"
+p = 3
+base_path = "/icpco"
+objetivo = false
+
+[[provincia]]
+nombre = "Almería"
+p = 4
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Araba"
+p = 1
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Asturias"
+p = 33
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Badajoz"
+p = 6
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Barcelona"
+p = 8
+base_path = "/icpplustieb"
+objetivo = true
+
+[[provincia]]
+nombre = "Bizkaia"
+p = 48
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Burgos"
+p = 9
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Cantabria"
+p = 39
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Castellón"
+p = 12
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Ceuta"
+p = 51
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Ciudad Real"
+p = 13
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Cuenca"
+p = 16
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Cáceres"
+p = 10
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Cádiz"
+p = 11
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Córdoba"
+p = 14
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Gipuzkoa"
+p = 20
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Girona"
+p = 17
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Granada"
+p = 18
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Guadalajara"
+p = 19
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Huelva"
+p = 21
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Huesca"
+p = 22
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Illes Balears"
+p = 7
+base_path = "/icpplustie"
+objetivo = false
+
+[[provincia]]
+nombre = "Jaén"
+p = 23
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "La Rioja"
+p = 26
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Las Palmas"
+p = 35
+base_path = "/icpplustie"
+objetivo = false
+
+[[provincia]]
+nombre = "León"
+p = 24
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Lleida"
+p = 25
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Lugo"
+p = 27
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Madrid"
+p = 28
+base_path = "/icpplustiem"
+objetivo = false
+
+[[provincia]]
+nombre = "Melilla"
+p = 52
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Murcia"
+p = 30
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Málaga"
+p = 29
+base_path = "/icpplustie"
+objetivo = false
+
+[[provincia]]
+nombre = "Navarra"
+p = 31
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Ourense"
+p = 32
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Palencia"
+p = 34
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Pontevedra"
+p = 36
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "S.Cruz Tenerife"
+p = 38
+base_path = "/icpco"
+objetivo = true
+
+[[provincia]]
+nombre = "Salamanca"
+p = 37
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Segovia"
+p = 40
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Sevilla"
+p = 41
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Soria"
+p = 42
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Tarragona"
+p = 43
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Teruel"
+p = 44
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Toledo"
+p = 45
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Valencia"
+p = 46
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Valladolid"
+p = 47
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Zamora"
+p = 49
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Zaragoza"
+p = 50
+base_path = "/icpplus"
+objetivo = true
+
+[[provincia]]
+nombre = "Ávila"
+p = 5
+base_path = "/icpplus"
+objetivo = true
