@@ -16,11 +16,11 @@ Antes de cualquier cambio, leer:
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
   que se revisan uno a uno. **1a hecho y desplegado en el NAS (v0.1.0)**; **1b hecho**
   (flujo honesto verificado contra ICP real hasta `acCitar`, `SIN_CITA` y `ERROR_ICP`);
-  **1c en curso**: fase A (parámetros, planificador, breaker, registro) hecha; fase B
-  (sesión reutilizada, `vigilar` real, `probar`, `salud`) pendiente de `flujo.repetir()` y
-  de verificar contra ICP real el «Aceptar» de acCitar (POST index.html).
-- `vigilar` es provisional hasta el 1c: no contacta con ICP, solo escucha
-  `cita_busquedas` y registra el plan.
+  **1c en curso**: fase A (parámetros, planificador, breaker, registro) hecha y probada;
+  fase B (sesión reutilizada `icp/sesion.py`, `recorrido.py`, `vigilar` real, `probar`,
+  `salud`) escrita, pendiente de tests y de la primera prueba real del usuario.
+- `vigilar` ya contacta con ICP (fase B del 1c). `probar` sustituye a
+  `herramientas/prueba_icp_real.py`.
 
 ## Estructura
 

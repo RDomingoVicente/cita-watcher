@@ -84,7 +84,11 @@ def test_flujo_completo_sin_datos_personales(
     acumulado = capsys.readouterr()
     salida_out, salida_err = acumulado.out, acumulado.err
     with psycopg.connect(dbname=entorno, autocommit=True) as conn_vigilar:
-        hilo = threading.Thread(target=vigilar.ejecutar, args=(conn_vigilar,), kwargs={"max_avisos": 1})
+        # Ejecutor falso: el test no toca ni la red ni ICP (vigilar real, desde el 1c).
+        hilo = threading.Thread(
+            target=vigilar.ejecutar, args=(conn_vigilar,),
+            kwargs={"max_avisos": 1, "ejecutor": lambda *_: None},
+        )
         hilo.start()
         limite = time.monotonic() + 10
         while "plan inicial" not in salida_err and time.monotonic() < limite:
@@ -119,7 +123,7 @@ def test_flujo_completo_sin_datos_personales(
     salida_out += final.out
     salida_err += final.err
     assert "huella-burgos-tf" in salida_out and "Y76*****" in salida_out
-    assert "vigilar PROVISIONAL" in salida_err and "1 activa(s): huella-burgos-tf" in salida_err
+    assert "vigilar: consultas a ICP" in salida_err and "1 activa(s): huella-burgos-tf" in salida_err
     comprobar_limpio(salida_out, "stdout")
     comprobar_limpio(salida_err, "stderr/logs")
 

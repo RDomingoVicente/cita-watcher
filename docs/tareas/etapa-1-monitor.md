@@ -357,6 +357,23 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
   - **Pendiente:** `test_red_local_se_aborta_como_conexion_rechazada` (192.168.1.10).
 - **1c. Vigilancia:** comprobación previa, planificador, breaker, registro en `consulta`,
   `vigilar`, `probar` y `salud`.
+  - **Cambio de diseño (24/11/2026, decisión del usuario):** fuera el intervalo fijo de
+    5 min. Cadencia por franjas en la tabla `parametro` (migración 0004): caliente L–V
+    07:58–09:30 y 10:55–12:30 cada 22–43 s; templada 06:30–07:58 cada 120–300 s; valle
+    15:00–06:30 y fines de semana cada 600–900 s; el resto, `frecuencia.por_defecto`
+    (templada). Suelo global `intervalo.minimo_s` = 20 s. Breaker 15 min ×2 hasta 2 h;
+    `ERROR_ICP` sin breaker (aviso a los 3 seguidos). `busqueda_horario` pasa a ser solo
+    la ventana de actividad. CLI: `parametro listar` / `parametro fijar`.
+  - **Sesión reutilizada:** en acCitar «sin cita», «Aceptar» hace `POST index.html` (su JS
+    cambia la acción `salirInicio` del formulario) y el recorrido se repite en la misma
+    pestaña. **Verificado a mano contra ICP real el 24/11/2026** (3 repeticiones sin
+    sesión caducada). `flujo.repetir()` e `icp/sesion.py`.
+  - **Fase A hecha y probada** (248 unitarios, 80 de integración). **Fase B escrita**:
+    `icp/sesion.py`, `recorrido.py`, `vigilar` real, `probar`, `salud` ampliado; pendiente
+    de tests y de la primera prueba real (`probar`, luego `vigilar`).
+  - **Sin verificar:** cuánto aguanta una sesión de ICP, el comportamiento de la sesión
+    reutilizada con Playwright y la página de `HAY_CITA` (se guarda el HTML ofuscado
+    automáticamente en `capturas/` cuando aparezca).
 - **1d. Avisos y sesión:** stack ntfy, notificador, resumen diario, noVNC con TLS, sesión de
   reserva con captura de páginas y `cita registrar`.
 - **1e. Despliegue y aceptación en el NAS.**

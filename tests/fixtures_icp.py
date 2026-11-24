@@ -13,6 +13,9 @@ FICHEROS = {
     "acEntrada": "04-acEntrada.html",
     "acValidarEntrada": "05-acValidarEntrada.html",
     "acCitar": "06-acCitar-sin-cita.html",
+    # acCitar real «sin cita» (23/11/2026): título «Información» y botón «Aceptar» (enviar()
+    # → POST index.html), que es lo que usa flujo.repetir. Sin línea de identidad.
+    "acCitar_informacion": "06b-acCitar-informacion.html",
     "acCitar_informacion": "06b-acCitar-informacion.html",
     "challenge_f5": "f5-challenge-tspd.html",
     # Cargador de F5 visto en ICP real (fase 1 de prueba_icp_real.py, 22/11/2026): DOM

@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -27,9 +28,10 @@ from cita_watcher.datos.nie import palabras_nombre  # noqa: E402
 from cita_watcher.icp import clasificador as cl  # noqa: E402
 from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP  # noqa: E402
-from cita_watcher.icp.flujo import DatosEntrada, Resultado, recorrer  # noqa: E402
+from cita_watcher.icp.flujo import DatosEntrada, Resultado, recorrer, repetir  # noqa: E402
 from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
 from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
+from cita_watcher.icp.sesion import Sesion  # noqa: E402
 
 from .fixtures_icp import NIE, NOMBRE, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
@@ -252,3 +254,73 @@ def test_rechazo_del_waf_a_mitad_para_el_recorrido(banco: Banco) -> None:
 def test_sin_datos_no_se_pasa_de_acinfo() -> None:
     with pytest.raises(ValueError, match="hasta acInfo"):
         recorrer(None, PERFIL, None, "acEntrada")  # type: ignore[arg-type]
+
+
+# --- sesión reutilizada (paso 1c) ----------------------------------------------------
+
+REPETICION = [("POST", "/icpplus/index.html"), *SECUENCIA[1:]]
+
+
+def permiso_nuevo() -> PermisoRecorrido:
+    return PermisoRecorrido(next(_ids), datetime.now(UTC), "vigilar")
+
+
+def test_repetir_en_la_misma_sesion(banco: Banco) -> None:
+    servidor = Servidor(accitar_real=True)
+    r1, c = banco.recorrer(servidor)
+    assert r1.estado == cl.SIN_CITA, r1.detalle
+    c.renovar(permiso_nuevo())
+    r2 = repetir(c, PERFIL, DATOS)
+    assert r2.estado == cl.SIN_CITA, r2.detalle
+    assert r2.paso_alcanzado == "acCitar"
+    # «Aceptar» → POST index.html y el recorrido otra vez, en la misma pestaña.
+    assert servidor.documentos() == SECUENCIA + REPETICION
+    assert not c.violaciones
+
+
+def test_repetir_sin_estar_en_accitar_es_desconocido(banco: Banco) -> None:
+    servidor = Servidor(accitar_real=True)
+    _, c = banco.recorrer(servidor, None, "acInfo")
+    c.renovar(permiso_nuevo())
+    r = repetir(c, PERFIL, DATOS)
+    assert (r.estado, r.detalle["motivo"]) == (cl.DESCONOCIDO, "repetir sin estar en acCitar")
+    assert servidor.documentos() == SECUENCIA[:3]  # no se envió nada más
+
+
+def test_repetir_en_accitar_sin_boton_aceptar_es_desconocido(banco: Banco) -> None:
+    servidor = Servidor()  # acCitar sintético (06): sin #btnSubmit
+    r1, c = banco.recorrer(servidor)
+    assert r1.estado == cl.SIN_CITA
+    c.renovar(permiso_nuevo())
+    r = repetir(c, PERFIL, DATOS)
+    assert (r.estado, r.detalle["motivo"]) == (cl.DESCONOCIDO, "acCitar sin botón Aceptar")
+    assert servidor.documentos() == SECUENCIA
+
+
+def test_sesion_abre_repite_y_se_agota(navegador: sync_api.Browser) -> None:
+    servidor = Servidor(accitar_real=True)
+    contextos: list[object] = []
+
+    @contextmanager
+    def abrir() -> Iterator[sync_api.BrowserContext]:
+        if hasattr(navegador, "new_context"):
+            ctx = navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
+            contextos.append(ctx)
+        else:
+            ctx = navegador
+        ctx.route("**/*", servidor)  # antes que el cliente
+        try:
+            yield ctx
+        finally:
+            if ctx in contextos:
+                ctx.close()
+
+    s = Sesion(abrir, PERFIL, DATOS, max_consultas=2, max_s=3600, pausa_s=(0, 0))
+    assert not s.abierta and not s.agotada()
+    assert s.consultar(permiso_nuevo()).estado == cl.SIN_CITA  # abre: recorrido completo
+    assert s.abierta and not s.agotada()
+    assert s.consultar(permiso_nuevo()).estado == cl.SIN_CITA  # repite en la misma pestaña
+    assert s.agotada()  # max_consultas = 2
+    assert servidor.documentos() == SECUENCIA + REPETICION
+    s.cerrar()
+    assert not s.abierta

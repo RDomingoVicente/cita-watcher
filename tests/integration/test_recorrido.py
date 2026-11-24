@@ -1,0 +1,162 @@
+"""recorrido.ejecutar con una sesión y una comprobación de salida falsas (sin red ni
+navegador): registro en `consulta`, breaker, rachas de ERROR_ICP, HAY_CITA y
+PREVIA_FALLIDA."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from cita_watcher import breaker, recorrido
+from cita_watcher.datos import busquedas, horarios, parametros
+from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp.flujo import Resultado
+from cita_watcher.salida import PreviaFallida, Salida
+
+from .conftest import alta_titular
+
+
+class SesionFalsa:
+    def __init__(self, resultados: list[Resultado]) -> None:
+        self.resultados = list(resultados)
+        self.abierta = False
+        self.consultas = 0
+        self.cierres = 0
+        self.datos = None
+
+    def consultar(self, permiso: object, hasta: str = "acCitar") -> Resultado:
+        self.abierta = True
+        self.consultas += 1
+        return self.resultados.pop(0)
+
+    def agotada(self) -> bool:
+        return False
+
+    def cerrar(self) -> None:
+        self.abierta = False
+        self.cierres += 1
+
+
+def resultado(estado: str, **extra: object) -> Resultado:
+    ahora = datetime.now(UTC)
+    return Resultado(estado=estado, paso_alcanzado="acCitar", inicio=ahora, fin=ahora, **extra)  # type: ignore[arg-type]
+
+
+class Banco:
+    """Una búsqueda activa y lo necesario para llamar a recorrido.ejecutar."""
+
+    def __init__(self, conn: psycopg.Connection, resultados: list[Resultado]) -> None:
+        alta_titular(conn)
+        busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+        horarios.establecer(conn, "b1", horarios.Horario((1, 2, 3, 4, 5, 6, 7), time(0), time(23, 59), 5, 0))
+        busquedas.activar(conn, "b1")
+        self.conn = conn
+        [self.objetivo] = recorrido.objetivos(conn)
+        self.estado = recorrido.EstadoBusqueda()
+        self.params = parametros.cargar(conn)
+        self.sesion = SesionFalsa(resultados)
+        self.salidas = 0
+        self.creadas = 0
+
+    def comprobar(self, asn: int) -> Salida:
+        self.salidas += 1
+        return Salida("83.58.51.9", asn)
+
+    def crear(self, perfil: object, datos: object) -> SesionFalsa:
+        self.creadas += 1
+        self.sesion.datos = datos  # type: ignore[assignment]
+        return self.sesion
+
+    def consulta(self, **extra: object) -> recorrido.Consulta:
+        self.conn.execute("DELETE FROM icp_recorrido")  # el suelo global no es lo que se prueba
+        return recorrido.ejecutar(
+            self.conn, self.objetivo, self.estado, self.params,
+            comprobar=self.comprobar, crear_sesion=self.crear, **extra,  # type: ignore[arg-type]
+        )
+
+    def estados(self) -> list[str]:
+        return [f[0] for f in self.conn.execute("SELECT estado FROM consulta ORDER BY id")]
+
+
+def test_sin_cita_registra_y_mantiene_la_sesion(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.SIN_CITA, mensaje="En este momento no hay citas disponibles."),
+                     resultado(cl.SIN_CITA)])
+    c = b.consulta()
+    assert c.estado == cl.SIN_CITA and c.consulta_id is not None
+    assert conn.execute("SELECT host(ip_salida), asn, paso_alcanzado FROM consulta").fetchone() == (
+        "83.58.51.9", 3352, "acCitar",
+    )
+    assert b.estado.sesion is b.sesion and b.sesion.abierta
+    assert b.sesion.datos is not None  # datos del titular descifrados para acEntrada
+    b.consulta()
+    assert (b.creadas, b.sesion.consultas, b.sesion.cierres) == (1, 2, 0)  # misma sesión
+    assert b.salidas == 1  # la comprobación de salida se reutiliza dentro de salida.revalidar_s
+    assert b.estados() == ["SIN_CITA", "SIN_CITA"]
+    assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (1,)  # un turno por consulta
+
+
+def test_waf_rechazo_abre_el_breaker_y_cierra_la_sesion(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.WAF_RECHAZO, support_id="123456789")])
+    assert b.consulta().estado == cl.WAF_RECHAZO
+    assert b.estado.sesion is None and b.sesion.cierres == 1
+    assert breaker.abierto_hasta(conn) is not None
+    assert conn.execute("SELECT support_id FROM consulta").fetchone() == ("123456789",)
+
+
+def test_un_exito_cierra_el_breaker(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.SIN_CITA)])
+    breaker.abrir(conn, cl.WAF_RECHAZO, 900)
+    b.consulta()
+    assert breaker.abierto_hasta(conn) is None
+
+
+def test_error_icp_avisa_al_umbral_sin_breaker(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.ERROR_ICP) for _ in range(3)])
+    avisos = [b.consulta().aviso for _ in range(3)]
+    assert avisos[:2] == [None, None] and avisos[2] is not None and "3 ERROR_ICP" in avisos[2]
+    assert breaker.abierto_hasta(conn) is None
+    assert b.sesion.cierres == 3  # cada error cierra la sesión
+    assert b.estados() == ["ERROR_ICP"] * 3
+
+
+def test_sesion_caducada_cierra_sin_breaker(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.SESION_CADUCADA)])
+    b.consulta()
+    assert b.estado.sesion is None and breaker.abierto_hasta(conn) is None
+
+
+def test_desconocido_pausa_con_su_espera(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [resultado(cl.DESCONOCIDO)])
+    b.consulta()
+    fila = conn.execute("SELECT causa, espera FROM breaker_evento").fetchone()
+    assert fila is not None and fila[0] == cl.DESCONOCIDO and fila[1].total_seconds() == b.params.breaker_desconocido_s
+
+
+def test_hay_cita_guarda_ofertas_y_html_y_deja_la_sesion(
+    conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path))
+    b = Banco(conn, [resultado(cl.HAY_CITA, ofertas=["CNP Burgos"], html={"acCitar": "<html>ofuscado</html>"})])
+    c = b.consulta()
+    assert c.estado == cl.HAY_CITA and b.estado.en_manos_de_persona
+    assert b.sesion.abierta and b.sesion.cierres == 0  # se queda para la persona
+    assert conn.execute("SELECT oficina FROM cita_ofertada").fetchall() == [("CNP Burgos",)]
+    assert c.html_ref and Path(c.html_ref, "acCitar.html").read_text(encoding="utf-8") == "<html>ofuscado</html>"
+    assert conn.execute("SELECT html_ref FROM consulta").fetchone() == (c.html_ref,)
+
+
+def test_previa_fallida_no_toca_icp(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [])
+
+    def falla(asn: int) -> Salida:
+        raise PreviaFallida("la salida no es AS3352")
+
+    conn.execute("DELETE FROM icp_recorrido")
+    c = recorrido.ejecutar(conn, b.objetivo, b.estado, b.params, comprobar=falla, crear_sesion=b.crear)
+    assert c.estado == cl.PREVIA_FALLIDA
+    assert b.creadas == 0
+    assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (0,)  # no pidió turno
+    assert b.estados() == ["PREVIA_FALLIDA"]

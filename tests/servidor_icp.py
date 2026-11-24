@@ -32,10 +32,14 @@ class Vista:
 
 class Servidor:
     def __init__(self, titular: bool = True, challenge: str | None = None,
-                 variantes: tuple[str, ...] = ("challenge_f5",)) -> None:
+                 variantes: tuple[str, ...] = ("challenge_f5",), accitar_real: bool = False) -> None:
         """challenge: None, "resuelve" (las primeras cargas de index son las páginas de
         challenge de `variantes`, en orden, y cada una se recarga sola) o "persiste"
-        (index siempre devuelve la última de `variantes`)."""
+        (index siempre devuelve la última de `variantes`).
+
+        accitar_real: acCitar devuelve la página real «sin cita» (06b), con el botón
+        «Aceptar» que usa flujo.repetir. Su POST index.html lo sirve el mismo mapeo de
+        páginas (el método no se distingue)."""
         self.variantes = variantes
         self.vistas: list[Vista] = []
         self.challenge = challenge
@@ -44,6 +48,8 @@ class Servidor:
         if titular:
             for p in ("acValidarEntrada", "acCitar"):
                 self.paginas[p] = lambda p=p: con_titular(p)
+        if accitar_real:
+            self.paginas["acCitar"] = lambda: leer("acCitar_informacion")
 
     def __call__(self, route: Route) -> None:
         peticion = route.request

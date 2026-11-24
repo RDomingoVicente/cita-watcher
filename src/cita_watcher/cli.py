@@ -13,11 +13,13 @@ import logging
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 import psycopg
 
-from cita_watcher import config, db, logs, salud, vigilar
+from cita_watcher import breaker, config, db, logs, recorrido, salud, vigilar
 from cita_watcher.datos import busquedas, horarios, parametros, titulares
+from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import instante_local, local
 
@@ -202,6 +204,46 @@ def orden_vigilar(_: argparse.Namespace) -> int:
     return 0
 
 
+def orden_probar(args: argparse.Namespace) -> int:
+    """Una consulta a ICP real con la misma lógica que vigilar (la lanza el usuario)."""
+    with _conectar_al_dia() as conn:
+        encontrados = recorrido.objetivos(conn, nombre=args.busqueda, solo_activas=False)
+        if not encontrados:
+            raise ErrorUsuario(f"no existe la búsqueda {args.busqueda}")
+        params = parametros.cargar(conn)
+        hasta_breaker = breaker.abierto_hasta(conn)
+        if hasta_breaker is not None:
+            raise ErrorUsuario(f"breaker abierto hasta {local(hasta_breaker)}: no se toca ICP")
+        estado = recorrido.EstadoBusqueda()
+        with sesion_icp.Motor(headless=args.headless) as motor:
+            try:
+                c = recorrido.ejecutar(
+                    conn, encontrados[0], estado, params, abrir_contexto=motor.contexto,
+                    origen="probar", hasta=args.hasta, dir_html=args.guardar_html,
+                )
+            finally:
+                recorrido.cerrar(estado)
+    r = c.resultado
+    print(f"estado:        {c.estado or 'sin clasificar (se llegó a --hasta)'}")
+    if r is not None:
+        print(f"último paso:   {r.paso_alcanzado}")
+        print(f"duración:      {r.duracion_s:.1f} s")
+        if r.mensaje:
+            print(f"mensaje:       {r.mensaje}")
+        if r.support_id:
+            print(f"support ID:    {r.support_id}")
+        if r.ofertas:
+            print(f"ofertas:       {', '.join(r.ofertas)}")
+        if r.detalle:
+            print(f"detalle:       {r.detalle}")
+    print(f"consulta:      {c.consulta_id or '— (no se registra)'}")
+    if c.html_ref:
+        print(f"HTML ofuscado: {c.html_ref}")
+    if c.aviso:
+        print(f"aviso:         {c.aviso}")
+    return 0
+
+
 def orden_salud(_: argparse.Namespace) -> int:
     sano, motivo = salud.comprobar()
     print(("sano: " if sano else "no sano: ") + motivo)
@@ -240,7 +282,17 @@ def construir_parser() -> argparse.ArgumentParser:
     sub.add_parser("migrar", help="aplica las migraciones pendientes (tras la copia de seguridad)").set_defaults(
         func=orden_migrar
     )
-    sub.add_parser("vigilar", help="bucle de vigilancia (provisional en el paso 1a)").set_defaults(func=orden_vigilar)
+    sub.add_parser("vigilar", help="bucle de vigilancia contra ICP (franjas de la tabla parametro)").set_defaults(
+        func=orden_vigilar
+    )
+    pro = sub.add_parser("probar", help="una consulta a ICP real, como vigilar (la lanza el usuario)")
+    pro.add_argument("--busqueda", required=True, metavar="NOMBRE")
+    pro.add_argument("--hasta", choices=("acInfo", "acCitar"), default="acCitar",
+                     help="acInfo: sin enviar datos personales (no se registra)")
+    pro.add_argument("--una-vez", action="store_true", help="(probar siempre hace una sola consulta)")
+    pro.add_argument("--guardar-html", type=Path, metavar="DIR", help="HTML ofuscado de cada paso")
+    pro.add_argument("--headless", action="store_true", help="sin pantalla (por defecto, headful sobre Xvfb)")
+    pro.set_defaults(func=orden_probar)
     sub.add_parser("salud", help="healthcheck: base accesible y esquema al día").set_defaults(func=orden_salud)
 
     par = sub.add_parser("parametro", help="parámetros de funcionamiento (frecuencias, breaker…)").add_subparsers(
@@ -306,7 +358,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = construir_parser().parse_args(argv)
     # Las órdenes interactivas no necesitan los INFO en el terminal: su rastro queda
     # en busqueda_evento.
-    logs.configurar(logging.INFO if args.orden in ("migrar", "vigilar") else logging.WARNING)
+    logs.configurar(logging.INFO if args.orden in ("migrar", "vigilar", "probar") else logging.WARNING)
     try:
         return args.func(args)
     except (ErrorUsuario, ErrorConfiguracion, ErrorMigracion) as exc:

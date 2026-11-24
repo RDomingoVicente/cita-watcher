@@ -1,25 +1,43 @@
-"""`vigilar` PROVISIONAL (paso 1a): no contacta con ICP.
+"""`vigilar`: el bucle de vigilancia (paso 1c).
 
-Comprueba que el esquema es el que espera la imagen (si no, termina con error),
-escucha `LISTEN cita_busquedas` y, en cada aviso, relee de PostgreSQL las búsquedas
-activas y registra en el log el plan que atendería. El ciclo real (comprobación
-previa, recorrido, clasificación) llega en el paso 1c.
+- Comprueba que el esquema es el que espera la imagen (si no, termina con error).
+- Escucha `LISTEN cita_busquedas`: altas, activaciones, pausas, horarios y parámetros se
+  aplican en caliente, sin reiniciar.
+- En cada vuelta: si el breaker está abierto, no toca ICP. Si no, el planificador elige
+  qué búsqueda activa (dentro de su ventana de `busqueda_horario`) toca según la franja
+  horaria de la tabla `parametro`, y recorrido.ejecutar hace la consulta reutilizando la
+  sesión del navegador de esa búsqueda.
+- Tras HAY_CITA, esa búsqueda deja de consultarse y su sesión se queda abierta para la
+  persona (aviso y noVNC: paso 1d).
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import random
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 import psycopg
 
-from cita_watcher import db
-from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas
+from cita_watcher import breaker, db, planificador, recorrido
+from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros
+from cita_watcher.datos.parametros import Parametros
+from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
+from cita_watcher.icp import intervalo
+from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.tiempo import local
 
 log = logging.getLogger(__name__)
 
-# Comprobación periódica de la conexión mientras no llegan avisos.
+# Espera máxima sin hacer nada (y latido de la conexión mientras no llegan avisos).
 LATIDO_S = 60.0
+# Tras una consulta se vuelve a planificar enseguida.
+TRAS_CONSULTA_S = 1.0
+
+Ejecutor = Callable[[psycopg.Connection, recorrido.Objetivo, recorrido.EstadoBusqueda, Parametros], Any]
 
 
 def describir_plan(conn: psycopg.Connection) -> str:
@@ -35,18 +53,112 @@ def describir_plan(conn: psycopg.Connection) -> str:
     return f"{len(activas)} activa(s): " + "; ".join(partes)
 
 
-def ejecutar(conn: psycopg.Connection, max_avisos: int | None = None) -> None:
-    """Bucle de escucha. `max_avisos` solo para los tests."""
+def _headless() -> bool:
+    return os.environ.get("CITA_HEADLESS", "").strip().lower() in ("1", "true", "si", "sí")
+
+
+def _ciclo(
+    conn: psycopg.Connection,
+    params: Parametros,
+    estados: dict[int, recorrido.EstadoBusqueda],
+    ejecutor: Ejecutor,
+    ahora: datetime,
+) -> tuple[float, bool]:
+    """Una vuelta. Devuelve (segundos hasta la siguiente, si se hizo una consulta)."""
+    objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
+
+    # Sesiones de búsquedas pausadas o fuera de su ventana: se cierran.
+    for bid, est in list(estados.items()):
+        obj = objetivos.get(bid)
+        if obj is None:
+            recorrido.cerrar(est)
+            del estados[bid]
+        elif not est.en_manos_de_persona and not planificador.en_ventana(obj.horario, ahora):
+            recorrido.cerrar(est)
+    for bid in objetivos:
+        estados.setdefault(bid, recorrido.EstadoBusqueda(u=random.random()))
+
+    hasta = breaker.abierto_hasta(conn)
+    if hasta is not None:
+        for est in estados.values():
+            if not est.en_manos_de_persona:
+                recorrido.cerrar(est)
+        return min(max((hasta - ahora).total_seconds(), 1.0), LATIDO_S), False
+
+    candidatas = [
+        planificador.Candidata(bid, obj.horario, consultas.ultima(conn, bid), estados[bid].u)
+        for bid, obj in objetivos.items()
+        if not estados[bid].en_manos_de_persona and not estados[bid].pausada
+    ]
+    franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
+    ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+    turno = planificador.siguiente(candidatas, franja, ahora, ultima_global, params.intervalo_minimo_s)
+    if turno is None:
+        return LATIDO_S, False
+    bid, cuando = turno
+    falta = (cuando - ahora).total_seconds()
+    if falta > 0:
+        return min(falta, LATIDO_S), False
+
+    log.debug("franja %s: consulta de %s", franja.nombre, objetivos[bid].nombre)
+    try:
+        ejecutor(conn, objetivos[bid], estados[bid], params)
+    except intervalo.IntervaloNoCumplido as exc:
+        return min(max(exc.restante.total_seconds(), 1.0), LATIDO_S), False
+    except (ErrorUsuario, ErrorConfiguracion) as exc:
+        # Perfil, titular o nacionalidad mal configurados: no se toca ICP y la búsqueda
+        # queda en pausa hasta el próximo aviso (que suele ser la corrección).
+        recorrido.cerrar(estados[bid])
+        estados[bid].pausada = True
+        log.error("%s en pausa hasta el próximo cambio: %s", objetivos[bid].nombre, exc)
+        return TRAS_CONSULTA_S, False
+    return TRAS_CONSULTA_S, True
+
+
+def ejecutar(
+    conn: psycopg.Connection,
+    max_avisos: int | None = None,
+    *,
+    ejecutor: Ejecutor | None = None,
+    max_consultas: int | None = None,
+    ahora: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> None:
+    """Bucle de vigilancia. `max_avisos`, `max_consultas` y `ejecutor`: solo para los tests
+    (con un ejecutor falso no se toca ni la red ni ICP)."""
     db.comprobar_migraciones(conn)
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
-    log.warning("vigilar PROVISIONAL (paso 1a): no contacta con ICP; solo registra el plan")
+    params = parametros.cargar(conn)
+    log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
     log.info("plan inicial: %s", describir_plan(conn))
-    recibidos = 0
-    while max_avisos is None or recibidos < max_avisos:
-        # Se consume el generador antes de usar la conexión para otra cosa.
-        avisos = list(conn.notifies(timeout=LATIDO_S, stop_after=1))
-        if avisos:
-            recibidos += 1
-            log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn))
-        else:
-            conn.execute("SELECT 1")
+
+    motor: sesion_icp.Motor | None = None
+    if ejecutor is None:
+        motor = sesion_icp.Motor(headless=_headless())
+        abrir = motor.contexto
+
+        def ejecutor(c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Parametros) -> Any:
+            return recorrido.ejecutar(c, o, e, p, abrir_contexto=abrir)
+
+    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    recibidos = hechas = 0
+    try:
+        while (max_avisos is None or recibidos < max_avisos) and (max_consultas is None or hechas < max_consultas):
+            espera, consulto = _ciclo(conn, params, estados, ejecutor, ahora())
+            hechas += consulto
+            if max_consultas is not None and hechas >= max_consultas:
+                break
+            # Se consume el generador antes de usar la conexión para otra cosa.
+            avisos = list(conn.notifies(timeout=max(espera, 0.05), stop_after=1))
+            if avisos:
+                recibidos += 1
+                params = parametros.cargar(conn)
+                for est in estados.values():
+                    est.pausada = False
+                log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn))
+            elif espera >= LATIDO_S:
+                conn.execute("SELECT 1")
+    finally:
+        for est in estados.values():
+            recorrido.cerrar(est)
+        if motor is not None:
+            motor.cerrar()
