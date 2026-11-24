@@ -89,6 +89,7 @@ def test_navegacion_fuera_de_la_lista_se_aborta_y_detiene(entorno: tuple[sync_ap
     contexto, servidor = entorno
     c = nuevo(contexto)
     pagina = c.abrir()
+    pagina.wait_for_load_state("networkidle")
     antes = len(servidor.vistas)
     with pytest.raises(sync_api.Error):
         pagina.goto(f"{urls.ORIGEN}/icpplus/acVerFormulario")
