@@ -241,6 +241,21 @@ def orden_probar(args: argparse.Namespace) -> int:
         print(f"HTML ofuscado: {c.html_ref}")
     if c.aviso:
         print(f"aviso:         {c.aviso}")
+    rr = c.reserva
+    if rr is not None:
+        print(f"reserva:       {rr.estado} en {rr.paso} ({rr.duracion_s:.1f} s)")
+        if rr.motivo:
+            print(f"  motivo:      {rr.motivo}")
+        if rr.oficina:
+            print(f"  oficina:     {rr.oficina}")
+        if rr.hueco:
+            print(f"  hueco:       {rr.hueco}")
+        if rr.localizador:
+            print(f"  localizador: {rr.localizador}")
+        if rr.justificante:
+            print(f"  justificante (datos personales): {rr.justificante}")
+        if rr.detalle:
+            print(f"  detalle:     {rr.detalle}")
     return 0
 
 

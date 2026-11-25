@@ -20,6 +20,13 @@ Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
   solo en un marco secundario, nunca como navegación principal.
 - cargaTramites() (cambio de oficina en citar) no hace AJAX: envía el formulario a un
   destino no visto en el HAR. El flujo no cambia la oficina si ya está seleccionada.
+
+Reserva automática (decisión del 25/11/2026, icp/reserva.py): las páginas de
+PAGINAS_RESERVA solo se admiten con `reserva=True`, que el cliente activa tras HAY_CITA.
+acVerFormulario está verificada como destino (script de acCitar con cita, fixture 06c);
+**las demás son nombres NO VERIFICADOS** contra ICP real. Si ICP usa otro, la navegación
+es una violación: la reserva para y la página anterior queda guardada con su script, que
+dice el nombre real.
 """
 
 from __future__ import annotations
@@ -37,6 +44,9 @@ URL_INDEX = f"{ORIGEN}{PREFIJO}index.html"
 
 # Páginas del recorrido de vigilancia, en orden.
 PAGINAS = ("index.html", "citar", "acInfo", "acEntrada", "acValidarEntrada", "acCitar")
+
+# Páginas de la reserva (pasos 2 a 5), en orden. Solo en modo reserva (ver arriba).
+PAGINAS_RESERVA = ("acVerFormulario", "acOfertarCita", "acVerificarCita", "acGrabarCita")
 
 # Rutas del mismo origen fuera del prefijo que el WAF necesita (challenge de F5).
 RUTAS_WAF = ("/TSPD/",)
@@ -73,10 +83,13 @@ def _ruta_icp(url: str) -> str | None:
     return None
 
 
-def pagina(url: str) -> str | None:
-    """Nombre de la página de la lista a la que apunta `url` (sin query), o None."""
+def pagina(url: str, reserva: bool = False) -> str | None:
+    """Nombre de la página de la lista a la que apunta `url` (sin query), o None.
+    Con `reserva`, también las de PAGINAS_RESERVA."""
     resto = _ruta_icp(url)
-    return resto if resto in PAGINAS else None
+    if resto in PAGINAS or (reserva and resto in PAGINAS_RESERVA):
+        return resto
+    return None
 
 
 def prohibida(url: str) -> bool:
@@ -113,18 +126,20 @@ def decidir(
     metodo: str = "GET",
     pagina_actual: str | None = None,
     marco_principal: bool = True,
+    reserva: bool = False,
 ) -> Decision:
     """Qué hacer con una petición del navegador durante un recorrido de vigilancia.
 
     `pagina_actual` es la página de la lista en la que está el marco que lanza la
-    petición; `marco_principal`, si la petición es del marco principal de la pestaña.
+    petición; `marco_principal`, si la petición es del marco principal de la pestaña;
+    `reserva`, si la sesión está en modo reserva (admite PAGINAS_RESERVA).
     """
     es_documento = tipo_recurso in TIPOS_DOCUMENTO
     if prohibida(url):
         return Decision.VIOLACION if es_documento else Decision.BLOQUEAR
     ruta = urlsplit(url).path
     if es_documento:
-        if pagina(url):
+        if pagina(url, reserva):
             return Decision.PERMITIR
         if not marco_principal and mismo_origen(url) and ruta.startswith(RUTAS_WAF):
             return Decision.PERMITIR  # iframe del challenge de F5

@@ -20,14 +20,19 @@ import logging
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
-from typing import Any
+from pathlib import Path
 
-from playwright.sync_api import BrowserContext, sync_playwright
+try:
+    from invisible_playwright._pw.sync_api import BrowserContext
+except ImportError:
+    from playwright.sync_api import BrowserContext  # type: ignore[assignment]
 
-from cita_watcher.icp import flujo, navegador
+from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp import flujo, navegador, reserva
 from cita_watcher.icp.cliente import PAUSA_S, ClienteICP
 from cita_watcher.icp.flujo import DatosEntrada, Resultado
 from cita_watcher.icp.intervalo import PermisoRecorrido
+from cita_watcher.icp.ofuscar import Ofuscador
 from cita_watcher.perfiles import Perfil
 
 log = logging.getLogger(__name__)
@@ -36,24 +41,17 @@ AbrirContexto = Callable[[], AbstractContextManager[BrowserContext]]
 
 
 class Motor:
-    """El navegador del proceso: se arranca al primer uso y se para al final."""
+    """Configuración del navegador del proceso (cada sesión abre su propia instancia)."""
 
     def __init__(self, headless: bool = False) -> None:
         self.headless = headless
-        self._pw: Any = None
 
     def contexto(self) -> AbstractContextManager[BrowserContext]:
         """Contexto nuevo (perfil limpio con el intermedio de RapidSSL) para una sesión."""
-        if self._pw is None:
-            self._pw = sync_playwright().start()
-        return navegador.contexto_recorrido(self._pw, headless=self.headless)
+        return navegador.contexto_recorrido(headless=self.headless)
 
     def cerrar(self) -> None:
-        if self._pw is not None:
-            try:
-                self._pw.stop()
-            finally:
-                self._pw = None
+        pass
 
     def __enter__(self) -> Motor:
         return self
@@ -95,6 +93,11 @@ class Sesion:
     def abierta(self) -> bool:
         return self._cliente is not None
 
+    @property
+    def cliente(self) -> ClienteICP | None:
+        """El cliente de la sesión abierta (None si está cerrada)."""
+        return self._cliente
+
     def agotada(self) -> bool:
         """Ha llegado a su máximo de consultas o de duración: conviene abrir otra."""
         if not self.abierta or self._desde is None:
@@ -121,6 +124,25 @@ class Sesion:
         self.consultas += 1
         self.ultimo_estado = r.estado
         return r
+
+    def reservar(
+        self,
+        contacto: reserva.Contacto,
+        dir_citas: Path,
+        oficina: str | None,
+        *,
+        nombre: str,
+        max_s: float,
+    ) -> reserva.ResultadoReserva:
+        """Reserva en la misma pestaña, justo después de una consulta con HAY_CITA."""
+        if self._cliente is None:
+            raise RuntimeError("reservar sin sesión abierta")
+        if self.ultimo_estado != cl.HAY_CITA:
+            raise RuntimeError("reservar solo tras HAY_CITA")
+        ofuscador = Ofuscador(self.datos.nie, self.datos.nombre) if self.datos else Ofuscador()
+        return reserva.reservar(
+            self._cliente, contacto, ofuscador, dir_citas, oficina, nombre=nombre, max_s=max_s
+        )
 
     def cerrar(self) -> None:
         cliente, pila = self._cliente, self._pila

@@ -16,7 +16,7 @@ from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp.flujo import Resultado
 from cita_watcher.salida import PreviaFallida, Salida
 
-from .conftest import alta_titular
+from .conftest import NIE_FICTICIO, alta_titular
 
 
 class SesionFalsa:
@@ -146,6 +146,21 @@ def test_hay_cita_guarda_ofertas_y_html_y_deja_la_sesion(
     assert conn.execute("SELECT oficina FROM cita_ofertada").fetchall() == [("CNP Burgos",)]
     assert c.html_ref and Path(c.html_ref, "acCitar.html").read_text(encoding="utf-8") == "<html>ofuscado</html>"
     assert conn.execute("SELECT html_ref FROM consulta").fetchone() == (c.html_ref,)
+
+
+def test_error_inesperado_registra_el_mensaje_ofuscado(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [])
+
+    def revienta(permiso: object, hasta: str = "acCitar") -> Resultado:
+        raise RuntimeError(f"fallo del navegador al escribir {NIE_FICTICIO}\nsegunda línea")
+
+    b.sesion.consultar = revienta  # type: ignore[method-assign]
+    c = b.consulta()
+    assert c.estado == cl.DESCONOCIDO and c.aviso and "fallo del navegador" in c.aviso
+    detalle = conn.execute("SELECT detalle FROM consulta").fetchone()[0]  # type: ignore[index]
+    assert detalle["error"] == "RuntimeError" and "fallo del navegador" in detalle["mensaje_error"]
+    assert NIE_FICTICIO not in detalle["mensaje_error"] and "segunda" not in detalle["mensaje_error"]
+    assert breaker.abierto_hasta(conn) is not None
 
 
 def test_previa_fallida_no_toca_icp(conn: psycopg.Connection) -> None:

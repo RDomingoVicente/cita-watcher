@@ -8,6 +8,8 @@
 4. Consulta en la sesión de la búsqueda (icp/sesion.py): la abre o la reutiliza.
 5. Registro en `consulta` (+ `cita_ofertada`) y, si conviene, el HTML ofuscado.
 6. Reacción: breaker, aviso por rachas de ERROR_ICP/ERROR_RED, cerrar o mantener sesión.
+   Ante HAY_CITA, reserva automática (icp/reserva.py, decisión del 25/11/2026) si
+   `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita.
 
 Una consulta por llamada y sin reintentos: quien llama decide cuándo es la siguiente.
 """
@@ -27,14 +29,16 @@ from typing import Any
 import psycopg
 
 from cita_watcher import breaker, config, perfiles
-from cita_watcher.datos import consultas, titulares
+from cita_watcher.datos import busquedas, citas, consultas, titulares
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.errores import ErrorUsuario
 from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp import intervalo
+from cita_watcher.icp import reserva as reserva_icp
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.icp.flujo import PASOS_SIN_DATOS, DatosEntrada, Resultado
+from cita_watcher.icp.ofuscar import Ofuscador
 from cita_watcher.perfiles import Perfil
 from cita_watcher.salida import PreviaFallida, Salida, comprobar_salida
 
@@ -75,6 +79,7 @@ class Consulta:
     resultado: Resultado | None
     aviso: str | None = None
     html_ref: str | None = None
+    reserva: Any = None  # icp.reserva.ResultadoReserva, tras HAY_CITA con reserva automática
 
 
 def objetivos(
@@ -121,6 +126,11 @@ def cerrar(estado: EstadoBusqueda) -> None:
 
 def directorio_capturas() -> Path:
     return Path(os.environ.get("CITA_CAPTURAS_DIR", "capturas"))
+
+
+def directorio_citas() -> Path:
+    """Justificantes (datos personales): 0700/0600, fuera de copias que salgan del NAS."""
+    return Path(os.environ.get("CITA_CITAS_DIR", "citas"))
 
 
 def _guardar_html(r: Resultado, directorio: Path) -> str | None:
@@ -198,16 +208,22 @@ def ejecutar(
     try:
         r = estado.sesion.consultar(permiso, hasta)
     except Exception as exc:  # noqa: BLE001 (fallo no previsto del navegador)
+        # Primera línea del mensaje, sin NIE ni nombre (como flujo.py con ERROR_RED): sin
+        # ella no hay forma de saber qué falló.
+        datos = getattr(estado.sesion, "datos", None)
+        ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+        primera = (str(exc).strip().splitlines() or [""])[0][:300]
+        texto = ofuscador.texto(primera)
         cerrar(estado)
         cid = consultas.registrar(
             conn, busqueda_id=objetivo.busqueda_id, horario_id=objetivo.horario_id,
             estado=cl.DESCONOCIDO, inicio=inicio, fin=datetime.now(UTC),
-            detalle={"motivo": "error inesperado", "error": type(exc).__name__},
+            detalle={"motivo": "error inesperado", "error": type(exc).__name__, "mensaje_error": texto},
         )
         breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s)
         estado.u = azar.random()
-        log.error("%s: error inesperado en la consulta (%s)", objetivo.nombre, type(exc).__name__)
-        return Consulta(cl.DESCONOCIDO, cid, None)
+        log.error("%s: error inesperado en la consulta (%s: %s)", objetivo.nombre, type(exc).__name__, texto)
+        return Consulta(cl.DESCONOCIDO, cid, None, aviso=f"error inesperado: {type(exc).__name__}: {texto}")
 
     if r.estado is None:  # se llegó a `hasta` sin clasificar (probar --hasta acInfo)
         html_ref = _guardar_html(r, dir_html) if dir_html else None
@@ -233,11 +249,13 @@ def ejecutar(
 
     # 6. Reacción.
     aviso = None
+    resultado_reserva = None
     if r.estado in (cl.SIN_CITA, cl.HAY_CITA):
         breaker.cerrar(conn)
     if r.estado == cl.HAY_CITA:
-        estado.en_manos_de_persona = True  # la sesión se queda abierta para la persona (1d)
-        log.warning("%s: HAY_CITA (%s); la sesión queda para la persona", objetivo.nombre, ", ".join(r.ofertas))
+        estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
+        log.warning("%s: HAY_CITA (%s)", objetivo.nombre, ", ".join(r.ofertas))
+        aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, cid, r, dir_html)
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":
         pass  # se mantiene la sesión para la siguiente consulta
     else:
@@ -253,4 +271,99 @@ def ejecutar(
                 log.warning(aviso)  # el aviso por ntfy llega en el paso 1d
     estado.u = azar.random()
     log.info("%s: %s en %s (%.1f s)", objetivo.nombre, r.estado, r.paso_alcanzado, r.duracion_s)
-    return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref)
+    return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref, reserva=resultado_reserva)
+
+
+def _reservar(
+    conn: psycopg.Connection,
+    objetivo: Objetivo,
+    estado: EstadoBusqueda,
+    params: Parametros,
+    consulta_id: int,
+    r: Resultado,
+    dir_html: Path | None,
+) -> tuple[str | None, Any]:
+    """Reserva automática tras HAY_CITA. Devuelve (aviso, ResultadoReserva o None)."""
+    if not params.reserva_automatica:
+        log.warning("%s: reserva automática desactivada; la sesión queda para la persona", objetivo.nombre)
+        return None, None
+    sesion = estado.sesion
+    if sesion is None or not hasattr(sesion, "reservar"):
+        return None, None
+    id_titular = citas.titular_id(conn, objetivo.busqueda_id)
+    if id_titular is None or objetivo.titular is None:
+        return f"HAY_CITA en {objetivo.nombre} sin titular: no se reserva", None
+    with citas.bloqueo_titular(conn, id_titular) as obtenido:
+        if not obtenido:
+            aviso = f"HAY_CITA en {objetivo.nombre}: otra búsqueda del titular está reservando"
+            log.warning(aviso)
+            return aviso, None
+        if citas.tiene_cita(conn, id_titular):
+            aviso = f"HAY_CITA en {objetivo.nombre}: el titular ya tiene cita; no se reserva otra"
+            log.warning(aviso)
+            return aviso, None
+        t = titulares.descifrar(conn, config.clave_datos(), objetivo.titular)
+        if not t.movil or not t.email:
+            aviso = f"HAY_CITA en {objetivo.nombre}: el titular no tiene móvil o correo; no se puede reservar"
+            log.warning(aviso)
+            return aviso, None
+        citas.abrir_sesion(conn, consulta_id, "automatica")
+        oficina = (r.detalle.get("oficinas") or [None])[0]
+        try:
+            rr = sesion.reservar(
+                reserva_icp.Contacto(t.movil, t.email), directorio_citas(), oficina,
+                nombre=objetivo.nombre, max_s=params.reserva_max_s,
+            )
+        except Exception as exc:  # noqa: BLE001 (fallo no previsto: la sesión queda para la persona)
+            citas.cerrar_sesion(
+                conn, consulta_id, resultado=None, paso=None,
+                detalle={"motivo": "error inesperado", "error": type(exc).__name__}, dir_capturas=None, cerrar=False,
+            )
+            aviso = f"HAY_CITA en {objetivo.nombre}: la reserva falló ({type(exc).__name__}); sesión abierta"
+            log.error(aviso)
+            return aviso, None
+
+        if dir_html is not None:
+            ref = _guardar_html(rr, dir_html / "reserva")
+        else:
+            sello = rr.inicio.astimezone(UTC)
+            ref = _guardar_html(
+                rr, directorio_capturas() / f"{sello:%Y/%m/%d}" / f"{sello:%H%M%S}-{objetivo.nombre}-RESERVA-{rr.estado}"
+            )
+        detalle = {
+            **rr.detalle, "estado": rr.estado, "motivo": rr.motivo, "hueco": rr.hueco, "oficina": rr.oficina,
+            "localizador": rr.localizador, "duracion_s": round(rr.duracion_s, 1), "html": ref,
+        }
+        cuando = " ".join(str(x) for x in (rr.fecha, rr.hora) if x) or "fecha no reconocida"
+        if rr.estado == reserva_icp.RESERVADA:
+            citas.cerrar_sesion(
+                conn, consulta_id, resultado="confirmada", paso=rr.paso, detalle=detalle, dir_capturas=rr.justificante
+            )
+            if rr.fecha is not None:
+                citas.registrar_cita(
+                    conn, consulta_id, fecha=rr.fecha, hora=rr.hora, oficina=rr.oficina, localizador=rr.localizador
+                )
+            else:
+                log.warning("%s: cita reservada sin fecha reconocida; no se registra en cita_reservada", objetivo.nombre)
+            busquedas.desactivar(conn, alias=objetivo.titular, origen="reserva")
+            cerrar(estado)
+            aviso = f"CITA RESERVADA en {objetivo.nombre}: {cuando}, {rr.oficina or 'oficina no reconocida'}"
+        elif rr.estado == reserva_icp.SIN_CONFIRMACION:
+            # Se pulsó «Confirmar»: la cita puede existir. Se pausan las búsquedas del
+            # titular para no reservar dos veces y la sesión queda abierta.
+            citas.cerrar_sesion(
+                conn, consulta_id, resultado="sin_confirmacion", paso=rr.paso, detalle=detalle,
+                dir_capturas=rr.justificante, cerrar=False,
+            )
+            busquedas.desactivar(conn, alias=objetivo.titular, origen="reserva")
+            aviso = (
+                f"REVISAR {objetivo.nombre}: se confirmó la cita pero la página final no se reconoce "
+                f"({rr.motivo}); justificante en {rr.justificante}"
+            )
+        else:
+            citas.cerrar_sesion(
+                conn, consulta_id, resultado=None, paso=rr.paso, detalle=detalle, dir_capturas=None, cerrar=False
+            )
+            aviso = f"HAY_CITA en {objetivo.nombre}: reserva parada en {rr.paso} ({rr.motivo}); sesión abierta"
+        log.warning(aviso)
+        return aviso, rr

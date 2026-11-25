@@ -117,7 +117,9 @@ def test_pagina_inesperada_es_desconocido() -> None:
     assert c.clasificar(analizar("<html><body>Error 500</body></html>"), "citar").estado == c.DESCONOCIDO
 
 
-def test_hay_cita_supuesto_no_verificado() -> None:
+def test_hay_cita_variante_sintetica_con_opcion_vacia() -> None:
+    """Variante sintética (la real está en test_reserva_reglas.py con 06c y 06d): la
+    opción vacía «Selecciona» no cuenta como oficina."""
     selector = (
         '<select id="idSede"><option value="">Selecciona</option>'
         '<option value="4">CNP COMISARIA BURGOS, Avenida Castilla y León, 3, BURGOS</option></select>'
@@ -129,7 +131,7 @@ def test_hay_cita_supuesto_no_verificado() -> None:
     r = c.clasificar(analizar(html), "acCitar")
     assert r.estado == c.HAY_CITA
     assert r.ofertas == ["CNP COMISARIA BURGOS, Avenida Castilla y León, 3, BURGOS"]
-    assert r.detalle == {"verificado": False}
+    assert r.detalle == {"oficinas": ["4"]}
 
 
 def test_accitar_sin_senal_es_desconocido() -> None:

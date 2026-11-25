@@ -1,8 +1,8 @@
 # Etapa 1: monitor funcional
 
 Objetivo: el sistema funciona de extremo a extremo en el NAS. Consulta ICP en su ventana,
-registra cada consulta, avisa por ntfy cuando hay cita, deja la sesión lista en noVNC y
-guarda lo que pasa durante la reserva. Sin dashboard ni métricas: solo lo necesario para
+registra cada consulta, **reserva sola** cuando hay cita (decisión del 25/11/2026), avisa
+por ntfy y, si la reserva para, deja la sesión lista en noVNC. Sin dashboard ni métricas: solo lo necesario para
 que funcione y para no perder datos.
 
 Se hace en cinco pasos (1a–1e). Cada uno se presenta como plan, se aprueba, se implementa
@@ -231,7 +231,7 @@ cancelar el programado), el último horario de una búsqueda siempre queda abier
 | Estado | Acción | Aviso |
 |---|---|---|
 | `SIN_CITA` | Cerrar pestaña | — |
-| `HAY_CITA` | Abrir `sesion_reserva`; pestaña abierta 15 min; ciclos en pausa | `cita`, prioridad 5, captura + enlace a noVNC |
+| `HAY_CITA` | Reserva automática (E1.5); si para, `sesion_reserva` abierta para la persona; ciclos de la búsqueda en pausa | `cita`, prioridad 5: «CITA RESERVADA» o «reserva parada» + enlace a noVNC |
 | `WAF_RECHAZO` | Breaker: 60 min, ×2 hasta 480 | `cita-status`, prioridad 4, al abrir y al cerrar |
 | `CAPTCHA`, `SESION_CADUCADA`, `DESCONOCIDO` | Guardar HTML ofuscado; breaker 60 min | `cita-status`, prioridad 4 |
 | `ERROR_RED` | Siguiente ciclo normal; 3 seguidos → aviso | `cita-status`, prioridad 3 |
@@ -241,9 +241,36 @@ cancelar el programado), el último horario de una búsqueda siempre queda abier
 Además, un resumen diario a las 21:00 en `cita-status`: ciclos, desglose por estado,
 breaker e IP de salida.
 
-## E1.5 Sesión de reserva
+## E1.5 Reserva automática y sesión de reserva
 
-- Al detectar `HAY_CITA`, el watcher deja de interactuar y **solo observa** el contexto del
+**Cambio de diseño (25/11/2026, decisión del usuario):** ante `HAY_CITA` el watcher
+completa la reserva solo (`icp/reserva.py`, migración 0005). Antes el watcher solo
+observaba y reservaba la persona; eso queda como alternativa cuando la reserva para.
+
+- Requisitos: `reserva.automatica` = true (tabla `parametro`), titular con móvil y correo,
+  el titular no tiene ya una cita de hoy en adelante y ninguna otra búsqueda suya está
+  reservando (advisory lock por titular).
+- Misma pestaña y misma sesión que la consulta; el cliente pasa a **modo reserva**, que
+  admite además `urls.PAGINAS_RESERVA` (acVerFormulario verificada; el resto NO).
+- Paso a paso según docs/contexto.md, «Reserva»: oficina de la consulta, móvil y correo
+  del titular, **primer hueco**, conformidad y «Confirmar». Se aceptan los `confirm()` de
+  la página (se registran ofuscados).
+- Comprobaciones antes de cada clic; si algo no cuadra, **para** (sin reintentos ni
+  caminos alternativos): `sesion_reserva` (modo `automatica`) queda abierta con `paso` y
+  `detalle` y la sesión se deja a la persona.
+- Páginas 1–4: HTML ofuscado (también móvil y correo) en `capturas/…-RESERVA-<estado>/`.
+  Desde «Confirmar»: justificante **sin ofuscar**, HTML y PNG, en
+  `citas/<AAAAMMDD-HHMMSS>-<búsqueda>/` con 0700/0600.
+- Resultado: `RESERVADA` (página final reconocida) → `cita_reservada` (origen
+  `automatica`), `sesion_reserva.resultado = 'confirmada'`, se desactivan **todas** las
+  búsquedas del titular y se cierra la sesión. `SIN_CONFIRMACION` (se pulsó «Confirmar»
+  pero la página final no se reconoce) → búsquedas del titular desactivadas, sesión
+  abierta y aviso «REVISAR». `PARADA` → sesión abierta para la persona.
+- `probar` hace lo mismo (es una consulta como las de `vigilar`).
+
+### Sesión de reserva humana (si la reserva automática para)
+
+- El watcher deja de interactuar y **solo observa** el contexto del
   navegador: navegaciones, pestañas nuevas y descargas.
 - Cada página que se carga durante la sesión se guarda en
   `citas/AAAA/MM/<consulta_id>/NN-<pagina>.html` y `.png` (página completa), **sin
@@ -371,9 +398,18 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
   - **Fase A hecha y probada** (248 unitarios, 80 de integración). **Fase B escrita**:
     `icp/sesion.py`, `recorrido.py`, `vigilar` real, `probar`, `salud` ampliado; pendiente
     de tests y de la primera prueba real (`probar`, luego `vigilar`).
-  - **Sin verificar:** cuánto aguanta una sesión de ICP, el comportamiento de la sesión
-    reutilizada con Playwright y la página de `HAY_CITA` (se guarda el HTML ofuscado
-    automáticamente en `capturas/` cuando aparezca).
+  - **`probar` verificado contra ICP real (25/11/2026):** hasta `acInfo` y completo
+    (`SIN_CITA` en `acCitar`, consulta registrada, HTML ofuscado sin NIE real).
+  - **`HAY_CITA` verificado (24–25/11/2026):** 5 de 142 consultas nocturnas, todas entre
+    23:59 y 00:30; fixtures 06c (Burgos) y 06d (Badajoz).
+  - **Sin verificar:** cuánto aguanta una sesión de ICP y el comportamiento de la sesión
+    reutilizada con Playwright.
+- **1c-bis. Reserva automática (25/11/2026, decisión del usuario):** migración 0005
+  (`cita_reservada.origen` `automatica`, `sesion_reserva.modo/paso/detalle`, parámetros
+  `reserva.automatica` y `reserva.max_s`), `icp/reserva.py`, modo reserva en el cliente y
+  la lista cerrada, `Sesion.reservar`, `datos/citas.py` (bloqueo por titular, sesión y
+  cita) y reacción a `HAY_CITA` en `recorrido.py`. Paso 1 verificado; pasos 2–5 **no
+  verificados** (ver E1.5). Tests: los escribe y lanza el usuario.
 - **1d. Avisos y sesión:** stack ntfy, notificador, resumen diario, noVNC con TLS, sesión de
   reserva con captura de páginas y `cita registrar`.
 - **1e. Despliegue y aceptación en el NAS.**
@@ -383,8 +419,11 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 0. Con el contenedor arrancado: `./cita titular alta`, `busqueda alta`, `busqueda horario`
    y `busqueda activar` hacen que `vigilar` atienda la búsqueda sin reiniciar nada;
    `busqueda desactivar --titular <alias>` la para al momento (visible en el log).
-1. `probar --una-vez` lanzado por el usuario termina en `SIN_CITA` (o `HAY_CITA`) y deja
-   una fila en `consulta`.
+1. `probar --una-vez` lanzado por el usuario termina en `SIN_CITA` (o `HAY_CITA` con su
+   reserva) y deja una fila en `consulta`.
+1b. La primera reserva automática real termina en `RESERVADA` con justificante en
+   `citas/` (0600), fila en `cita_reservada` y las búsquedas del titular desactivadas; o,
+   si para, deja la página que no cuadró guardada para corregir `icp/reserva.py`.
 2. Con `vigilar` en marcha 7 días en fase de exploración: una fila por ciclo, sin huecos
    inexplicados en la ventana, ningún `WAF_RECHAZO` o, si lo hay, breaker y aviso
    correctos.

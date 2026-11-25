@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- SINTÉTICA: página INVENTADA para probar icp/reserva.py. NO es HTML real de ICP.
+     Reproduce lo que se supone del paso (docs/contexto.md, «Reserva»). Sustituir por la
+     página real (ofuscada) en cuanto se capture. Marcadores: {{IDENTIDAD}}, {{MOVIL}},
+     {{EMAIL}} (los rellena tests/servidor_icp.py con el titular ficticio). -->
+<html lang="es"><head><meta charset="utf-8"><title>Opciones de la cita</title></head>
+<body class="sede"><main>
+<p>CITA PREVIA EXTRANJERÍA</p>
+<p class="mf-app-subtitle">POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013</p>
+<p>Paso 3 de 5</p>
+<form name="procedimientos" id="procedimientos" action="acVerificarCita" method="post">
+<fieldset><legend class="mf-paragraph-header">Identidad del usuario de cita</legend>
+<span>{{IDENTIDAD}}</span></fieldset>
+<div class="mf-msg__info"><p>Selecciona una de las citas ofertadas.</p></div>
+<div><input type="radio" id="rdbCita1" name="rdbCita" value="1"><label for="rdbCita1">CITA 1 Día: 02/12/2026 Hora: 09:30 Oficina: CNP COMISARIA POLICÍA UD. DOCUMENTACIÓN, BURGOS</label></div>
+<div><input type="radio" id="rdbCita2" name="rdbCita" value="2"><label for="rdbCita2">CITA 2 Día: 03/12/2026 Hora: 10:15 Oficina: CNP COMISARIA POLICÍA UD. DOCUMENTACIÓN, BURGOS</label></div>
+<input id="btnSiguiente" type="button" class="mf-button primary" value="Siguiente"
+ onclick="if (confirm('¿Deseas reservar la cita seleccionada?')) { document.procedimientos.submit(); }">
+<input id="btnSalir" type="button" class="mf-button secondary" value="Salir">
+</form>
+</main></body></html>

@@ -3,7 +3,8 @@
 ## Objetivo
 
 Saber cuándo hay citas libres en ICP para una búsqueda concreta (provincia, oficina,
-trámite y titular), avisar al instante y facilitar que una persona complete la reserva.
+trámite y titular), **reservarla al instante** (primer hueco ofrecido) y avisar; si la
+reserva no puede completarse sola, dejar la sesión para que una persona la termine.
 Registrar cada consulta para aprender en qué franjas aparecen citas y focalizar el
 esfuerzo en ellas.
 
@@ -15,7 +16,8 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 
 | Decisión | Motivo |
 |---|---|
-| La reserva la hace siempre una persona (noVNC) | Las citas duran minutos; la persona llega a tiempo con el aviso. Evita el patrón de bot que reserva en masa. |
+| ~~La reserva la hace siempre una persona (noVNC)~~ **Sustituida el 25/11/2026** | — |
+| **Reserva automática ante `HAY_CITA`** (decisión del usuario, 25/11/2026): primer hueco, una cita por titular, justificante en `citas/` | Las citas duran minutos y salen de madrugada (24–25/11: 5 de 142 consultas, todas entre 23:59 y 00:30): una persona no llega. El usuario asume el riesgo (WAF, cita no deseada). Interruptor `reserva.automatica` en `parametro`. Si una página no cuadra, se para y la sesión queda para la persona. |
 | Solo la vía anónima (NIE + nombre + nacionalidad) | Sin Cl@ve ni certificado: la clave del certificado no se deja en un contenedor desatendido. |
 | Navegador real (Firefox headful sobre Xvfb), sin ocultar la automatización | Ejecuta el challenge JS de F5 como un usuario. Si F5 detecta la automatización, se baja el ritmo; no se escala en ocultación. |
 | Frecuencia baja con jitter y ventana horaria | Por debajo de cualquier umbral razonable del WAF. |
@@ -104,9 +106,29 @@ Además:
   nombre y el NIE del titular: el clasificador la excluye y la ofuscación la sustituye.
 - Las páginas hacen `history.forward(1)`: nunca se navega hacia atrás.
 
-Pasos 2 a 5 de la reserva (tras `HAY_CITA`): **no vistos**. El script de `acCitar` sugiere
-un `select#idSede` y el destino `acVerFormulario`. Es probable que pidan teléfono y correo
-y, en algunas provincias, un código por SMS. Los recorre la persona.
+### Reserva (tras `HAY_CITA`)
+
+Paso 1, **verificado** (capturas reales del 24–25/11/2026, fixtures 06c Burgos y 06d
+Badajoz): `acCitar` muestra «Paso 1 de 5», la identidad del titular, `select#idSede` con
+una sola oficina (Burgos `5`, Badajoz `2`), `#btnSiguiente` y `#btnSalir`. `enviar()`
+cambia la acción del formulario `procedimientos` (inicialmente `salirInicio`) a
+`acVerFormulario` y lo envía.
+
+Pasos 2 a 5: **NO VISTOS**. `icp/reserva.py` los recorre con lo que se conoce
+públicamente del flujo de ICP y con comprobaciones estrictas antes de cada clic:
+
+| Paso | Página (supuesta) | Acción (supuesta) |
+|---|---|---|
+| 2 | `acVerFormulario` | `#txtTelefonoCitado`, `#emailUNO`, `#emailDOS` → `#btnSiguiente` |
+| 3 | `acOfertarCita` | primer radio `#rdbCita1` → `#btnSiguiente` |
+| 4 | `acVerificarCita` | `#chkTotal` (+ `#enviarCorreo`) → `#btnConfirmar` |
+| 5 | `acGrabarCita` | justificante (localizador) |
+
+Si la página no es la esperada, falta un elemento, aparece un campo de texto desconocido
+(código por SMS), un CAPTCHA, un mensaje de error o se agota `reserva.max_s`, la reserva
+**para** sin hacer clic y la sesión queda para la persona. Se espera además un SMS y un
+correo de ICP al titular con los datos de la cita. Tras la primera reserva real, sus
+páginas pasan a ser fixtures y esta tabla se corrige.
 
 ## Certificado de ICP
 
@@ -139,7 +161,7 @@ intermedio que lo firma.
 | Estado | Señal | Verificado |
 |---|---|---|
 | `SIN_CITA` | Texto «En este momento no hay citas disponibles» en el bloque «Información» (variantes: «…para la reserva sin cl@ve», con o sin la línea de Cl@ve) | Fixture |
-| `HAY_CITA` | `acCitar` con `select#idSede` con opciones | No |
+| `HAY_CITA` | `acCitar` «Paso 1 de 5» con `select#idSede` (una oficina) y `#btnSiguiente` | Real (24–25/11/2026, fixtures 06c y 06d) |
 | `WAF_RECHAZO` | «The requested URL was rejected» + `support ID`; o challenge de F5 que sigue presente tras ~15 s (`detalle.tipo = 'challenge_f5'`) | Challenge: fixture. Rechazo: no |
 | `CAPTCHA` | Widget visible (imagen, campo o `g-recaptcha`); el campo oculto `alert_captcha` de todas las páginas no cuenta | No |
 | `SESION_CADUCADA` | Aviso explícito de sesión caducada o vuelta a `index` (nunca «caducad» suelto: está en `acInfo`) | No |
@@ -162,5 +184,5 @@ Solo se ve la disponibilidad en los instantes consultados. Dos fases, sin tocar 
 
 ## Fuera de alcance (por ahora)
 
-Cl@ve y certificado; reserva automática; dashboard de Grafana (vistas sí); métricas de
+Cl@ve y certificado; dashboard de Grafana (vistas sí); métricas de
 citas conseguidas; botones de acción en las notificaciones; frontend propio.

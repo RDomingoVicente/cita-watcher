@@ -1,0 +1,254 @@
+"""Reserva automática en la base (migración 0005, datos/citas.py y recorrido._reservar)
+con una sesión falsa: sin red ni navegador."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+import pytest
+
+from cita_watcher import recorrido
+from cita_watcher.datos import busquedas, citas, horarios, parametros
+from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp import reserva
+from cita_watcher.icp.flujo import Resultado
+from cita_watcher.salida import Salida
+
+from .conftest import EMAIL_FICTICIO, MOVIL_FICTICIO, NIE_FICTICIO, alta_titular
+
+HOY = datetime.now(ZoneInfo("Europe/Madrid")).date()  # como citas.tiene_cita
+
+
+class SesionConReserva:
+    """Sesión falsa: la consulta da HAY_CITA y `reservar` devuelve lo preparado."""
+
+    def __init__(self, resultado_reserva: reserva.ResultadoReserva | Exception) -> None:
+        self.resultado_reserva = resultado_reserva
+        self.abierta = False
+        self.cierres = 0
+        self.datos = None
+        self.reservas: list[dict[str, Any]] = []
+
+    def consultar(self, permiso: object, hasta: str = "acCitar") -> Resultado:
+        self.abierta = True
+        ahora = datetime.now(UTC)
+        return Resultado(
+            estado=cl.HAY_CITA, paso_alcanzado="acCitar", inicio=ahora, fin=ahora,
+            ofertas=["CNP Burgos"], detalle={"oficinas": ["5"]}, html={"acCitar": "<html>ofuscado</html>"},
+        )
+
+    def reservar(self, contacto: reserva.Contacto, dir_citas: Path, oficina: str | None, **opciones: Any) -> Any:
+        self.reservas.append({"contacto": contacto, "dir_citas": dir_citas, "oficina": oficina, **opciones})
+        if isinstance(self.resultado_reserva, Exception):
+            raise self.resultado_reserva
+        return self.resultado_reserva
+
+    def agotada(self) -> bool:
+        return False
+
+    def cerrar(self) -> None:
+        self.abierta = False
+        self.cierres += 1
+
+
+def resultado_reserva(estado: str, **extra: Any) -> reserva.ResultadoReserva:
+    ahora = datetime.now(UTC)
+    base: dict[str, Any] = {"paso": "acGrabarCita", "inicio": ahora, "fin": ahora}
+    if estado == reserva.RESERVADA:
+        base.update(
+            fecha=HOY + timedelta(days=7), hora=time(9, 30), localizador="2W7XK9QZ",
+            oficina="CNP Burgos", hueco="02/12/2026 09:30", justificante="/citas/x", confirmada=True,
+            html={"acVerFormulario": "<html>ofuscado</html>"},
+        )
+    base.update(extra)
+    return reserva.ResultadoReserva(estado=estado, **base)
+
+
+class Banco:
+    def __init__(self, conn: psycopg.Connection, rr: reserva.ResultadoReserva | Exception, *,
+                 automatica: bool = True, busquedas_titular: int = 1) -> None:
+        alta_titular(conn)
+        for i in range(1, busquedas_titular + 1):
+            busquedas.alta(conn, f"b{i}", "burgos-huella-tie", "tf")
+            horarios.establecer(conn, f"b{i}", horarios.Horario((1, 2, 3, 4, 5, 6, 7), time(0), time(23, 59), 5, 0))
+            busquedas.activar(conn, f"b{i}")
+        self.conn = conn
+        self.objetivo = recorrido.objetivos(conn, nombre="b1")[0]
+        self.estado = recorrido.EstadoBusqueda()
+        # Solo en memoria: la tabla parametro no se vacía entre tests (fijar() se filtraría).
+        self.params = replace(parametros.cargar(conn), reserva_automatica=automatica)
+        self.sesion = SesionConReserva(rr)
+
+    def consulta(self) -> recorrido.Consulta:
+        self.conn.execute("DELETE FROM icp_recorrido")
+        return recorrido.ejecutar(
+            self.conn, self.objetivo, self.estado, self.params,
+            comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda p, d: self.sesion,
+        )
+
+    def activas(self) -> list[str]:
+        return [f[0] for f in self.conn.execute("SELECT nombre FROM busqueda WHERE activa ORDER BY nombre")]
+
+    def sesion_reserva(self) -> tuple[Any, ...]:
+        fila = self.conn.execute(
+            "SELECT modo, resultado, paso, cerrada IS NOT NULL, dir_capturas, detalle FROM sesion_reserva"
+        ).fetchone()
+        assert fila is not None
+        return tuple(fila)
+
+
+@pytest.fixture(autouse=True)
+def capturas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path / "capturas"))
+    monkeypatch.setenv("CITA_CITAS_DIR", str(tmp_path / "citas"))
+    return tmp_path
+
+
+# --- migración 0005 ---------------------------------------------------------------
+
+
+def test_parametros_sembrados(conn: psycopg.Connection) -> None:
+    p = parametros.cargar(conn)
+    assert p.reserva_automatica is True and p.reserva_max_s == 300
+
+
+def test_origen_automatica_y_columnas_nuevas(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    b.consulta()
+    assert conn.execute("SELECT origen FROM cita_reservada").fetchone() == ("automatica",)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("UPDATE sesion_reserva SET modo = 'robot'")
+
+
+# --- reacción de recorrido ------------------------------------------------------------
+
+
+def test_reservada_registra_la_cita_desactiva_el_titular_y_cierra(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA), busquedas_titular=2)
+    c = b.consulta()
+    assert c.estado == cl.HAY_CITA and c.reserva is not None and c.reserva.estado == reserva.RESERVADA
+    assert c.aviso and c.aviso.startswith("CITA RESERVADA en b1")
+    [llamada] = b.sesion.reservas
+    assert llamada["oficina"] == "5" and llamada["nombre"] == "b1" and llamada["max_s"] == 300
+    assert llamada["contacto"].movil == MOVIL_FICTICIO and llamada["contacto"].email == EMAIL_FICTICIO
+    assert conn.execute(
+        "SELECT localizador, fecha_cita, hora_cita, oficina, origen FROM cita_reservada"
+    ).fetchone() == ("2W7XK9QZ", HOY + timedelta(days=7), time(9, 30), "CNP Burgos", "automatica")
+    modo, res, paso, cerrada, dir_capturas, detalle = b.sesion_reserva()
+    assert (modo, res, paso, cerrada, dir_capturas) == ("automatica", "confirmada", "acGrabarCita", True, "/citas/x")
+    assert detalle["localizador"] == "2W7XK9QZ"
+    assert b.activas() == []  # todas las búsquedas del titular, no solo la que reservó
+    assert b.estado.sesion is None and b.sesion.cierres == 1
+    # Páginas ofuscadas de la reserva guardadas aparte.
+    assert detalle["html"] and Path(detalle["html"], "acVerFormulario.html").is_file()
+
+
+def test_parada_deja_la_sesion_para_la_persona(conn: psycopg.Connection) -> None:
+    rr = resultado_reserva(reserva.PARADA, paso="acOfertarCita", motivo="faltan elementos esperados",
+                           detalle={"faltan": ["btnSiguiente"]})
+    b = Banco(conn, rr)
+    c = b.consulta()
+    assert c.aviso and "reserva parada en acOfertarCita" in c.aviso
+    modo, res, paso, cerrada, _, detalle = b.sesion_reserva()
+    assert (modo, res, paso, cerrada) == ("automatica", None, "acOfertarCita", False)
+    assert detalle["faltan"] == ["btnSiguiente"] and detalle["motivo"] == "faltan elementos esperados"
+    assert b.activas() == ["b1"]  # nada reservado: la búsqueda sigue
+    assert b.estado.sesion is b.sesion and b.sesion.abierta and b.estado.en_manos_de_persona
+    assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (0,)
+
+
+def test_sin_confirmacion_pausa_el_titular_y_deja_la_sesion(conn: psycopg.Connection) -> None:
+    rr = resultado_reserva(reserva.SIN_CONFIRMACION, motivo="página final no reconocida",
+                           confirmada=True, justificante="/citas/y")
+    b = Banco(conn, rr, busquedas_titular=2)
+    c = b.consulta()
+    assert c.aviso and c.aviso.startswith("REVISAR b1")
+    _, res, _, cerrada, dir_capturas, _ = b.sesion_reserva()
+    assert (res, cerrada, dir_capturas) == ("sin_confirmacion", False, "/citas/y")
+    assert b.activas() == []  # la cita puede existir: no reservar otra
+    assert b.sesion.abierta and b.sesion.cierres == 0
+
+
+def test_reserva_desactivada_no_reserva(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA), automatica=False)
+    c = b.consulta()
+    assert c.estado == cl.HAY_CITA and c.reserva is None and b.sesion.reservas == []
+    assert conn.execute("SELECT count(*) FROM sesion_reserva").fetchone() == (0,)
+    assert b.sesion.abierta and b.estado.en_manos_de_persona  # como antes: para la persona
+
+
+def test_titular_con_cita_no_reserva_otra(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    b.consulta()  # primera: reserva
+    busquedas.activar(conn, "b1")
+    b.estado = recorrido.EstadoBusqueda()
+    b.sesion = SesionConReserva(resultado_reserva(reserva.RESERVADA))
+    c = b.consulta()
+    assert c.aviso and "ya tiene cita" in c.aviso and b.sesion.reservas == []
+    assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (1,)
+
+
+def test_otra_reserva_del_titular_en_curso(conn: psycopg.Connection, entorno: str) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    id_titular = citas.titular_id(conn, b.objetivo.busqueda_id)
+    assert id_titular is not None
+    with psycopg.connect(dbname=entorno, autocommit=True) as otra, citas.bloqueo_titular(otra, id_titular) as ok:
+        assert ok
+        c = b.consulta()
+    assert c.aviso and "otra búsqueda del titular está reservando" in c.aviso and b.sesion.reservas == []
+
+
+def test_titular_sin_movil_no_reserva(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    conn.execute("UPDATE titular SET movil_cif = NULL")
+    c = b.consulta()
+    assert c.aviso and "no tiene móvil o correo" in c.aviso and b.sesion.reservas == []
+
+
+def test_error_inesperado_en_la_reserva(conn: psycopg.Connection) -> None:
+    b = Banco(conn, RuntimeError(f"fallo con {NIE_FICTICIO}"))
+    c = b.consulta()
+    assert c.aviso and "la reserva falló (RuntimeError)" in c.aviso
+    assert NIE_FICTICIO not in c.aviso
+    _, res, _, cerrada, _, detalle = b.sesion_reserva()
+    assert (res, cerrada) == (None, False) and detalle == {"motivo": "error inesperado", "error": "RuntimeError"}
+    assert b.sesion.abierta
+
+
+def test_fecha_no_reconocida_no_registra_cita(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA, fecha=None, hora=None))
+    c = b.consulta()
+    assert c.aviso and "fecha no reconocida" in c.aviso
+    assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (0,)
+    assert b.sesion_reserva()[1] == "confirmada" and b.activas() == []
+
+
+# --- datos/citas.py ---------------------------------------------------------------------
+
+
+def test_bloqueo_por_titular(conn: psycopg.Connection, entorno: str) -> None:
+    alta_titular(conn)
+    busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+    tid = citas.titular_id(conn, recorrido.objetivos(conn, solo_activas=False)[0].busqueda_id)
+    assert tid is not None
+    with psycopg.connect(dbname=entorno, autocommit=True) as otra:
+        with citas.bloqueo_titular(conn, tid) as primero:
+            assert primero
+            with citas.bloqueo_titular(otra, tid) as segundo:
+                assert not segundo
+        with citas.bloqueo_titular(otra, tid) as tras_liberar:
+            assert tras_liberar
+
+
+def test_tiene_cita_solo_de_hoy_en_adelante(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA, fecha=HOY - timedelta(days=1)))
+    b.consulta()
+    tid = citas.titular_id(conn, b.objetivo.busqueda_id)
+    assert tid is not None and not citas.tiene_cita(conn, tid)  # cita pasada
+    conn.execute("UPDATE cita_reservada SET fecha_cita = %s", (HOY,))
+    assert citas.tiene_cita(conn, tid)

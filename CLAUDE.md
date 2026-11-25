@@ -1,9 +1,10 @@
 # cita-watcher
 
 Monitor de disponibilidad de citas en el portal ICP de extranjería
-(https://icp.administracionelectronica.gob.es/icpplus/index.html). Detecta huecos,
-avisa por ntfy y deja la sesión abierta para que **una persona** termine la reserva
-por noVNC. Nunca reserva solo.
+(https://icp.administracionelectronica.gob.es/icpplus/index.html). Detecta huecos y
+**reserva solo el primer hueco** (decisión del usuario, 25/11/2026: las citas duran
+minutos), guarda el justificante y avisa por ntfy. Si la reserva no cuadra con lo
+esperado, para y deja la sesión para que una persona la termine por noVNC.
 
 Antes de cualquier cambio, leer:
 
@@ -20,7 +21,9 @@ Antes de cualquier cambio, leer:
   fase B (sesión reutilizada `icp/sesion.py`, `recorrido.py`, `vigilar` real, `probar`,
   `salud`) escrita, pendiente de tests y de la primera prueba real del usuario.
 - `vigilar` ya contacta con ICP (fase B del 1c). `probar` sustituye a
-  `herramientas/prueba_icp_real.py`.
+  `herramientas/prueba_icp_real.py`; verificado contra ICP real el 25/11/2026.
+- **1c-bis, reserva automática** (25/11/2026): escrita; paso 1 verificado (`HAY_CITA`
+  real, fixtures 06c y 06d), pasos 2–5 sin ver. Tests: los escribe Claude y los lanza el usuario.
 
 ## Estructura
 
@@ -61,7 +64,12 @@ bloquea la IP de casa durante horas o días.
 
 - Todo acceso pasa por el cliente de ICP (`icp/cliente.py`), que comprueba la URL contra
   una lista cerrada: `index.html`, `citar`, `acInfo`, `acEntrada`, `acValidarEntrada`,
-  `acCitar` y, solo durante una sesión de reserva humana, las páginas siguientes.
+  `acCitar` y, solo en **modo reserva** (tras `HAY_CITA`), las páginas de la reserva
+  (`urls.PAGINAS_RESERVA`; salvo `acVerFormulario`, nombres no verificados).
+- **Reserva automática** (`icp/reserva.py`): comprobar cada página antes de cada clic y,
+  si algo no cuadra, **parar** (sin reintentos ni caminos alternativos). Una cita por
+  titular (advisory lock y `cita_reservada`); interruptor `reserva.automatica`. Nunca
+  resolver un CAPTCHA ni un código por SMS.
 - **Frecuencia dinámica** (decisión del usuario, 24/11/2026; asume el riesgo de bloqueo
   del WAF y ajusta los parámetros si aparecen rechazos): la cadencia la marcan las franjas
   horarias de la tabla `parametro` (`frecuencia.franjas`, `frecuencia.por_defecto`) y el

@@ -6,6 +6,8 @@
 - Filtra **todas** las peticiones del contexto con la lista cerrada (icp/urls.py): una
   navegación fuera de la lista se aborta y deja el cliente detenido; los terceros y las
   peticiones en segundo plano desconocidas se abortan sin más. Los WebSocket se cierran.
+- Modo reserva (`activar_reserva`, tras HAY_CITA): admite además las páginas de
+  urls.PAGINAS_RESERVA. No se desactiva: una sesión que ha reservado no vuelve a consultar.
 - Cada sesión empieza en index.html con una pestaña nueva (`abrir`, una vez). No se
   navega nunca hacia atrás (las páginas de ICP hacen history.forward(1)) ni se recarga.
 - Sin ocultar la automatización: ni stealth, ni scripts de inicio, ni cambios de
@@ -71,6 +73,7 @@ class ClienteICP:
         self._dormir = dormir
         self._azar = azar or random.Random()
         self._pagina: Page | None = None
+        self.modo_reserva = False
         contexto.route("**/*", self._filtrar)
         # contexto.route_web_socket("**/*", self._cerrar_websocket)
 
@@ -80,11 +83,12 @@ class ClienteICP:
         try:
             marco = peticion.frame
             marco_principal = marco.parent_frame is None
-            pagina_actual = urls.pagina(marco.url)
+            pagina_actual = urls.pagina(marco.url, self.modo_reserva)
         except Exception:  # peticiones sin marco (p. ej. de un worker): las más restrictivas
             marco_principal, pagina_actual = True, None
         decision = urls.decidir(
-            peticion.url, peticion.resource_type, peticion.method, pagina_actual, marco_principal
+            peticion.url, peticion.resource_type, peticion.method, pagina_actual, marco_principal,
+            reserva=self.modo_reserva,
         )
         if decision is urls.Decision.PERMITIR and not self.violaciones:
             route.fallback()
@@ -124,6 +128,12 @@ class ClienteICP:
         self.comprobar()
         return self._pagina
 
+    def activar_reserva(self) -> None:
+        """Tras HAY_CITA: admite las páginas de la reserva (urls.PAGINAS_RESERVA)."""
+        self.comprobar()
+        self.modo_reserva = True
+        log.info("modo reserva activado")
+
     def renovar(self, permiso: PermisoRecorrido) -> None:
         """Turno para otra consulta dentro de la misma sesión (sesión reutilizada)."""
         if not isinstance(permiso, PermisoRecorrido):
@@ -131,6 +141,8 @@ class ClienteICP:
         if permiso.id in _permisos_usados:
             raise RuntimeError(f"el permiso {permiso.id} ya se usó: un permiso por consulta")
         self.comprobar()  # una sesión detenida por la lista cerrada no se reutiliza
+        if self.modo_reserva:
+            raise RuntimeError("la sesión está en modo reserva: no se vuelve a consultar")
         _permisos_usados.add(permiso.id)
         self.permiso = permiso
 

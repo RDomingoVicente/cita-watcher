@@ -3,11 +3,9 @@
 Reglas (CLAUDE.md y E1.4):
 
 - Una pestaña nueva en index.html por sesión (el cliente la abre). `repetir` hace otra
-  consulta en la misma pestaña: desde acCitar (sin cita) pulsa «Aceptar», cuyo JS cambia
-  la acción del formulario «info» de salirInicio a index.html (POST index.html, visto en
-  la página real 06b), y vuelve a recorrer desde index. Verificado a mano contra ICP real
-  el 24/11/2026: 200 sin redirección, portada con provincias, mismo JSESSIONID, y el
-  recorrido se repite sin error ni sesión caducada. Nunca hacia atrás ni recargar.
+  consulta en la misma pestaña: desde acCitar (sin cita) pulsa «Aceptar» (POST
+  salirInicio, NO VERIFICADO contra ICP real) y vuelve a recorrer desde index. Nunca hacia
+  atrás ni recargar.
 - Antes de cada acción se comprueba la página: la identifica el clasificador y se
   verifica lo esperado (provincia, oficina, grupo, trámite, nacionalidad). Si algo no
   cuadra: se clasifica y se para. **Sin reintentos** ni caminos alternativos.
@@ -167,8 +165,8 @@ class Recorrido:
             raise _Parada(cl.DESCONOCIDO, "acCitar", motivo="acCitar sin botón Aceptar")
         self.paso = "acCitar"
         self.cliente.pausa()
-        # Aceptar → enviar() pone action="index.html" → POST index.html → se espera
-        # index.html; si sale otra cosa, se clasifica y se para. Verificado a mano el 24/11/2026.
+        # Aceptar → POST salirInicio → se espera index.html; si sale otra cosa, se clasifica
+        # y se para. NO VERIFICADO contra ICP real.
         p = self._navegar(pagina, lambda: pagina.click("#btnSubmit"), "index.html")
         return self._desde_index(pagina, p)
 

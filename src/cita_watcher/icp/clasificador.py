@@ -4,9 +4,11 @@ Señales concretas, nunca palabras sueltas: todas las páginas llevan un campo o
 `alert_captcha` y acInfo contiene «caducado» en su texto normal.
 
 Verificado con fixtures reales: las seis páginas del recorrido, SIN_CITA (06) y el
-challenge de F5 (f5-challenge-tspd.html). **No verificado** contra ICP real: HAY_CITA
-(se supone un `select#idSede` con oficinas, como sugiere el script de 06), el rechazo
-del WAF («The requested URL was rejected»), CAPTCHA y SESION_CADUCADA.
+challenge de F5 (f5-challenge-tspd.html). HAY_CITA verificado contra ICP real el
+24-25/11/2026 (06c Burgos, 06d Badajoz): «Paso 1 de 5» con un `select#idSede` de
+oficinas y «Siguiente», cuyo `enviar()` manda el formulario a acVerFormulario. **No
+verificado** contra ICP real: el rechazo del WAF («The requested URL was rejected»),
+CAPTCHA y SESION_CADUCADA.
 """
 
 from __future__ import annotations
@@ -79,9 +81,14 @@ def identificar(p: Pagina) -> str | None:
     return None
 
 
+def oficinas(p: Pagina) -> list[tuple[str, str]]:
+    """(valor, texto) de las oficinas de `select#idSede` en acCitar con cita (06c, 06d)."""
+    return [(o.valor.strip(), o.texto) for o in p.desplegables.get("idSede", []) if o.valor.strip() and o.texto]
+
+
 def ofertas(p: Pagina) -> list[str]:
-    """Oficinas ofrecidas en acCitar. NO VERIFICADO: supuesto a partir del script de 06."""
-    return [o.texto for o in p.desplegables.get("idSede", []) if o.valor.strip() and o.texto]
+    """Texto de las oficinas ofrecidas en acCitar (verificado, 06c y 06d)."""
+    return [texto for _, texto in oficinas(p)]
 
 
 def _mensaje(p: Pagina) -> str:
@@ -123,7 +130,8 @@ def clasificar(p: Pagina, esperada: str) -> Resultado:
             return Resultado(SIN_CITA, identificada, mensaje, sid)
         vistas = ofertas(p)
         if vistas:
-            return Resultado(HAY_CITA, identificada, mensaje, sid, ofertas=vistas, detalle={"verificado": False})
+            detalle = {"oficinas": [valor for valor, _ in oficinas(p)]}
+            return Resultado(HAY_CITA, identificada, mensaje, sid, ofertas=vistas, detalle=detalle)
         return Resultado(DESCONOCIDO, identificada, mensaje, sid, detalle={"motivo": "acCitar sin señal conocida"})
 
     if identificada == esperada:

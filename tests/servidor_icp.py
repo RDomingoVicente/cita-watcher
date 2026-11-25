@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 from cita_watcher.icp import urls
 
-from .fixtures_icp import FIXTURES, con_titular, leer
+from .fixtures_icp import FIXTURES, RESERVA_SINTETICA, con_titular, leer, leer_reserva
 
 JS = FIXTURES / "js"
 RECARGA = "<script>setTimeout(function () { location.reload(); }, 50);</script></head>"
@@ -32,7 +32,8 @@ class Vista:
 
 class Servidor:
     def __init__(self, titular: bool = True, challenge: str | None = None,
-                 variantes: tuple[str, ...] = ("challenge_f5",), accitar_real: bool = False) -> None:
+                 variantes: tuple[str, ...] = ("challenge_f5",), accitar_real: bool = False,
+                 hay_cita: str | None = None, reserva: dict[str, str] | None = None) -> None:
         """challenge: None, "resuelve" (las primeras cargas de index son las páginas de
         challenge de `variantes`, en orden, y cada una se recarga sola) o "persiste"
         (index siempre devuelve la última de `variantes`).
@@ -50,6 +51,17 @@ class Servidor:
                 self.paginas[p] = lambda p=p: con_titular(p)
         if accitar_real:
             self.paginas["acCitar"] = lambda: leer("acCitar_informacion")
+        # hay_cita: "burgos" (06c) o "badajoz" (06d), con el titular ficticio.
+        if hay_cita:
+            clave = "acCitar_hay_cita" if hay_cita == "burgos" else "acCitar_hay_cita_badajoz"
+            self.paginas["acCitar"] = lambda: con_titular(clave)
+        # reserva: página de la reserva → fichero de reserva-sintetica/ (por defecto, todas).
+        # Una cadena que empieza por «<» se sirve tal cual (páginas a medida del test).
+        if hay_cita or reserva is not None:
+            for pagina, fichero in {**RESERVA_SINTETICA, **(reserva or {})}.items():
+                self.paginas[pagina] = (
+                    (lambda f=fichero: f) if fichero.lstrip().startswith("<") else (lambda f=fichero: leer_reserva(f))
+                )
 
     def __call__(self, route: Route) -> None:
         peticion = route.request

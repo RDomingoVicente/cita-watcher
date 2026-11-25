@@ -1,7 +1,7 @@
 """Parámetros de funcionamiento con vigencia (tabla `parametro`, migración 0004).
 
-Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada y
-ASN esperado. El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
+Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada,
+ASN esperado y reserva automática (0005). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
 instante (se conserva el histórico) y avisa por NOTIFY para que `vigilar` los relea.
 
 ASN esperado: manda la tabla; si no se puede leer, ASN_ESPERADO del `.env`.
@@ -35,6 +35,8 @@ NOMBRES = (
     "breaker.max_s",
     "breaker.desconocido_s",
     "error_icp.umbral",
+    "reserva.automatica",
+    "reserva.max_s",
 )
 
 
@@ -52,6 +54,8 @@ class Parametros:
     breaker_max_s: float
     breaker_desconocido_s: float
     error_icp_umbral: int
+    reserva_automatica: bool
+    reserva_max_s: float
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -68,6 +72,12 @@ class Parametros:
                 raise ErrorConfiguracion(f"{nombre}: debe ser un número{' entero' if entero else ''}")
             if v < minimo:
                 raise ErrorConfiguracion(f"{nombre}: debe ser ≥ {minimo}")
+            return v
+
+        def booleano(nombre: str) -> bool:
+            v = leer(nombre)
+            if not isinstance(v, bool):
+                raise ErrorConfiguracion(f"{nombre}: debe ser true o false")
             return v
 
         franjas = leer("frecuencia.franjas")
@@ -90,6 +100,8 @@ class Parametros:
             breaker_max_s=maximo,
             breaker_desconocido_s=numero("breaker.desconocido_s", 1),
             error_icp_umbral=numero("error_icp.umbral", 1, entero=True),
+            reserva_automatica=booleano("reserva.automatica"),
+            reserva_max_s=numero("reserva.max_s", 30),
         )
 
 
