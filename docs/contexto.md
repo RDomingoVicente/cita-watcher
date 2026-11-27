@@ -23,7 +23,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Firefox parcheado (`invisible_playwright`) headful sobre Xvfb** (decisión del usuario, paso 1b, 24/11/2026) | El motor de Firefox va parcheado para que la automatización no se note (p. ej. `navigator.webdriver`); el challenge JS de F5 se ejecuta como en un navegador normal. Perfil nuevo por sesión con el intermedio de RapidSSL; sin opciones de lanzamiento ni scripts de inicio propios (las reglas estáticas de `tests/test_reglas_icp.py` siguen vigentes para nuestro código). Si aun así aparecen rechazos del WAF, se baja el ritmo (parámetros `frecuencia.*`, breaker). La imagen lo descarga en el build (`python -m invisible_playwright fetch`). |
 | Frecuencia baja con jitter y ventana horaria | Por debajo de cualquier umbral razonable del WAF. |
 | Salida por la línea de casa (Movistar, AS3352) | IP residencial y estable; se verifica antes de cada ciclo. |
-| **Relevo humano en el CAPTCHA del paso 3** (decisión del usuario, 27/11/2026) | La prueba real del 25/11 mostró un CAPTCHA de imagen en `acOfertarCita`. El watcher no lo resuelve nunca: marca el primer hueco, avisa por ntfy (prioridad 5, botón a noVNC) y espera `reserva.espera_persona_s` (15 min) sin tocar la página; la persona escribe el CAPTCHA y pulsa «Siguiente» y «Sí»; el watcher sigue con los pasos 4 y 5. |
+| **Relevo humano en el CAPTCHA del paso 3** (decisión del usuario, 27/11/2026) | La prueba real del 25/11 mostró un CAPTCHA de imagen en `acOfertarCita`. El watcher no lo resuelve nunca: marca el primer hueco, avisa por ntfy (prioridad 5, botón a la página del móvil `captcha.html`) y espera `reserva.espera_persona_s` (5 min desde la migración 0007) sin tocar el CAPTCHA; la persona lo escribe y el watcher pulsa «Siguiente» y «Sí»; el watcher sigue con los pasos 4 y 5. |
 | PoC: ntfy.sh y noVNC en el HP por Tailscale (27/11/2026) | Para probar el relevo antes del NAS. Tema secreto y aleatorio (`NTFY_TEMA`); los avisos no llevan datos personales. noVNC publicado solo en la IP de Tailscale del HP, con contraseña. En el NAS, ntfy propio (fila siguiente). |
 | ntfy autoalojado en el NAS, por el tailnet | Gratuito, sin terceros; en Android, prioridad 5 insistente salta el «No molestar». |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
@@ -130,7 +130,17 @@ fixture 09; el justificante real solo está en `citas/`, con datos personales).
 | 5 | `acGrabarCita` | justificante; el localizador se reconoce con `PATRON_LOCALIZADOR` | Verificado (27/11/2026) |
 
 noVNC en el móvil (1.3.0): tocar la pantalla no abre el teclado (es una imagen); hay que
-abrirlo con el icono de teclado del panel izquierdo. El aviso lo recuerda.
+abrirlo con el icono de teclado del panel izquierdo. Por eso el aviso abre una página
+propia para el móvil, `captcha.html` (`herramientas/novnc-captcha.html`, servida por
+websockify junto a noVNC, 27/11/2026): arriba la pantalla en vivo (dos dedos amplían, uno
+mueve, un toque corto es un clic); abajo una caja de texto normal (sale el teclado del
+móvil, sin autocorrección) cuyas letras se mandan a Firefox como pulsaciones. «Ampliar» va
+a la zona del CAPTCHA: en el paso 3 el watcher la centra en la página, mide su posición en
+la pantalla (solo números: `reserva.JS_ZONA_CAPTCHA`) y `recorrido.py` la deja en
+`zona.json` (`CITA_NOVNC_WEB`), que se borra al acabar la reserva. La página no lee ni
+rellena el CAPTCHA. Probado sin red (fixture 08 en Xvfb, otro navegador por noVNC):
+zona correcta y lo escrito, corregido y borrado en la caja llega igual a `#captcha`. Sin
+probar todavía en un móvil de verdad ni con una cita real.
 
 En el paso 3 el watcher marca `#cita1`, pone el cursor en el CAPTCHA, avisa y **espera**
 leyendo la página mientras siga siendo el «Paso 3 de 5». **La persona solo escribe el

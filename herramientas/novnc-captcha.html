@@ -1,0 +1,250 @@
+<!doctype html>
+<!--
+  Página del relevo en el CAPTCHA para el móvil (PoC, 27/11/2026).
+
+  La sirve websockify junto a noVNC (herramientas/arranque-poc.sh) como captcha.html y la
+  abre el botón del aviso de ntfy (NOVNC_URL). Arriba, la pantalla del watcher en vivo
+  (noVNC); abajo, una caja de texto normal: un toque y sale el teclado del móvil. Cada
+  letra se manda a Firefox como pulsación de teclado, igual que desde vnc.html. La página
+  no lee, copia ni rellena el CAPTCHA: solo repite lo que teclea la persona.
+
+  Toques sobre la pantalla (capa propia; noVNC convertiría pellizcar en zoom de Firefox y
+  arrastrar en arrastrar el ratón): dos dedos amplían, un dedo mueve la imagen ampliada y
+  un toque corto se manda como clic (p. ej. para devolver el cursor al campo del CAPTCHA).
+  «Ampliar» va a la zona del CAPTCHA que deja el watcher en zona.json (sin ella, al centro).
+
+  Sin nada de fuera: solo la librería de noVNC del contenedor (./core/).
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>CAPTCHA · cita-watcher</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 16px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #marco { position: relative; flex: 1 1 auto; overflow: hidden; background: #222; touch-action: none; }
+  #lienzo { position: absolute; left: 0; top: 0; }
+  #capa { position: absolute; inset: 0; touch-action: none; }
+  #mandos { flex: 0 0 auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: #181818; }
+  #caja { font-size: 26px; padding: 10px; border-radius: 8px; border: 2px solid #4a90e2; background: #fff; color: #000;
+          letter-spacing: 2px; width: 100%; box-sizing: border-box; }
+  .fila { display: flex; gap: 8px; }
+  .fila button { flex: 1; font-size: 17px; padding: 10px; border-radius: 8px; border: 0; background: #333; color: #eee; }
+  #estado { font-size: 13px; color: #aaa; min-height: 1em; }
+  #entrada { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #111; }
+  #entrada[hidden] { display: none; }
+  #entrada form { display: flex; flex-direction: column; gap: 10px; width: 80%; }
+  #entrada input, #entrada button { font-size: 20px; padding: 10px; border-radius: 8px; border: 0; }
+</style>
+</head>
+<body>
+<div id="marco">
+  <div id="lienzo"></div>
+  <div id="capa"></div>
+  <div id="entrada">
+    <form id="acceso" autocomplete="on">
+      <label for="clave">Contraseña de VNC</label>
+      <input id="usuario" name="username" autocomplete="username" value="cita-watcher" hidden>
+      <input id="clave" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Conectar</button>
+    </form>
+  </div>
+</div>
+<div id="mandos">
+  <input id="caja" type="text" inputmode="text" placeholder="Escribe aquí el CAPTCHA"
+         autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+  <div class="fila">
+    <button id="borrar" type="button">Borrar</button>
+    <button id="ampliar" type="button">Ampliar</button>
+    <button id="todo" type="button">Ver todo</button>
+  </div>
+  <div id="estado">Sin conectar</div>
+</div>
+<script type="module">
+import RFB from './core/rfb.js';
+import KeyTable from './core/input/keysym.js';
+import keysyms from './core/input/keysymdef.js';
+
+const marco = document.getElementById('marco');
+const lienzo = document.getElementById('lienzo');
+const capa = document.getElementById('capa');
+const caja = document.getElementById('caja');
+const estado = document.getElementById('estado');
+const entrada = document.getElementById('entrada');
+
+let rfb = null;
+let anchoRemoto = 1920, altoRemoto = 1080;  // se corrige al conectar (tamaño de Xvfb)
+let escala = 1;                              // px de pantalla del móvil por px remoto
+let despX = 0, despY = 0;                    // desplazamiento de la vista (px del móvil)
+let enviado = '';                            // lo ya mandado a Firefox desde la caja
+
+function avisar(texto) { estado.textContent = texto; }
+
+// --- Vista: tamaño y posición del lienzo (noVNC escala la imagen al lienzo) ---------
+function escalaMinima() { return Math.min(marco.clientWidth / anchoRemoto, marco.clientHeight / altoRemoto); }
+
+function colocar() {
+  const ancho = anchoRemoto * escala, alto = altoRemoto * escala;
+  // Sin salirse: si la imagen es menor que el marco, centrada.
+  despX = ancho <= marco.clientWidth ? (marco.clientWidth - ancho) / 2
+        : Math.min(0, Math.max(marco.clientWidth - ancho, despX));
+  despY = alto <= marco.clientHeight ? (marco.clientHeight - alto) / 2
+        : Math.min(0, Math.max(marco.clientHeight - alto, despY));
+  lienzo.style.width = ancho + 'px';
+  lienzo.style.height = alto + 'px';
+  lienzo.style.transform = `translate(${despX}px, ${despY}px)`;
+}
+
+function verTodo() { escala = escalaMinima(); colocar(); }
+
+// Amplía para que el rectángulo remoto (x, y, ancho, alto) ocupe el ancho del marco.
+function verZona(z) {
+  escala = Math.max(escalaMinima(), Math.min(4, (marco.clientWidth * 0.95) / z.ancho, (marco.clientHeight * 0.9) / z.alto));
+  despX = marco.clientWidth / 2 - (z.x + z.ancho / 2) * escala;
+  despY = marco.clientHeight / 2 - (z.y + z.alto / 2) * escala;
+  colocar();
+}
+
+async function ampliar() {
+  let z = null;
+  try {
+    const r = await fetch('zona.json', { cache: 'no-store' });
+    if (r.ok) z = await r.json();
+  } catch (e) { /* sin zona: al centro */ }
+  if (z && [z.x, z.y, z.ancho, z.alto].every(Number.isFinite) && z.ancho > 0 && z.alto > 0) {
+    verZona(z);
+    avisar('Zona del CAPTCHA');
+  } else {
+    verZona({ x: anchoRemoto * 0.35, y: altoRemoto * 0.4, ancho: anchoRemoto * 0.3, alto: altoRemoto * 0.2 });
+    avisar('Sin zona del CAPTCHA: ampliado el centro');
+  }
+}
+
+// --- Toques sobre la pantalla: ampliar, mover y clic ---------------------------------
+const toques = new Map();
+let gesto = null;  // {tipo: 'uno'|'dos', ...}
+
+function centroYDistancia() {
+  const [a, b] = [...toques.values()];
+  return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
+function clicRemoto(clientX, clientY) {
+  const lienzoNoVNC = lienzo.querySelector('canvas');
+  if (!lienzoNoVNC || !rfb) return;
+  // Eventos de ratón sobre el canvas de noVNC: él calcula la posición remota.
+  for (const tipo of ['mousemove', 'mousedown', 'mouseup']) {
+    lienzoNoVNC.dispatchEvent(new MouseEvent(tipo, { clientX, clientY, button: 0, buttons: tipo === 'mousedown' ? 1 : 0, bubbles: true }));
+  }
+  avisar('Clic enviado');
+}
+
+// Sin esto, tocar la pantalla quita el foco a la caja y se cierra el teclado.
+capa.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+
+capa.addEventListener('pointerdown', (e) => {
+  capa.setPointerCapture(e.pointerId);
+  toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (toques.size === 1) {
+    gesto = { tipo: 'uno', x0: e.clientX, y0: e.clientY, dx0: despX, dy0: despY, t0: Date.now(), movido: false };
+  } else if (toques.size === 2) {
+    const c = centroYDistancia();
+    gesto = { tipo: 'dos', d0: c.d, e0: escala, cx0: c.cx, cy0: c.cy, dx0: despX, dy0: despY };
+  }
+});
+
+capa.addEventListener('pointermove', (e) => {
+  if (!toques.has(e.pointerId) || !gesto) return;
+  toques.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const r = marco.getBoundingClientRect();
+  if (gesto.tipo === 'uno' && toques.size === 1) {
+    const mx = e.clientX - gesto.x0, my = e.clientY - gesto.y0;
+    if (Math.hypot(mx, my) > 8) gesto.movido = true;
+    despX = gesto.dx0 + mx; despY = gesto.dy0 + my;
+    colocar();
+  } else if (gesto.tipo === 'dos' && toques.size === 2) {
+    const c = centroYDistancia();
+    const nueva = Math.max(escalaMinima(), Math.min(4, gesto.e0 * c.d / Math.max(gesto.d0, 1)));
+    // El punto remoto bajo el centro inicial de los dedos sigue bajo los dedos.
+    const px = (gesto.cx0 - r.left - gesto.dx0) / gesto.e0, py = (gesto.cy0 - r.top - gesto.dy0) / gesto.e0;
+    escala = nueva;
+    despX = c.cx - r.left - px * escala; despY = c.cy - r.top - py * escala;
+    colocar();
+  }
+});
+
+function soltar(e) {
+  if (!toques.has(e.pointerId)) return;
+  toques.delete(e.pointerId);
+  if (gesto && gesto.tipo === 'uno' && toques.size === 0 && !gesto.movido && Date.now() - gesto.t0 < 400 && e.type === 'pointerup') {
+    clicRemoto(e.clientX, e.clientY);
+  }
+  if (toques.size === 0) gesto = null;
+  else if (gesto && gesto.tipo === 'dos') gesto = { tipo: 'nada' };  // de dos a uno: sin mover hasta soltar
+}
+capa.addEventListener('pointerup', soltar);
+capa.addEventListener('pointercancel', soltar);
+
+// --- Caja de texto: cada cambio se manda como pulsaciones ---------------------------
+function tecla(keysym) { rfb.sendKey(keysym); }
+
+function mandarTexto(nuevo) {
+  if (!rfb) { avisar('Sin conectar: no se ha mandado nada'); return; }
+  const a = [...enviado], b = [...nuevo];
+  let comun = 0;
+  while (comun < a.length && comun < b.length && a[comun] === b[comun]) comun++;
+  for (let i = comun; i < a.length; i++) tecla(KeyTable.XK_BackSpace);
+  for (const letra of b.slice(comun)) {
+    const ks = keysyms.lookup(letra.codePointAt(0));
+    if (ks) tecla(ks);
+  }
+  enviado = nuevo;
+}
+
+caja.addEventListener('input', () => mandarTexto(caja.value));
+caja.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); caja.blur(); } });
+
+document.getElementById('borrar').addEventListener('click', () => {
+  caja.value = '';
+  mandarTexto('');
+  caja.focus();
+  avisar('Borrado');
+});
+document.getElementById('ampliar').addEventListener('click', ampliar);
+document.getElementById('todo').addEventListener('click', verTodo);
+
+// --- Conexión ------------------------------------------------------------------------
+function conectar(clave) {
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/websockify';
+  rfb = new RFB(lienzo, url, { credentials: { password: clave } });
+  rfb.scaleViewport = true;    // la imagen llena el lienzo, que colocamos nosotros
+  rfb.resizeSession = false;
+  rfb.focusOnClick = false;    // el foco se queda en la caja (teclado del móvil)
+  rfb.addEventListener('connect', () => {
+    entrada.hidden = true;
+    const c = lienzo.querySelector('canvas');
+    if (c && c.width && c.height) { anchoRemoto = c.width; altoRemoto = c.height; }
+    avisar('Conectado. «Ampliar» para ver el CAPTCHA');
+    ampliar();
+  });
+  rfb.addEventListener('disconnect', (e) => {
+    rfb = null;
+    entrada.hidden = false;
+    avisar(e.detail.clean ? 'Desconectado' : 'Conexión perdida');
+  });
+  rfb.addEventListener('securityfailure', () => avisar('Contraseña no válida'));
+  rfb.addEventListener('credentialsrequired', () => avisar('Falta la contraseña'));
+}
+
+document.getElementById('acceso').addEventListener('submit', (e) => {
+  e.preventDefault();
+  avisar('Conectando…');
+  conectar(document.getElementById('clave').value);
+});
+
+window.addEventListener('resize', () => colocar());
+verTodo();
+</script>
+</body>
+</html>

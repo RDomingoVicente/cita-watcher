@@ -12,7 +12,9 @@ para abrir el popup y mide:
 
 - la pantalla de Xvfb (tamaño de la captura de X) y la que ve la página (`screen.*`);
 - la ventana (`outerWidth/Height`, `screenX/Y`) y el área de la página (`innerWidth/Height`);
-- la caja del popup y del botón «Sí».
+- la caja del popup y del botón «Sí»;
+- la zona del CAPTCHA que el watcher deja en zona.json (icp/reserva.JS_ZONA_CAPTCHA) y su
+  recorte de la captura de Xvfb (zona-captcha.png): debe verse la imagen y el campo.
 
 Sin red (`podman run --network none`): la zona horaria se fija (Europe/Madrid) para que
 invisible_playwright no consulte su IP de salida. `--pantalla 1920x1080` fija la pantalla
@@ -32,6 +34,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cita_watcher.icp import navegador
+from cita_watcher.icp.reserva import JS_ZONA_CAPTCHA
 
 URL = "https://icp.administracionelectronica.gob.es/icpplus/acOfertarCita"
 HOST = "icp.administracionelectronica.gob.es"
@@ -79,13 +82,16 @@ def servir(fixtures: Path):
     return manejador
 
 
-def captura_x(destino: Path) -> tuple[int, int] | None:
+def captura_x(destino: Path, zona: dict | None = None, destino_zona: Path | None = None) -> tuple[int, int] | None:
     try:
         from PIL import ImageGrab
     except ImportError:
         return None
     imagen = ImageGrab.grab(xdisplay=None)
     imagen.save(destino)
+    if zona and destino_zona:
+        caja = (zona["x"], zona["y"], zona["x"] + zona["ancho"], zona["y"] + zona["alto"])
+        imagen.crop(caja).save(destino_zona)
     return imagen.size
 
 
@@ -111,13 +117,17 @@ def main() -> int:
         if boton_cookies.count() and boton_cookies.first.is_visible():
             boton_cookies.first.click()  # como hace icp/reserva.py
         pagina.check("#cita1")
+        pagina.focus("#captcha")
+        zona = pagina.evaluate(JS_ZONA_CAPTCHA)  # como icp/reserva.py en el paso 3
+        pagina.wait_for_timeout(800)
+        captura_x(args.salida / "pantalla-zona.png", zona, args.salida / "zona-captcha.png")
         pagina.evaluate("envia()")  # abre el popup jQuery, como «Siguiente»
         pagina.wait_for_timeout(1500)
         despues = pagina.evaluate(MEDIDAS)
         xvfb = captura_x(args.salida / "pantalla-x.png")
         pagina.screenshot(path=str(args.salida / "pagina.png"))
 
-    resultado = {"pin_pantalla": args.pantalla or None, "xvfb": {"ancho": xvfb[0], "alto": xvfb[1]} if xvfb else None, "sin_popup": antes, "con_popup": despues}
+    resultado = {"zona_captcha": zona, "pin_pantalla": args.pantalla or None, "xvfb": {"ancho": xvfb[0], "alto": xvfb[1]} if xvfb else None, "sin_popup": antes, "con_popup": despues}
     print(json.dumps(resultado, indent=2, ensure_ascii=False))
     if xvfb:
         # Lo que cuenta es el área de la página: el diálogo jQuery se centra en ella. (Las

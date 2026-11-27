@@ -3,6 +3,7 @@ con una sesión falsa: sin red ni navegador."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
@@ -308,7 +309,34 @@ def test_la_reserva_recibe_la_espera_y_el_aviso_a_la_persona(conn: psycopg.Conne
     assert aviso["titulo"] == "CITA · b1 · escribe el CAPTCHA"
     assert (aviso["prioridad"], aviso["canal"], aviso["abrir"]) == (5, "cita", True)
     assert "08/01/2027 11:45" in aviso["cuerpo"] and "CNP Badajoz" in aviso["cuerpo"] and "5 min" in aviso["cuerpo"]
-    assert "solo el CAPTCHA" in aviso["cuerpo"] and "teclado" in aviso["cuerpo"]
+    assert "solo el CAPTCHA" in aviso["cuerpo"] and "Ampliar" in aviso["cuerpo"]
+
+
+def test_zona_del_captcha_para_la_pagina_del_movil(
+    conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Al avisar a la persona se deja zona.json en la carpeta web de noVNC (solo números);
+    al acabar la reserva se borra."""
+    monkeypatch.setenv("CITA_NOVNC_WEB", str(tmp_path))
+    zona_json = tmp_path / "zona.json"
+    zona_json.write_text("{}", encoding="utf-8")  # de una reserva anterior
+    b = Banco(conn, resultado_reserva(reserva.PARADA, motivo="x"))
+    b.consulta()
+    assert not zona_json.exists()
+    [llamada] = b.sesion.reservas
+    parcial = resultado_reserva(reserva.PARADA, zona_captcha={"x": 800, "y": 500, "ancho": 260, "alto": 140})
+    llamada["avisar"](parcial)
+    assert json.loads(zona_json.read_text(encoding="utf-8")) == {"x": 800, "y": 500, "ancho": 260, "alto": 140}
+    llamada["avisar"](resultado_reserva(reserva.PARADA))  # sin zona: no queda la anterior
+    assert not zona_json.exists()
+
+
+def test_sin_carpeta_web_no_se_escribe_zona(conn: psycopg.Connection, tmp_path: Path) -> None:
+    b = Banco(conn, resultado_reserva(reserva.PARADA, motivo="x"))
+    b.consulta()
+    [llamada] = b.sesion.reservas
+    llamada["avisar"](resultado_reserva(reserva.PARADA, zona_captcha={"x": 1, "y": 1, "ancho": 1, "alto": 1}))
+    assert not list(tmp_path.rglob("zona.json"))
 
 
 def test_sin_reserva_automatica_avisa_hay_cita(conn: psycopg.Connection) -> None:

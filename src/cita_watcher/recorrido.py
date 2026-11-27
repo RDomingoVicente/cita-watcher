@@ -19,6 +19,7 @@ Una consulta por llamada y sin reintentos: quien llama decide cuándo es la sigu
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
@@ -340,11 +341,12 @@ def _reservar(
 
         def avisar_persona(parcial: Any) -> None:
             """Paso 3: hueco marcado; falta el CAPTCHA (corre en el hilo de la sesión)."""
+            _escribir_zona(getattr(parcial, "zona_captcha", None))
             _notificar(
                 notificar, estado, f"CITA · {objetivo.nombre} · escribe el CAPTCHA",
                 f"{parcial.hueco or 'Hueco'} en {parcial.oficina or 'oficina no reconocida'}. "
-                f"Tienes {espera_min} min: abre y escribe solo el CAPTCHA; Siguiente y Sí los pulso yo. "
-                "En el móvil, el teclado se abre en el panel izquierdo de noVNC (icono de teclado).",
+                f"Tienes {espera_min} min: abre, pulsa «Ampliar», toca la caja de abajo y escribe solo "
+                "el CAPTCHA; Siguiente y Sí los pulso yo.",
                 5, avisos.CITA, abrir=True,
             )
 
@@ -365,6 +367,8 @@ def _reservar(
             aviso = f"HAY_CITA en {objetivo.nombre}: la reserva falló ({type(exc).__name__}); sesión abierta"
             log.error(aviso)
             return aviso, None
+        finally:
+            _escribir_zona(None)
 
         if dir_html is not None:
             ref = _guardar_html(rr, dir_html / "reserva")
@@ -412,6 +416,29 @@ def _reservar(
         log.warning(aviso)
         _avisar_reserva(notificar, estado, objetivo, rr, cuando)
         return aviso, rr
+
+
+ZONA_CAPTCHA = "zona.json"
+
+
+def _escribir_zona(zona: dict[str, int] | None) -> None:
+    """Deja (o borra, con None) la zona del CAPTCHA para la página del móvil
+    (herramientas/novnc-captcha.html), en la carpeta web de noVNC (`CITA_NOVNC_WEB`, la
+    exporta arranque-poc.sh). Solo números de posición. Un fallo se registra y no para nada."""
+    web = os.environ.get("CITA_NOVNC_WEB", "").strip()
+    if not web:
+        return
+    destino = Path(web) / ZONA_CAPTCHA
+    try:
+        if zona is None:
+            destino.unlink(missing_ok=True)
+            return
+        datos = {k: int(zona[k]) for k in ("x", "y", "ancho", "alto")}
+        temporal = destino.with_suffix(".tmp")
+        temporal.write_text(json.dumps(datos), encoding="utf-8")
+        temporal.replace(destino)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        log.warning("no se pudo escribir la zona del CAPTCHA (%s)", type(exc).__name__)
 
 
 def _avisar_reserva(notificar: Notificar, estado: EstadoBusqueda, objetivo: Objetivo, rr: Any, cuando: str) -> None:

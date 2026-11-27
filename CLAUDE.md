@@ -36,6 +36,9 @@ Antes de cualquier cambio, leer:
   y «Acepto» en la barra de cookies. Segunda cita real (15:00 UTC) reservada de punta a punta; la persona envió el
   CAPTCHA desde el PC (en el móvil, teclado con el icono del panel de noVNC). Pendiente:
   ver en real el clic automático en «Siguiente» y «Sí» y el diálogo a 1920x1080.
+  Página del móvil `captcha.html` (`herramientas/novnc-captcha.html`): caja de texto para
+  el CAPTCHA y «Ampliar» a la zona que mide el watcher (`zona.json`); probada sin red,
+  pendiente en el móvil.
 
 ## Estructura
 

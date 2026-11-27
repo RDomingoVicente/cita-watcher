@@ -6,7 +6,9 @@
 # - x11vnc: comparte :99 solo en localhost del contenedor, con contraseña (VNC_PASSWORD;
 #   VNC solo usa los 8 primeros caracteres).
 # - websockify + noVNC en :6080: lo que abre el móvil. vigilar.sh publica ese puerto
-#   solo en la IP de Tailscale del HP.
+#   solo en la IP de Tailscale del HP. Sirve una copia de noVNC más captcha.html
+#   (herramientas/novnc-captcha.html, la página del móvil) y zona.json, que escribe
+#   el watcher en el paso 3 con la posición del CAPTCHA (CITA_NOVNC_WEB).
 # Sin VNC_PASSWORD no se arranca noVNC (nunca un VNC sin contraseña) y vigilar sigue.
 set -eu
 
@@ -21,7 +23,12 @@ if [ -n "${VNC_PASSWORD:-}" ]; then
   x11vnc -storepasswd "$VNC_PASSWORD" /tmp/vncpass >/dev/null 2>&1
   x11vnc -display :99 -rfbauth /tmp/vncpass -localhost -rfbport 5900 -forever -shared \
     -quiet -bg -o /tmp/x11vnc.log
-  websockify --web /usr/share/novnc 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
+  WEB=/tmp/novnc-web
+  rm -rf "$WEB" && mkdir -p "$WEB"
+  cp -r /usr/share/novnc/. "$WEB/"
+  cp /app/herramientas/novnc-captcha.html "$WEB/captcha.html"
+  export CITA_NOVNC_WEB="$WEB"
+  websockify --web "$WEB" 6080 localhost:5900 >/tmp/websockify.log 2>&1 &
   echo "noVNC en marcha (puerto 6080 del contenedor)"
 else
   echo "aviso: sin VNC_PASSWORD no se arranca noVNC; el relevo en el CAPTCHA no será posible" >&2

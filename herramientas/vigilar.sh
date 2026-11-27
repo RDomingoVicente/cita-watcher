@@ -86,7 +86,7 @@ arrancar() {
      echo; echo 'vigilar terminado. Pulsa Enter para cerrar.'; read -r _"
   echo
   echo "vigilar lanzado en tmux («$SESION»). Log: $log"
-  echo "  noVNC: http://$ip:$NOVNC_PUERTO/vnc.html (solo por Tailscale)"
+  echo "  móvil: http://$ip:$NOVNC_PUERTO/captcha.html   PC: http://$ip:$NOVNC_PUERTO/vnc.html (solo por Tailscale)"
   echo "  ver:   tmux attach -t $SESION   (salir sin pararlo: Ctrl-b y luego d)"
   echo "  parar: $0 parar"
 }
@@ -127,7 +127,7 @@ vnc() {
   [ -n "$ip" ] || { echo "error: Tailscale no está activo" >&2; exit 1; }
   codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$ip:$NOVNC_PUERTO/vnc.html" || true)"
   if [ "$codigo" = "200" ]; then
-    echo "noVNC responde: http://$ip:$NOVNC_PUERTO/vnc.html?autoconnect=1"
+    echo "noVNC responde: http://$ip:$NOVNC_PUERTO/captcha.html (móvil) y /vnc.html?autoconnect=1 (PC)"
   else
     echo "noVNC no responde en $ip:$NOVNC_PUERTO (HTTP ${codigo:-sin respuesta}); ¿vigilar en marcha? ¿VNC_PASSWORD en deploy/.env?" >&2
     exit 1

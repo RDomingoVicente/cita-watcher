@@ -88,6 +88,27 @@ SELECTOR_BOTONES_DIALOGO = ".jconfirm-buttons button"
 # Barra de cookies de ICP (cookielawinfo.js): fija abajo, puede tapar el hueco o
 # «Siguiente». «Acepto» hace preventDefault y guarda una cookie: no navega.
 SELECTOR_ACEPTO_COOKIES = "#cookie_action_close_header"
+# Zona del CAPTCHA (imagen y campo) en la pantalla: centra la imagen en la página y
+# devuelve su rectángulo, unido al del campo, en px de pantalla. Solo lee posiciones:
+# no toca el campo ni la imagen. El marco de la ventana se reparte como en Firefox
+# (bordes iguales a los lados y abajo; el resto, arriba).
+JS_ZONA_CAPTCHA = """() => {
+  const img = document.querySelector('img[alt="captcha"]');
+  if (!img) return null;
+  img.scrollIntoView({block: 'center', inline: 'center'});
+  const cajas = [img, document.querySelector('#captcha')].filter(Boolean).map(e => e.getBoundingClientRect());
+  const izq = Math.min(...cajas.map(c => c.left)), arr = Math.min(...cajas.map(c => c.top));
+  const der = Math.max(...cajas.map(c => c.right)), aba = Math.max(...cajas.map(c => c.bottom));
+  const lado = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
+  const techo = Math.max(0, window.outerHeight - window.innerHeight - lado);
+  const margen = 12;
+  return {
+    x: Math.round(window.screenX + lado + izq - margen),
+    y: Math.round(window.screenY + techo + arr - margen),
+    ancho: Math.round(der - izq + 2 * margen),
+    alto: Math.round(aba - arr + 2 * margen),
+  };
+}"""
 PATRON_SI = re.compile(r"^\s*S[ií]\s*$")
 
 RESERVADA = "RESERVADA"  # se llegó a la página final y se reconoce el justificante
@@ -160,6 +181,9 @@ class ResultadoReserva:
     relevo: bool = False  # se esperó a la persona en el paso 3 (CAPTCHA)
     envios_paso3: int = 0  # veces que el watcher pulsó «Siguiente» + «Sí» tras el CAPTCHA
     espera_persona_s: float | None = None  # cuánto tardó (o hasta cuándo se esperó)
+    # Posición del CAPTCHA en la pantalla de Xvfb (x, y, ancho, alto, en px): para que la
+    # página del móvil (herramientas/novnc-captcha.html) amplíe esa zona. Solo números.
+    zona_captcha: dict[str, int] | None = None
 
     @property
     def duracion_s(self) -> float:
@@ -321,6 +345,7 @@ class Reserva:
         pagina.check(f"#{primero}")
         if "captcha" in p.elementos:
             pagina.focus("#captcha")
+        r.zona_captcha = self._zona_captcha(pagina)
         self._relevo(pagina, r)
 
     def _relevo(self, pagina: Page, r: ResultadoReserva) -> None:
@@ -390,6 +415,24 @@ class Reserva:
                 log.info("reserva: barra de cookies aceptada")
         except ErrorPlaywright:
             log.info("reserva: no se pudo cerrar la barra de cookies")
+
+    def _zona_captcha(self, pagina: Page) -> dict[str, int] | None:
+        """Dónde queda el CAPTCHA en la pantalla (JS_ZONA_CAPTCHA). Si no se puede medir,
+        None y se sigue: la página del móvil ampliará el centro."""
+        try:
+            zona = pagina.evaluate(JS_ZONA_CAPTCHA)
+        except ErrorPlaywright:
+            log.info("reserva: no se pudo medir la zona del CAPTCHA")
+            return None
+        claves = ("x", "y", "ancho", "alto")
+        if not isinstance(zona, dict) or not all(isinstance(zona.get(k), int | float) for k in claves):
+            log.info("reserva: zona del CAPTCHA no reconocida")
+            return None
+        zona = {k: int(zona[k]) for k in claves}
+        if zona["ancho"] <= 0 or zona["alto"] <= 0:
+            return None
+        log.info("reserva: zona del CAPTCHA %s", zona)
+        return zona
 
     def _valor_captcha(self, pagina: Page) -> str | None:
         """Lo escrito en #captcha (solo lectura; None si no se puede leer, p. ej. navegando)."""

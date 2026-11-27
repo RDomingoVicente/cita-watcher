@@ -325,6 +325,11 @@ def test_paso3_marca_el_primer_hueco_y_espera_sin_pulsar_nada(banco: Banco) -> N
     assert c.pagina.evaluate("document.activeElement && document.activeElement.id") == "captcha"
     assert c.pagina.input_value("#captcha") == ""  # el CAPTCHA no lo toca el watcher
     assert len(avisos) == 1
+    # Zona del CAPTCHA para la página del móvil: solo números, medida antes de avisar.
+    zona = r.zona_captcha
+    assert zona is not None and set(zona) == {"x", "y", "ancho", "alto"}
+    assert all(isinstance(v, int) for v in zona.values()) and zona["ancho"] > 0 and zona["alto"] > 0
+    assert avisos[0].zona_captcha == zona
     sin_datos(r.html["acOfertarCita"], "paso 3")
 
 
@@ -345,6 +350,15 @@ def test_aviso_que_falla_no_para_la_reserva(banco: Banco) -> None:
 
     r, _ = banco.reservar(Servidor(hay_cita="burgos"), avisar=avisar_roto)
     assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+
+
+def test_zona_del_captcha_que_no_se_puede_medir_no_para_la_reserva(
+    banco: Banco, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(reserva, "JS_ZONA_CAPTCHA", "() => { throw new Error('sin zona'); }")
+    r, _ = banco.reservar(Servidor(hay_cita="burgos"))
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.zona_captcha is None
 
 
 def test_pagina_inesperada_durante_la_espera_para(banco: Banco) -> None:
