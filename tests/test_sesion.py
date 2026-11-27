@@ -1,0 +1,134 @@
+"""Sesion aislada en su propio hilo (icp/sesion.py), sin navegador ni ICP.
+
+Reproduce el fallo de la prueba nocturna del 25/11/2026: con una sesión abierta para la
+persona tras HAY_CITA, abrir otra para otra búsqueda daba «using Playwright Sync API
+inside the asyncio loop». Aquí se sustituyen flujo y cliente para comprobar que cada
+sesión vive en su hilo y que todo lo que toca el navegador ocurre en ese hilo.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+pytest.importorskip("playwright")
+
+from cita_watcher.icp import clasificador as cl  # noqa: E402
+from cita_watcher.icp import sesion as sesion_mod  # noqa: E402
+from cita_watcher.icp.sesion import Motor, Sesion  # noqa: E402
+
+PERFIL = SimpleNamespace(id="perfil-prueba")
+
+
+class Registro:
+    def __init__(self) -> None:
+        self.hilos: dict[str, list[str]] = {}
+
+    def anotar(self, que: str) -> None:
+        self.hilos.setdefault(que, []).append(threading.current_thread().name)
+
+
+@pytest.fixture
+def reg(monkeypatch: pytest.MonkeyPatch) -> Registro:
+    reg = Registro()
+
+    class ClienteFalso:
+        def __init__(self, contexto: Any, permiso: Any, pausa_s: Any = None) -> None:
+            reg.anotar("cliente")
+
+        def renovar(self, permiso: Any) -> None:
+            reg.anotar("renovar")
+
+        def cerrar(self) -> None:
+            reg.anotar("cerrar")
+
+    def recorrer(*_: Any, **__: Any) -> Any:
+        reg.anotar("recorrer")
+        return SimpleNamespace(estado=cl.SIN_CITA)
+
+    def repetir(*_: Any, **__: Any) -> Any:
+        reg.anotar("repetir")
+        return SimpleNamespace(estado=cl.SIN_CITA)
+
+    monkeypatch.setattr(sesion_mod, "ClienteICP", ClienteFalso)
+    monkeypatch.setattr(sesion_mod.flujo, "recorrer", recorrer)
+    monkeypatch.setattr(sesion_mod.flujo, "repetir", repetir)
+    return reg
+
+
+def fabrica(reg: Registro, aislar: bool = True) -> Any:
+    @contextmanager
+    def abrir() -> Iterator[object]:
+        reg.anotar("abrir")
+        try:
+            yield object()
+        finally:
+            reg.anotar("salir")
+
+    if aislar:
+        abrir._aislar_hilo = True  # type: ignore[attr-defined]
+    return abrir
+
+
+def nueva(abrir: Any) -> Sesion:
+    return Sesion(abrir, PERFIL, None, max_consultas=10, max_s=3600, pausa_s=(0, 0))  # type: ignore[arg-type]
+
+
+def test_motor_se_construye_y_marca_su_fabrica() -> None:
+    motor = Motor(headless=True)  # antes: AttributeError al marcar un método ligado
+    assert getattr(motor.contexto, "_aislar_hilo", False) is True
+    assert nueva(motor.contexto)._aislar_hilo
+
+
+def test_todo_ocurre_en_el_hilo_de_la_sesion(reg: Registro) -> None:
+    s = nueva(fabrica(reg))
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    hilo = s._hilo._hilo.name  # type: ignore[union-attr]
+    assert hilo != threading.current_thread().name
+    s.cerrar()
+    for que in ("abrir", "cliente", "recorrer", "renovar", "repetir", "cerrar", "salir"):
+        assert reg.hilos[que] == [hilo], que
+    assert not s.abierta and s._hilo is None
+
+
+def test_dos_sesiones_abiertas_a_la_vez_en_hilos_distintos(reg: Registro) -> None:
+    """El caso de la noche del 25/11: una sesión queda para la persona y otra consulta."""
+    para_la_persona = nueva(fabrica(reg))
+    para_la_persona.consultar(permiso=None)  # type: ignore[arg-type]
+    otra = nueva(fabrica(reg))
+    assert otra.consultar(permiso=None).estado == cl.SIN_CITA  # type: ignore[arg-type]
+    assert para_la_persona.abierta and otra.abierta
+    assert reg.hilos["recorrer"][0] != reg.hilos["recorrer"][1]
+    otra.cerrar()
+    assert para_la_persona.abierta  # cerrar una no toca la otra
+    para_la_persona.cerrar()
+
+
+def test_error_al_recorrer_cierra_en_su_hilo_y_deja_la_sesion_limpia(
+    reg: Registro, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def recorrer_roto(*_: Any, **__: Any) -> Any:
+        reg.anotar("recorrer")
+        raise RuntimeError("navegador caído")
+
+    monkeypatch.setattr(sesion_mod.flujo, "recorrer", recorrer_roto)
+    s = nueva(fabrica(reg))
+    with pytest.raises(RuntimeError, match="navegador caído"):
+        s.consultar(permiso=None)  # type: ignore[arg-type]
+    assert not s.abierta and s._hilo is None
+    assert reg.hilos["salir"] == reg.hilos["recorrer"]  # cerrado en el hilo de la sesión
+    s.cerrar()  # idempotente
+
+
+def test_sin_marcador_no_se_crea_hilo(reg: Registro) -> None:
+    s = nueva(fabrica(reg, aislar=False))
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    assert s._hilo is None
+    assert reg.hilos["recorrer"] == [threading.current_thread().name]
+    s.cerrar()

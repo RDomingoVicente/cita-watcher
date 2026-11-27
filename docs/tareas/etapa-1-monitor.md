@@ -410,6 +410,13 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
   la lista cerrada, `Sesion.reservar`, `datos/citas.py` (bloqueo por titular, sesión y
   cita) y reacción a `HAY_CITA` en `recorrido.py`. Paso 1 verificado; pasos 2–5 **no
   verificados** (ver E1.5). Tests: los escribe y lanza el usuario.
+- **1d en la PoC (27/11/2026, adelantado):** relevo humano en el CAPTCHA del paso 3
+  (`icp/reserva.py`: marca el primer hueco, avisa y espera; no pulsa «Siguiente» ni
+  «Sí»), `avisos.py` (ntfy.sh, temas `<NTFY_TEMA>`, `-estado`, `-prueba`; orden
+  `aviso-prueba`), avisos de HAY_CITA/reserva/WAF/rachas en `recorrido.py`, migración
+  0006 (`reserva.espera_persona_s` = 900), noVNC en el HP por Tailscale
+  (`herramientas/vigilar.sh` y `arranque-poc.sh`), fixtures reales 07 y 08. Sin
+  deduplicación ni resumen diario (quedan para el NAS).
 - **1d. Avisos y sesión:** stack ntfy, notificador, resumen diario, noVNC con TLS, sesión de
   reserva con captura de páginas y `cita registrar`.
 - **1e. Despliegue y aceptación en el NAS.**

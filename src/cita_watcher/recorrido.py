@@ -9,7 +9,10 @@
 5. Registro en `consulta` (+ `cita_ofertada`) y, si conviene, el HTML ofuscado.
 6. Reacción: breaker, aviso por rachas de ERROR_ICP/ERROR_RED, cerrar o mantener sesión.
    Ante HAY_CITA, reserva automática (icp/reserva.py, decisión del 25/11/2026) si
-   `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita.
+   `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita. En el
+   paso 3 (CAPTCHA) se avisa a la persona y la reserva la espera (relevo, 27/11/2026).
+7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas), WAF_RECHAZO y
+   rachas de errores (tema de estado). Sin datos personales; un fallo no para nada.
 
 Una consulta por llamada y sin reintentos: quien llama decide cuándo es la siguiente.
 """
@@ -28,7 +31,7 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import breaker, config, perfiles
+from cita_watcher import avisos, breaker, config, perfiles
 from cita_watcher.datos import busquedas, citas, consultas, titulares
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.datos.parametros import Parametros
@@ -41,8 +44,12 @@ from cita_watcher.icp.flujo import PASOS_SIN_DATOS, DatosEntrada, Resultado
 from cita_watcher.icp.ofuscar import Ofuscador
 from cita_watcher.perfiles import Perfil
 from cita_watcher.salida import PreviaFallida, Salida, comprobar_salida
+from cita_watcher.tiempo import local
 
 log = logging.getLogger(__name__)
+
+# avisos.enviar o un sustituto en los tests: (titulo, cuerpo, prioridad, canal, *, abrir, ofuscador).
+Notificar = Callable[..., bool]
 
 # Estados en los que vigilar guarda el HTML (ofuscado) de la última página.
 GUARDAR_HTML_EN = {cl.HAY_CITA, cl.DESCONOCIDO, cl.CAPTCHA, cl.SESION_CADUCADA, cl.ERROR_ICP}
@@ -157,9 +164,12 @@ def ejecutar(
     crear_sesion: Callable[[Perfil, DatosEntrada | None], Any] | None = None,
     azar: random.Random | None = None,
     reloj: Callable[[], float] = time.monotonic,
+    notificar: Notificar | None = None,
 ) -> Consulta:
-    """Una consulta. `dir_html` (probar): guarda todas las páginas ahí."""
+    """Una consulta. `dir_html` (probar): guarda todas las páginas ahí. `notificar`: por
+    defecto avisos.enviar (sin NTFY_TEMA no envía nada)."""
     azar = azar or random.Random()
+    notificar = notificar or avisos.enviar
     inicio = datetime.now(UTC)
 
     # 1. Comprobación de salida (al abrir sesión y cada salida.revalidar_s).
@@ -255,20 +265,33 @@ def ejecutar(
     if r.estado == cl.HAY_CITA:
         estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
         log.warning("%s: HAY_CITA (%s)", objetivo.nombre, ", ".join(r.ofertas))
-        aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, cid, r, dir_html)
+        aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, cid, r, dir_html, notificar)
+        if resultado_reserva is None:  # no se intentó reservar: la sesión queda para la persona
+            _notificar(
+                notificar, estado, f"HAY CITA · {objetivo.nombre}",
+                (aviso or "Reserva automática desactivada") + ". Sesión abierta: termina tú.",
+                5, avisos.CITA, abrir=True,
+            )
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":
         pass  # se mantiene la sesión para la siguiente consulta
     else:
         cerrar(estado)
         if r.estado == cl.WAF_RECHAZO:
-            breaker.abrir(conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s)
+            hasta_b = breaker.abrir(
+                conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s
+            )
+            _notificar(
+                notificar, estado, "ICP bloqueado",
+                f"WAF_RECHAZO en {objetivo.nombre}. Sin consultas hasta {local(hasta_b)}.", 4, avisos.ESTADO,
+            )
         elif r.estado in (cl.CAPTCHA, cl.DESCONOCIDO):
             breaker.abrir(conn, r.estado, params.breaker_desconocido_s)
         elif r.estado in (cl.ERROR_ICP, cl.ERROR_RED):
             _, n = consultas.racha(conn, objetivo.busqueda_id)
             if n == params.error_icp_umbral:
                 aviso = f"{n} {r.estado} seguidos en {objetivo.nombre}"
-                log.warning(aviso)  # el aviso por ntfy llega en el paso 1d
+                log.warning(aviso)
+                _notificar(notificar, estado, "Sin respuesta de ICP", aviso, 3, avisos.ESTADO)
     estado.u = azar.random()
     log.info("%s: %s en %s (%.1f s)", objetivo.nombre, r.estado, r.paso_alcanzado, r.duracion_s)
     return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref, reserva=resultado_reserva)
@@ -282,8 +305,12 @@ def _reservar(
     consulta_id: int,
     r: Resultado,
     dir_html: Path | None,
+    notificar: Notificar = avisos.enviar,
 ) -> tuple[str | None, Any]:
-    """Reserva automática tras HAY_CITA. Devuelve (aviso, ResultadoReserva o None)."""
+    """Reserva automática tras HAY_CITA. Devuelve (aviso, ResultadoReserva o None).
+
+    Avisa ella misma cuando hay ResultadoReserva (y en el paso 3, al esperar a la
+    persona); si devuelve None, avisa quien llama."""
     if not params.reserva_automatica:
         log.warning("%s: reserva automática desactivada; la sesión queda para la persona", objetivo.nombre)
         return None, None
@@ -309,10 +336,26 @@ def _reservar(
             return aviso, None
         citas.abrir_sesion(conn, consulta_id, "automatica")
         oficina = (r.detalle.get("oficinas") or [None])[0]
+        espera_min = round(params.reserva_espera_persona_s / 60)
+
+        def avisar_persona(parcial: Any) -> None:
+            """Paso 3: hueco marcado; falta el CAPTCHA (corre en el hilo de la sesión)."""
+            _notificar(
+                notificar, estado, f"CITA · {objetivo.nombre} · escribe el CAPTCHA",
+                f"{parcial.hueco or 'Hueco'} en {parcial.oficina or 'oficina no reconocida'}. "
+                f"Tienes {espera_min} min: abre y escribe solo el CAPTCHA; Siguiente y Sí los pulso yo. "
+                "En el móvil, el teclado se abre en el panel izquierdo de noVNC (icono de teclado).",
+                5, avisos.CITA, abrir=True,
+            )
+
         try:
             rr = sesion.reservar(
                 reserva_icp.Contacto(t.movil, t.email), directorio_citas(), oficina,
                 nombre=objetivo.nombre, max_s=params.reserva_max_s,
+                espera_persona_s=params.reserva_espera_persona_s,
+                captcha_quieto_s=params.reserva_captcha_quieto_s,
+                captcha_min_caracteres=params.reserva_captcha_min_caracteres,
+                avisar=avisar_persona,
             )
         except Exception as exc:  # noqa: BLE001 (fallo no previsto: la sesión queda para la persona)
             citas.cerrar_sesion(
@@ -364,6 +407,50 @@ def _reservar(
             citas.cerrar_sesion(
                 conn, consulta_id, resultado=None, paso=rr.paso, detalle=detalle, dir_capturas=None, cerrar=False
             )
-            aviso = f"HAY_CITA en {objetivo.nombre}: reserva parada en {rr.paso} ({rr.motivo}); sesión abierta"
+            donde = rr.detalle.get("parada_en") or rr.paso
+            aviso = f"HAY_CITA en {objetivo.nombre}: reserva parada en {donde} ({rr.motivo}); sesión abierta"
         log.warning(aviso)
+        _avisar_reserva(notificar, estado, objetivo, rr, cuando)
         return aviso, rr
+
+
+def _avisar_reserva(notificar: Notificar, estado: EstadoBusqueda, objetivo: Objetivo, rr: Any, cuando: str) -> None:
+    oficina = rr.oficina or "oficina no reconocida"
+    if rr.estado == reserva_icp.RESERVADA:
+        localizador = "localizador visto" if rr.localizador else "localizador no reconocido"
+        _notificar(
+            notificar, estado, f"CITA RESERVADA · {objetivo.nombre}",
+            f"{cuando}, {oficina} ({localizador}). Justificante guardado.", 4, avisos.CITA,
+        )
+    elif rr.estado == reserva_icp.SIN_CONFIRMACION:
+        _notificar(
+            notificar, estado, f"REVISAR · {objetivo.nombre}",
+            f"Se pulsó Confirmar pero la página final no se reconoce ({rr.motivo}). "
+            "Mira la sesión: quizá falte pulsar Sí. Búsquedas del titular en pausa.",
+            5, avisos.CITA, abrir=True,
+        )
+    else:
+        donde = rr.detalle.get("parada_en") or rr.paso or "?"
+        _notificar(
+            notificar, estado, f"RESERVA PARADA · {objetivo.nombre}",
+            f"Parada en {donde}: {rr.motivo}. Sesión abierta: termina tú.", 5, avisos.CITA, abrir=True,
+        )
+
+
+def _notificar(
+    notificar: Notificar,
+    estado: EstadoBusqueda,
+    titulo: str,
+    cuerpo: str,
+    prioridad: int,
+    canal: str,
+    abrir: bool = False,
+) -> None:
+    """Envía un aviso comprobando que no lleva el NIE ni el nombre del titular. Nunca
+    lanza: un aviso fallido no puede parar la vigilancia ni la reserva."""
+    datos = getattr(estado.sesion, "datos", None)
+    ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+    try:
+        notificar(titulo, cuerpo, prioridad, canal, abrir=abrir, ofuscador=ofuscador)
+    except Exception as exc:  # noqa: BLE001
+        log.error("aviso fallido (%s): %s", canal, type(exc).__name__)

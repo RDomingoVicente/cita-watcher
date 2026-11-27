@@ -22,8 +22,20 @@ Antes de cualquier cambio, leer:
   `salud`) escrita, pendiente de tests y de la primera prueba real del usuario.
 - `vigilar` ya contacta con ICP (fase B del 1c). `probar` sustituye a
   `herramientas/prueba_icp_real.py`; verificado contra ICP real el 25/11/2026.
-- **1c-bis, reserva automática** (25/11/2026): escrita; paso 1 verificado (`HAY_CITA`
-  real, fixtures 06c y 06d), pasos 2–5 sin ver. Tests: los escribe Claude y los lanza el usuario.
+- **1c-bis, reserva automática** (25/11/2026): pasos 1–5 verificados con ICP real; la
+  primera reserva completa, el 27/11/2026 (fixtures 06c, 06d, 07, 08 y 09; el paso 5 sigue
+  sintético en los tests porque el justificante lleva datos personales). Tests: los escribe Claude y los
+  lanza el usuario.
+- **1d en la PoC, relevo en el CAPTCHA** (27/11/2026): el paso 3 de ICP lleva un CAPTCHA
+  de imagen. El watcher marca el primer hueco, avisa por ntfy (ntfy.sh en la PoC,
+  `avisos.py`) con botón a noVNC (HP, por Tailscale, `herramientas/vigilar.sh`) y espera
+  a que la persona escriba el CAPTCHA; después pulsa él «Siguiente» y «Sí» (migraciones
+  0006 y 0007: 5 min, CAPTCHA quieto 3 s y ≥ 4 caracteres). Primera cita real el
+  27/11/2026: perdida porque el diálogo «Sí» quedó fuera de la pantalla de Xvfb.
+  Corregido con `CITA_PANTALLA` (pantalla de la huella = Xvfb, 1920x1080; medido sin red)
+  y «Acepto» en la barra de cookies. Segunda cita real (15:00 UTC) reservada de punta a punta; la persona envió el
+  CAPTCHA desde el PC (en el móvil, teclado con el icono del panel de noVNC). Pendiente:
+  ver en real el clic automático en «Siguiente» y «Sí» y el diálogo a 1920x1080.
 
 ## Estructura
 
@@ -65,11 +77,16 @@ bloquea la IP de casa durante horas o días.
 - Todo acceso pasa por el cliente de ICP (`icp/cliente.py`), que comprueba la URL contra
   una lista cerrada: `index.html`, `citar`, `acInfo`, `acEntrada`, `acValidarEntrada`,
   `acCitar` y, solo en **modo reserva** (tras `HAY_CITA`), las páginas de la reserva
-  (`urls.PAGINAS_RESERVA`; salvo `acVerFormulario`, nombres no verificados).
+  (`urls.PAGINAS_RESERVA`, todas verificadas el 27/11/2026).
 - **Reserva automática** (`icp/reserva.py`): comprobar cada página antes de cada clic y,
   si algo no cuadra, **parar** (sin reintentos ni caminos alternativos). Una cita por
   titular (advisory lock y `cita_reservada`); interruptor `reserva.automatica`. Nunca
-  resolver un CAPTCHA ni un código por SMS.
+  resolver un CAPTCHA ni un código por SMS: en el CAPTCHA del paso 3 se avisa y se
+  espera a la persona (noVNC); el watcher nunca escribe en el campo del CAPTCHA y solo
+  pulsa «Siguiente» y «Sí» cuando la persona lo ha escrito.
+- **Avisos** (`avisos.py`, ntfy): sin datos personales (se comprueban con el ofuscador);
+  un fallo se registra y no para nada. `icp/` no hace llamadas de red propias: recibe el
+  aviso como función.
 - **Frecuencia dinámica** (decisión del usuario, 24/11/2026; asume el riesgo de bloqueo
   del WAF y ajusta los parámetros si aparecen rechazos): la cadencia la marcan las franjas
   horarias de la tabla `parametro` (`frecuencia.franjas`, `frecuencia.por_defecto`) y el

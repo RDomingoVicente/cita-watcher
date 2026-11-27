@@ -117,3 +117,18 @@ def test_recorrido_hasta_acinfo_con_el_navegador_del_recorrido() -> None:
         r = recorrer(c, perfil, None, "acInfo")
     assert (r.estado, r.paso_alcanzado) == (None, "acInfo")
     assert not c.violaciones
+
+# --- tamaño de pantalla (CITA_PANTALLA, 27/11/2026) -------------------------------------
+
+
+@pytest.mark.parametrize(("texto", "tamano"), [("1920x1080", (1920, 1080)), (" 1280X1024 ", (1280, 1024)), ("", None)])
+def test_pantalla_desde_el_entorno(monkeypatch: pytest.MonkeyPatch, texto: str, tamano: tuple[int, int] | None) -> None:
+    monkeypatch.setenv("CITA_PANTALLA", texto)
+    assert navegador.pantalla() == tamano
+
+
+@pytest.mark.parametrize("texto", ["1920", "grande", "1920x", "19x10"])
+def test_pantalla_no_valida(monkeypatch: pytest.MonkeyPatch, texto: str) -> None:
+    monkeypatch.setenv("CITA_PANTALLA", texto)
+    with pytest.raises(ErrorConfiguracion, match="CITA_PANTALLA"):
+        navegador.pantalla()

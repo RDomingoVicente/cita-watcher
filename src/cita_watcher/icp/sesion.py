@@ -16,11 +16,16 @@ a través de `Motor` sin importarlo (regla de tests/test_reglas_icp.py).
 
 from __future__ import annotations
 
+import functools
+import itertools
 import logging
+import queue
+import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
 from pathlib import Path
+from typing import Any
 
 try:
     from invisible_playwright._pw.sync_api import BrowserContext
@@ -39,16 +44,61 @@ log = logging.getLogger(__name__)
 
 AbrirContexto = Callable[[], AbstractContextManager[BrowserContext]]
 
+_NUMERO_HILO = itertools.count(1)
+
+
+class _HiloNavegador:
+    """Ejecuta todas las operaciones de una sesión de Playwright en un único hilo propio.
+
+    Playwright Sync API / InvisiblePlaywright vincula su bucle asyncio al hilo donde se
+    instancia. Aislar cada sesión en un hilo limpio evita el error «using Playwright Sync
+    API inside the asyncio loop» tanto al abrir varias sesiones en paralelo como al
+    reabrir sesiones sucesivas en el mismo proceso.
+    """
+
+    def __init__(self, nombre: str) -> None:
+        self._cola: queue.Queue[tuple[Callable[[], Any], queue.Queue[tuple[bool, Any]]] | None] = queue.Queue()
+        # Nombre único (dos sesiones del mismo perfil pueden convivir).
+        self._hilo = threading.Thread(target=self._bucle, name=f"icp-{nombre}-{next(_NUMERO_HILO)}", daemon=True)
+        self._hilo.start()
+
+    def _bucle(self) -> None:
+        while True:
+            tarea = self._cola.get()
+            if tarea is None:
+                break
+            fn, respuesta = tarea
+            try:
+                respuesta.put((True, fn()))
+            except BaseException as exc:  # noqa: BLE001
+                respuesta.put((False, exc))
+
+    def ejecutar(self, fn: Callable[[], Any]) -> Any:
+        if threading.current_thread() is self._hilo:
+            return fn()
+        respuesta: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
+        self._cola.put((fn, respuesta))
+        ok, valor = respuesta.get()
+        if ok:
+            return valor
+        raise valor
+
+    def detener(self) -> None:
+        self._cola.put(None)
+        if threading.current_thread() is not self._hilo:
+            self._hilo.join(timeout=10.0)
+
 
 class Motor:
     """Configuración del navegador del proceso (cada sesión abre su propia instancia)."""
 
     def __init__(self, headless: bool = False) -> None:
         self.headless = headless
-
-    def contexto(self) -> AbstractContextManager[BrowserContext]:
-        """Contexto nuevo (perfil limpio con el intermedio de RapidSSL) para una sesión."""
-        return navegador.contexto_recorrido(headless=self.headless)
+        # Fábrica de contextos con marcador para que Sesion sepa que abre una instancia
+        # nueva de InvisiblePlaywright y debe aislarla en su propio hilo. Es un partial y
+        # no un método: a un método ligado no se le pueden poner atributos.
+        self.contexto: AbrirContexto = functools.partial(navegador.contexto_recorrido, headless=headless)
+        self.contexto._aislar_hilo = True  # type: ignore[attr-defined]
 
     def cerrar(self) -> None:
         pass
@@ -76,6 +126,7 @@ class Sesion:
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         self._abrir_contexto = abrir_contexto
+        self._aislar_hilo = bool(getattr(abrir_contexto, "_aislar_hilo", False))
         self.perfil = perfil
         self.datos = datos
         self.max_consultas = max_consultas
@@ -88,6 +139,7 @@ class Sesion:
         self._pila: ExitStack | None = None
         self._cliente: ClienteICP | None = None
         self._desde: float | None = None
+        self._hilo: _HiloNavegador | None = None
 
     @property
     def abierta(self) -> bool:
@@ -107,23 +159,42 @@ class Sesion:
     def consultar(self, permiso: PermisoRecorrido, hasta: str = "acCitar") -> Resultado:
         """Una consulta: abre la sesión (recorrido completo) o repite dentro de ella."""
         if not self.abierta:
-            pila = ExitStack()
-            try:
-                contexto = pila.enter_context(self._abrir_contexto())
-                cliente = ClienteICP(contexto, permiso, pausa_s=self.pausa_s)
-            except BaseException:
-                pila.close()
-                raise
-            self._pila, self._cliente, self._desde, self.consultas = pila, cliente, self.reloj(), 0
-            log.info("sesión nueva en ICP (%s)", self.perfil.id)
-            r = flujo.recorrer(cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
+            if self._aislar_hilo:
+                self._hilo = _HiloNavegador(self.perfil.id)
+                try:
+                    r = self._hilo.ejecutar(lambda: self._abrir_y_recorrer(permiso, hasta))
+                except BaseException:
+                    # Si el navegador llegó a abrirse, se cierra en su propio hilo (no en
+                    # este: Playwright no admite usar sus objetos desde otro hilo).
+                    self.cerrar()
+                    raise
+            else:
+                r = self._abrir_y_recorrer(permiso, hasta)
         else:
-            assert self._cliente is not None
-            self._cliente.renovar(permiso)
-            r = flujo.repetir(self._cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
+            if self._hilo is not None:
+                r = self._hilo.ejecutar(lambda: self._repetir_consulta(permiso, hasta))
+            else:
+                r = self._repetir_consulta(permiso, hasta)
         self.consultas += 1
         self.ultimo_estado = r.estado
         return r
+
+    def _abrir_y_recorrer(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
+        pila = ExitStack()
+        try:
+            contexto = pila.enter_context(self._abrir_contexto())
+            cliente = ClienteICP(contexto, permiso, pausa_s=self.pausa_s)
+        except BaseException:
+            pila.close()
+            raise
+        self._pila, self._cliente, self._desde, self.consultas = pila, cliente, self.reloj(), 0
+        log.info("sesión nueva en ICP (%s)", self.perfil.id)
+        return flujo.recorrer(cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
+
+    def _repetir_consulta(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
+        assert self._cliente is not None
+        self._cliente.renovar(permiso)
+        return flujo.repetir(self._cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
 
     def reservar(
         self,
@@ -133,26 +204,47 @@ class Sesion:
         *,
         nombre: str,
         max_s: float,
+        **opciones: Any,
     ) -> reserva.ResultadoReserva:
-        """Reserva en la misma pestaña, justo después de una consulta con HAY_CITA."""
+        """Reserva en la misma pestaña, justo después de una consulta con HAY_CITA.
+
+        `opciones` (espera_persona_s, avisar…) van tal cual a reserva.reservar. Corre en
+        el hilo de la sesión: `avisar` también."""
         if self._cliente is None:
             raise RuntimeError("reservar sin sesión abierta")
         if self.ultimo_estado != cl.HAY_CITA:
             raise RuntimeError("reservar solo tras HAY_CITA")
         ofuscador = Ofuscador(self.datos.nie, self.datos.nombre) if self.datos else Ofuscador()
-        return reserva.reservar(
-            self._cliente, contacto, ofuscador, dir_citas, oficina, nombre=nombre, max_s=max_s
-        )
+
+        def _hacer_reserva() -> reserva.ResultadoReserva:
+            assert self._cliente is not None
+            return reserva.reservar(
+                self._cliente, contacto, ofuscador, dir_citas, oficina, nombre=nombre, max_s=max_s, **opciones
+            )
+
+        if self._hilo is not None:
+            return self._hilo.ejecutar(_hacer_reserva)
+        return _hacer_reserva()
 
     def cerrar(self) -> None:
-        cliente, pila = self._cliente, self._pila
-        self._cliente, self._pila, self._desde = None, None, None
-        try:
-            if cliente is not None:
-                cliente.cerrar()
-        except Exception:  # noqa: BLE001 (la pestaña puede estar ya cerrada)
-            pass
-        finally:
-            if pila is not None:
-                pila.close()
-                log.info("sesión cerrada (%s, %d consultas)", self.perfil.id, self.consultas)
+        cliente, pila, hilo = self._cliente, self._pila, self._hilo
+        self._cliente, self._pila, self._desde, self._hilo = None, None, None, None
+
+        def _limpiar() -> None:
+            try:
+                if cliente is not None:
+                    cliente.cerrar()
+            except Exception:  # noqa: BLE001 (la pestaña puede estar ya cerrada)
+                pass
+            finally:
+                if pila is not None:
+                    pila.close()
+                    log.info("sesión cerrada (%s, %d consultas)", self.perfil.id, self.consultas)
+
+        if hilo is not None:
+            try:
+                hilo.ejecutar(_limpiar)
+            finally:
+                hilo.detener()
+        else:
+            _limpiar()

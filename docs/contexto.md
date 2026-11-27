@@ -19,9 +19,12 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | ~~La reserva la hace siempre una persona (noVNC)~~ **Sustituida el 25/11/2026** | — |
 | **Reserva automática ante `HAY_CITA`** (decisión del usuario, 25/11/2026): primer hueco, una cita por titular, justificante en `citas/` | Las citas duran minutos y salen de madrugada (24–25/11: 5 de 142 consultas, todas entre 23:59 y 00:30): una persona no llega. El usuario asume el riesgo (WAF, cita no deseada). Interruptor `reserva.automatica` en `parametro`. Si una página no cuadra, se para y la sesión queda para la persona. |
 | Solo la vía anónima (NIE + nombre + nacionalidad) | Sin Cl@ve ni certificado: la clave del certificado no se deja en un contenedor desatendido. |
-| Navegador real (Firefox headful sobre Xvfb), sin ocultar la automatización | Ejecuta el challenge JS de F5 como un usuario. Si F5 detecta la automatización, se baja el ritmo; no se escala en ocultación. |
+| ~~Navegador real (Firefox headful sobre Xvfb), sin ocultar la automatización~~ **Sustituida el 24/11/2026** | — |
+| **Firefox parcheado (`invisible_playwright`) headful sobre Xvfb** (decisión del usuario, paso 1b, 24/11/2026) | El motor de Firefox va parcheado para que la automatización no se note (p. ej. `navigator.webdriver`); el challenge JS de F5 se ejecuta como en un navegador normal. Perfil nuevo por sesión con el intermedio de RapidSSL; sin opciones de lanzamiento ni scripts de inicio propios (las reglas estáticas de `tests/test_reglas_icp.py` siguen vigentes para nuestro código). Si aun así aparecen rechazos del WAF, se baja el ritmo (parámetros `frecuencia.*`, breaker). La imagen lo descarga en el build (`python -m invisible_playwright fetch`). |
 | Frecuencia baja con jitter y ventana horaria | Por debajo de cualquier umbral razonable del WAF. |
 | Salida por la línea de casa (Movistar, AS3352) | IP residencial y estable; se verifica antes de cada ciclo. |
+| **Relevo humano en el CAPTCHA del paso 3** (decisión del usuario, 27/11/2026) | La prueba real del 25/11 mostró un CAPTCHA de imagen en `acOfertarCita`. El watcher no lo resuelve nunca: marca el primer hueco, avisa por ntfy (prioridad 5, botón a noVNC) y espera `reserva.espera_persona_s` (15 min) sin tocar la página; la persona escribe el CAPTCHA y pulsa «Siguiente» y «Sí»; el watcher sigue con los pasos 4 y 5. |
+| PoC: ntfy.sh y noVNC en el HP por Tailscale (27/11/2026) | Para probar el relevo antes del NAS. Tema secreto y aleatorio (`NTFY_TEMA`); los avisos no llevan datos personales. noVNC publicado solo en la IP de Tailscale del HP, con contraseña. En el NAS, ntfy propio (fila siguiente). |
 | ntfy autoalojado en el NAS, por el tailnet | Gratuito, sin terceros; en Android, prioridad 5 insistente salta el «No molestar». |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
@@ -114,21 +117,44 @@ una sola oficina (Burgos `5`, Badajoz `2`), `#btnSiguiente` y `#btnSalir`. `envi
 cambia la acción del formulario `procedimientos` (inicialmente `salirInicio`) a
 `acVerFormulario` y lo envía.
 
-Pasos 2 a 5: **NO VISTOS**. `icp/reserva.py` los recorre con lo que se conoce
-públicamente del flujo de ICP y con comprobaciones estrictas antes de cada clic:
+Pasos 2 y 3: **vistos** en la prueba real del 25/11/2026 (HAY_CITA en Badajoz; fixtures
+07 y 08). Pasos 4 y 5: **verificados** en la primera reserva completa (27/11/2026, Badajoz;
+fixture 09; el justificante real solo está en `citas/`, con datos personales).
+`icp/reserva.py` comprueba cada página antes de actuar:
 
-| Paso | Página (supuesta) | Acción (supuesta) |
-|---|---|---|
-| 2 | `acVerFormulario` | `#txtTelefonoCitado`, `#emailUNO`, `#emailDOS` → `#btnSiguiente` |
-| 3 | `acOfertarCita` | primer radio `#rdbCita1` → `#btnSiguiente` |
-| 4 | `acVerificarCita` | `#chkTotal` (+ `#enviarCorreo`) → `#btnConfirmar` |
-| 5 | `acGrabarCita` | justificante (localizador) |
+| Paso | Página | Acción | Estado |
+|---|---|---|---|
+| 2 | `acVerFormulario` | `#txtTelefonoCitado`, `#emailUNO` (name `txtMailCitado`), `#emailDOS` → `#btnSiguiente` (`enviar()` cambia la acción a `acOfertarCita`) | Verificado |
+| 3 | `acOfertarCita` | radios `#cita1..3` (name `rdbCita`), «CITA N Día : dd/mm/aaaa Hora : HH:MM», `#fechaSeleccionada`/`#txtHora` (buscar otras horas), **CAPTCHA de imagen** `#captcha` (name `txtCaptcha`, con audio) y «DISPONES DE 5 MINUTOS PARA COMPLETAR LA CONFIRMACIÓN». `#btnSiguiente` → `envia()` → diálogo jquery-confirm «VAS A RESERVAR LA CITA SELECCIONADA / ¿Estás seguro?» (`.jconfirm-buttons button` Sí/No) → «Sí» envía a `acVerificarCita` | Página y diálogo vistos (25 y 27/11/2026); **relevo humano** |
+| 4 | `acVerificarCita` | `#chkTotal` (value 1) y `#enviarCorreo` (sin value: `on`) → `#btnConfirmar` → `envia()` → `acGrabarCita`, sin diálogo (solo `alert()` si falta la conformidad); el código por SMS existe en su JS, desactivado | Verificado (27/11/2026) |
+| 5 | `acGrabarCita` | justificante; el localizador se reconoce con `PATRON_LOCALIZADOR` | Verificado (27/11/2026) |
+
+noVNC en el móvil (1.3.0): tocar la pantalla no abre el teclado (es una imagen); hay que
+abrirlo con el icono de teclado del panel izquierdo. El aviso lo recuerda.
+
+En el paso 3 el watcher marca `#cita1`, pone el cursor en el CAPTCHA, avisa y **espera**
+leyendo la página mientras siga siendo el «Paso 3 de 5». **La persona solo escribe el
+CAPTCHA**: cuando `#captcha` tiene al menos `reserva.captcha_min_caracteres` (4) y no
+cambia en `reserva.captcha_quieto_s` (3 s), el watcher pulsa «Siguiente» y «Sí» (una vez
+por valor). Si el CAPTCHA era erróneo, ICP vuelve a pintar el paso 3 con el campo vacío y
+se espera otro. ICP da **5 minutos** (`reserva.espera_persona_s` = 300).
+
+Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
+diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de
+Firefox más ancha: el diálogo se centra en la ventana) y la persona no pudo pulsar «Sí»;
+se perdió la cita. Causa: invisible_playwright sortea un tamaño de pantalla por sesión y
+abre la ventana a ese tamaño (medido sin red con `herramientas/medir_ventana.py`: pantalla
+sorteada → ventana de 1550 px en un Xvfb de 1280). Corregido: `CITA_PANTALLA` (por defecto
+1920x1080) fija la pantalla de la huella (`pin`) y el tamaño de Xvfb; medido: ventana
+maximizada en 1920×1080, página de 1920×947 entera dentro. Además, el watcher pulsa
+«Siguiente» y «Sí» tras el CAPTCHA, y pulsa «Acepto» en la barra de cookies de ICP (fija
+abajo; en la medición tapaba el radio del primer hueco).
 
 Si la página no es la esperada, falta un elemento, aparece un campo de texto desconocido
-(código por SMS), un CAPTCHA, un mensaje de error o se agota `reserva.max_s`, la reserva
-**para** sin hacer clic y la sesión queda para la persona. Se espera además un SMS y un
-correo de ICP al titular con los datos de la cita. Tras la primera reserva real, sus
-páginas pasan a ser fixtures y esta tabla se corrige.
+(código por SMS), un CAPTCHA fuera del paso 3, un mensaje de error, se agota
+`reserva.max_s` (sin contar la espera a la persona) o nadie pasa el CAPTCHA en
+`reserva.espera_persona_s`, la reserva **para** y la sesión queda para la persona, con
+aviso. Se espera además un SMS y un correo de ICP al titular con los datos de la cita.
 
 ## Certificado de ICP
 

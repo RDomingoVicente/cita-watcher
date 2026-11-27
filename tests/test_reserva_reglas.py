@@ -12,7 +12,15 @@ from cita_watcher.errores import ErrorConfiguracion
 from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp import urls
 from cita_watcher.icp.pagina import analizar
-from cita_watcher.icp.reserva import PATRON_LOCALIZADOR, PATRON_MENSAJE_PARADA, Contacto, movil_icp
+from cita_watcher.icp.reserva import (
+    CAMPOS_CONOCIDOS,
+    PATRON_HUECO,
+    PATRON_LOCALIZADOR,
+    PATRON_MENSAJE_PARADA,
+    PATRON_RADIO_CITA,
+    Contacto,
+    movil_icp,
+)
 
 from .fixtures_icp import EMAIL, MOVIL, leer
 
@@ -89,6 +97,9 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "error_icp.umbral": 3,
         "reserva.automatica": True,
         "reserva.max_s": 300,
+        "reserva.espera_persona_s": 300,
+        "reserva.captcha_quieto_s": 3,
+        "reserva.captcha_min_caracteres": 4,
     }
     base.update(cambios)
     return base
@@ -97,6 +108,8 @@ def valores(**cambios: Any) -> dict[str, Any]:
 def test_parametros_de_reserva() -> None:
     p = Parametros.desde(valores())
     assert p.reserva_automatica is True and p.reserva_max_s == 300
+    assert p.reserva_espera_persona_s == 300
+    assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
     assert Parametros.desde(valores(**{"reserva.automatica": False})).reserva_automatica is False
 
 
@@ -107,6 +120,10 @@ def test_parametros_de_reserva() -> None:
         ("reserva.automatica", "si", "true o false"),
         ("reserva.max_s", 10, "≥ 30"),
         ("reserva.max_s", True, "número"),
+        ("reserva.espera_persona_s", 30, "≥ 60"),
+        ("reserva.espera_persona_s", "900", "número"),
+        ("reserva.captcha_quieto_s", 0, "≥ 1"),
+        ("reserva.captcha_min_caracteres", 2.5, "entero"),
     ],
 )
 def test_parametros_de_reserva_no_validos(nombre: str, valor: Any, mensaje: str) -> None:
@@ -172,3 +189,46 @@ def test_localizador(texto: str, localizador: str | None) -> None:
 )
 def test_mensajes_que_paran(mensaje: str, para: bool) -> None:
     assert bool(PATRON_MENSAJE_PARADA.search(mensaje)) is para
+
+
+# --- paso 3 real (acOfertarCita, 25/11/2026) ----------------------------------------
+
+
+def test_paso3_real_huecos_y_campos() -> None:
+    p = analizar(leer("acOfertarCita"))
+    assert "Paso 3 de 5" in p.texto and p.captcha_visible
+    radios = [i for i, a in p.elementos.items() if PATRON_RADIO_CITA.match(i) and a.get("name") == "rdbCita"]
+    assert radios == ["cita1", "cita2", "cita3"]
+    huecos = [(m.group(1), m.group(2), m.group(5)) for m in PATRON_HUECO.finditer(p.texto)]
+    assert huecos == [("1", "08", "11"), ("2", "15", "12"), ("3", "18", "09")]
+    # Los únicos campos de texto visibles son los que se dejan como están.
+    texto = {i for i, a in p.elementos.items() if a.get("_tag") == "input" and a.get("type") == "text"}
+    assert texto <= CAMPOS_CONOCIDOS and {"captcha", "fechaSeleccionada"} <= texto
+    assert not p.mensajes
+
+
+def test_paso2_real_campos() -> None:
+    p = analizar(leer("acVerFormulario"))
+    assert "Paso 2 de 5" in p.texto and not p.captcha_visible
+    for i in ("txtTelefonoCitado", "emailUNO", "emailDOS", "btnSiguiente"):
+        assert i in p.elementos, i
+    visibles = {
+        i for i, a in p.elementos.items()
+        if a.get("_tag") == "input" and a.get("type", "") not in ("hidden", "button", "radio", "checkbox")
+    }
+    assert visibles <= CAMPOS_CONOCIDOS
+
+
+def test_paso4_real_campos() -> None:
+    """acVerificarCita real (27/11/2026): lo que usa _paso4, sin campos de texto (el código
+    por SMS existe en su JS, desactivado)."""
+    p = analizar(leer("acVerificarCita"))
+    assert "Paso 4 de 5" in p.texto and not p.captcha_visible
+    for i in ("chkTotal", "enviarCorreo", "btnConfirmar"):
+        assert i in p.elementos, i
+    texto = {
+        i for i, a in p.elementos.items()
+        if a.get("_tag") == "input" and a.get("type", "") not in ("hidden", "button", "radio", "checkbox")
+    }
+    assert texto <= CAMPOS_CONOCIDOS
+    assert not [m for m in p.mensajes if PATRON_MENSAJE_PARADA.search(m)]

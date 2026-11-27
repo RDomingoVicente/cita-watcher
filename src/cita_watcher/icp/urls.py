@@ -23,10 +23,9 @@ Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
 
 Reserva automática (decisión del 25/11/2026, icp/reserva.py): las páginas de
 PAGINAS_RESERVA solo se admiten con `reserva=True`, que el cliente activa tras HAY_CITA.
-acVerFormulario está verificada como destino (script de acCitar con cita, fixture 06c);
-**las demás son nombres NO VERIFICADOS** contra ICP real. Si ICP usa otro, la navegación
-es una violación: la reserva para y la página anterior queda guardada con su script, que
-dice el nombre real.
+Las cuatro están verificadas contra ICP real (25 y 27/11/2026: primera reserva completa).
+Si ICP cambia alguna, la navegación es una violación: la reserva para y la página anterior
+queda guardada con su script, que dice el nombre real.
 """
 
 from __future__ import annotations

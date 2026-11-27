@@ -175,3 +175,36 @@ def test_previa_fallida_no_toca_icp(conn: psycopg.Connection) -> None:
     assert b.creadas == 0
     assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (0,)  # no pidió turno
     assert b.estados() == ["PREVIA_FALLIDA"]
+
+
+# --- avisos por ntfy (paso 1d) ------------------------------------------------------------
+
+
+class Avisos:
+    def __init__(self) -> None:
+        self.enviados: list[tuple[str, str, int, str]] = []
+
+    def __call__(self, titulo: str, cuerpo: str, prioridad: int, canal: str, **_: object) -> bool:
+        self.enviados.append((titulo, cuerpo, prioridad, canal))
+        return True
+
+
+def test_waf_rechazo_avisa_en_el_tema_de_estado(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.WAF_RECHAZO)]), Avisos()
+    b.consulta(notificar=avisos)
+    [(titulo, cuerpo, prioridad, canal)] = avisos.enviados
+    assert (titulo, prioridad, canal) == ("ICP bloqueado", 4, "estado")
+    assert "WAF_RECHAZO en b1" in cuerpo and "Sin consultas hasta" in cuerpo
+
+
+def test_racha_de_errores_avisa_una_vez(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.ERROR_ICP) for _ in range(4)]), Avisos()
+    for _ in range(4):
+        b.consulta(notificar=avisos)
+    assert [(t, p, c) for t, _, p, c in avisos.enviados] == [("Sin respuesta de ICP", 3, "estado")]
+
+
+def test_sin_cita_no_avisa(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.SIN_CITA)]), Avisos()
+    b.consulta(notificar=avisos)
+    assert avisos.enviados == []

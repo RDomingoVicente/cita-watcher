@@ -83,12 +83,18 @@ class Banco:
         # Solo en memoria: la tabla parametro no se vacía entre tests (fijar() se filtraría).
         self.params = replace(parametros.cargar(conn), reserva_automatica=automatica)
         self.sesion = SesionConReserva(rr)
+        self.avisos: list[dict[str, Any]] = []
+
+    def notificar(self, titulo: str, cuerpo: str, prioridad: int, canal: str, **extra: Any) -> bool:
+        self.avisos.append({"titulo": titulo, "cuerpo": cuerpo, "prioridad": prioridad, "canal": canal, **extra})
+        return True
 
     def consulta(self) -> recorrido.Consulta:
         self.conn.execute("DELETE FROM icp_recorrido")
         return recorrido.ejecutar(
             self.conn, self.objetivo, self.estado, self.params,
             comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda p, d: self.sesion,
+            notificar=self.notificar,
         )
 
     def activas(self) -> list[str]:
@@ -115,6 +121,12 @@ def capturas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_parametros_sembrados(conn: psycopg.Connection) -> None:
     p = parametros.cargar(conn)
     assert p.reserva_automatica is True and p.reserva_max_s == 300
+    assert p.reserva_espera_persona_s == 300  # 0007 (900 en 0006)
+    assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
+    historico = conn.execute(
+        "SELECT valor FROM parametro WHERE nombre = 'reserva.espera_persona_s' ORDER BY lower(vigencia)"
+    ).fetchall()
+    assert historico[-1] == (300,)
 
 
 def test_origen_automatica_y_columnas_nuevas(conn: psycopg.Connection) -> None:
@@ -252,3 +264,67 @@ def test_tiene_cita_solo_de_hoy_en_adelante(conn: psycopg.Connection) -> None:
     assert tid is not None and not citas.tiene_cita(conn, tid)  # cita pasada
     conn.execute("UPDATE cita_reservada SET fecha_cita = %s", (HOY,))
     assert citas.tiene_cita(conn, tid)
+
+
+# --- avisos (paso 1d, 27/11/2026) -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("estado", "titulo", "prioridad", "abrir"),
+    [
+        (reserva.RESERVADA, "CITA RESERVADA · b1", 4, False),
+        (reserva.PARADA, "RESERVA PARADA · b1", 5, True),
+        (reserva.SIN_CONFIRMACION, "REVISAR · b1", 5, True),
+    ],
+)
+def test_aviso_segun_el_resultado_de_la_reserva(
+    conn: psycopg.Connection, estado: str, titulo: str, prioridad: int, abrir: bool
+) -> None:
+    extra: dict[str, Any] = {"motivo": "nadie pasó el CAPTCHA a tiempo", "paso": "acOfertarCita"}
+    if estado == reserva.PARADA:
+        extra["detalle"] = {"parada_en": "acOfertarCita (esperando a la persona)"}
+    b = Banco(conn, resultado_reserva(estado, **(extra if estado != reserva.RESERVADA else {})))
+    b.consulta()
+    [aviso] = b.avisos
+    assert (aviso["titulo"], aviso["prioridad"], aviso["canal"], aviso["abrir"]) == (titulo, prioridad, "cita", abrir)
+    assert aviso["ofuscador"] is not None
+    if estado == reserva.PARADA:
+        assert "acOfertarCita (esperando a la persona)" in aviso["cuerpo"]
+    assert NIE_FICTICIO not in aviso["cuerpo"] and MOVIL_FICTICIO not in aviso["cuerpo"]
+    assert EMAIL_FICTICIO not in aviso["cuerpo"]
+
+
+def test_la_reserva_recibe_la_espera_y_el_aviso_a_la_persona(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    b.consulta()
+    [llamada] = b.sesion.reservas
+    assert llamada["espera_persona_s"] == b.params.reserva_espera_persona_s
+    assert llamada["captcha_quieto_s"] == b.params.reserva_captcha_quieto_s
+    assert llamada["captcha_min_caracteres"] == b.params.reserva_captcha_min_caracteres
+    b.avisos.clear()
+    parcial = resultado_reserva(reserva.PARADA, hueco="08/01/2027 11:45", oficina="CNP Badajoz")
+    llamada["avisar"](parcial)  # lo que hace icp/reserva.py al llegar al CAPTCHA
+    [aviso] = b.avisos
+    assert aviso["titulo"] == "CITA · b1 · escribe el CAPTCHA"
+    assert (aviso["prioridad"], aviso["canal"], aviso["abrir"]) == (5, "cita", True)
+    assert "08/01/2027 11:45" in aviso["cuerpo"] and "CNP Badajoz" in aviso["cuerpo"] and "5 min" in aviso["cuerpo"]
+    assert "solo el CAPTCHA" in aviso["cuerpo"] and "teclado" in aviso["cuerpo"]
+
+
+def test_sin_reserva_automatica_avisa_hay_cita(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA), automatica=False)
+    b.consulta()
+    [aviso] = b.avisos
+    assert (aviso["titulo"], aviso["prioridad"], aviso["abrir"]) == ("HAY CITA · b1", 5, True)
+    assert b.sesion.reservas == []
+
+
+def test_un_aviso_que_falla_no_rompe_la_consulta(conn: psycopg.Connection) -> None:
+    b = Banco(conn, resultado_reserva(reserva.PARADA, motivo="x"))
+
+    def roto(*_: Any, **__: Any) -> bool:
+        raise RuntimeError("ntfy")
+
+    b.notificar = roto  # type: ignore[method-assign]
+    c = b.consulta()
+    assert c.estado == cl.HAY_CITA and c.reserva is not None

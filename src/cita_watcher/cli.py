@@ -17,7 +17,7 @@ from pathlib import Path
 
 import psycopg
 
-from cita_watcher import breaker, config, db, logs, recorrido, salud, vigilar
+from cita_watcher import avisos, breaker, config, db, logs, recorrido, salud, vigilar
 from cita_watcher.datos import busquedas, horarios, parametros, titulares
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
@@ -265,6 +265,20 @@ def orden_salud(_: argparse.Namespace) -> int:
     return 0 if sano else 1
 
 
+def orden_aviso_prueba(args: argparse.Namespace) -> int:
+    """Aviso de prueba al tema <NTFY_TEMA>-prueba (no toca ICP ni la base de datos)."""
+    cfg = avisos.config()
+    if cfg is None:
+        raise ErrorConfiguracion("falta NTFY_TEMA en el entorno (deploy/.env)")
+    ok = avisos.enviar(
+        "PRUEBA · cita-watcher",
+        "Si ves esto, los avisos llegan." + (" El botón abre noVNC." if cfg.novnc_url else " (Sin NOVNC_URL.)"),
+        args.prioridad, avisos.PRUEBA, abrir=True, cfg=cfg,
+    )
+    print("aviso enviado" if ok else "el aviso NO se envió (ver el log)")
+    return 0 if ok else 1
+
+
 def orden_parametro_listar(_: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
         filas = parametros.listar(conn)
@@ -309,6 +323,9 @@ def construir_parser() -> argparse.ArgumentParser:
     pro.add_argument("--headless", action="store_true", help="sin pantalla (por defecto, headful sobre Xvfb)")
     pro.set_defaults(func=orden_probar)
     sub.add_parser("salud", help="healthcheck: base accesible y esquema al día").set_defaults(func=orden_salud)
+    av = sub.add_parser("aviso-prueba", help="manda un aviso de prueba por ntfy (tema <NTFY_TEMA>-prueba)")
+    av.add_argument("--prioridad", type=int, choices=range(1, 6), default=5, metavar="1-5")
+    av.set_defaults(func=orden_aviso_prueba)
 
     par = sub.add_parser("parametro", help="parámetros de funcionamiento (frecuencias, breaker…)").add_subparsers(
         dest="sub", required=True, metavar="<acción>"

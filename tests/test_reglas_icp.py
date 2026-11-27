@@ -104,3 +104,19 @@ def test_navegador_sin_opciones_prohibidas(fichero: Path) -> None:
                 assert k.arg not in OPCIONES_NAVEGADOR_PROHIBIDAS, (
                     f"{nodo.func.attr}({k.arg}=...) en {fichero.relative_to(RAIZ)}:{nodo.lineno}"
                 )
+
+
+def test_icp_no_llama_a_otros_servicios() -> None:
+    """icp/ solo habla con ICP (a través del navegador): ni urllib/http ni avisos. Los
+    avisos de la reserva llegan como función desde recorrido.py."""
+    for fichero in FICHEROS:
+        if fichero.parent.name != "icp":
+            continue
+        for nodo in ast.walk(ast.parse(fichero.read_text(encoding="utf-8"))):
+            if isinstance(nodo, (ast.Import, ast.ImportFrom)):
+                modulos = [a.name for a in nodo.names] + [getattr(nodo, "module", None) or ""]
+                for m in modulos:
+                    # urllib.parse (analizar URLs) sí; abrir conexiones, no.
+                    prohibido = m.startswith(("urllib.request", "http", "socket", "requests")) or m == "urllib"
+                    assert not prohibido, f"{m} en {_relativo(fichero)}"
+                    assert m not in ("avisos", "cita_watcher.avisos"), f"{m} en {_relativo(fichero)}"

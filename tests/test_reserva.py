@@ -1,8 +1,15 @@
 """Reserva automática (icp/reserva.py) contra fixtures, con navegador y sin red.
 
-El paso 1 usa la página real con cita (06c/06d). Los pasos 2 a 5 usan páginas
-SINTÉTICAS (tests/fixtures/icp/reserva-sintetica/): prueban la mecánica (comprobaciones,
-paradas, justificante y ofuscación), no el HTML real de ICP, que nadie ha visto aún.
+Pasos 1 a 4 con páginas REALES (06c/06d, 07 y 08 del 25/11/2026; 09 de la primera reserva
+completa, 27/11/2026). Paso 5 (justificante) y la variante con código por SMS, SINTÉTICOS
+(tests/fixtures/icp/reserva-sintetica/): el justificante real lleva datos personales.
+
+En el paso 3 hay un CAPTCHA: el watcher marca el primer hueco y espera a la persona
+(relevo). Aquí la «persona» es `Persona`, que el test engancha a cada lectura de la
+página durante la espera: escribe un CAPTCHA inventado y, si se le pide, envía ella el
+formulario. Si no, el watcher pulsa «Siguiente» y el «Sí» del diálogo jQuery real
+(jquery-confirm de las fixtures) cuando el CAPTCHA lleva quieto `captcha_quieto_s`. El
+watcher nunca escribe el CAPTCHA.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
 from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
 from cita_watcher.icp.ofuscar import Ofuscador  # noqa: E402
 
-from .fixtures_icp import EMAIL, MOVIL, NIE, NOMBRE  # noqa: E402
+from .fixtures_icp import EMAIL, MOVIL, NIE, NOMBRE, con_titular, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
 PERFIL = perfiles.cargar("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
@@ -73,6 +80,22 @@ def navegador() -> Iterator[sync_api.Browser]:
         shutil.rmtree(directorio, ignore_errors=True)
 
 
+class Persona:
+    """La persona por noVNC: en las lecturas `escribe` (1 = la primera) escribe el CAPTCHA
+    `texto`; con `envia`, también envía ella el formulario (como «Siguiente» + «Sí»)."""
+
+    def __init__(self, escribe: tuple[int, ...] = (1,), envia: bool = False, texto: str = "ABCD") -> None:
+        self.escribe, self.envia, self.texto = escribe, envia, texto
+        self.lecturas = 0
+
+    def __call__(self, pagina: sync_api.Page) -> None:
+        self.lecturas += 1
+        if self.lecturas in self.escribe:
+            pagina.fill("#captcha", self.texto)
+            if self.envia:
+                pagina.evaluate("document.procedimientos.submit()")
+
+
 class Banco:
     def __init__(self, navegador: sync_api.Browser, dir_citas: Path) -> None:
         self.navegador = navegador
@@ -95,6 +118,9 @@ class Banco:
         reserva.ResultadoReserva, ClienteICP
     ]:
         c = self.hasta_hay_cita(servidor)
+        opciones.setdefault("al_sondear", Persona())
+        opciones.setdefault("espera_persona_s", 30)
+        opciones.setdefault("captcha_quieto_s", 1)
         r = reserva.reservar(
             c, CONTACTO, Ofuscador(NIE, NOMBRE), self.dir_citas, oficina,
             nombre="b1", max_s=opciones.pop("max_s", 120), **opciones,  # type: ignore[arg-type]
@@ -131,26 +157,34 @@ def modo(ruta: Path) -> int:
 # --- reserva completa -----------------------------------------------------------
 
 
-def test_reserva_completa_con_paginas_sinteticas(banco: Banco) -> None:
+def test_reserva_completa_con_relevo_en_el_captcha(banco: Banco) -> None:
     servidor = Servidor(hay_cita="burgos")
-    r, c = banco.reservar(servidor)
+    avisos: list[reserva.ResultadoReserva] = []
+    r, c = banco.reservar(servidor, avisar=avisos.append)
     assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
-    assert r.paso == "acGrabarCita" and r.confirmada
+    assert r.paso == "acGrabarCita" and r.confirmada and r.relevo
+    assert r.envios_paso3 == 1  # «Siguiente» + «Sí» los pulsó el watcher
+    assert r.espera_persona_s is not None and r.espera_persona_s >= 0
     assert servidor.documentos() == RECORRIDO + RESERVA
     assert not c.violaciones
-    # Lo enviado: oficina 5, móvil sin prefijo, correo dos veces, primer hueco, conformidad.
+    # Lo enviado: oficina 5, móvil sin prefijo, correo dos veces (nombres reales de ICP),
+    # primer hueco y el CAPTCHA de la persona, conformidad.
     assert "idSede=5" in campos(servidor, "/acVerFormulario")
     ofertar = campos(servidor, "/acOfertarCita")
-    assert f"txtTelefonoCitado={MOVIL}" in ofertar and "emailUNO=ficticio%40ejemplo.test" in ofertar
+    assert f"txtTelefonoCitado={MOVIL}" in ofertar and "txtMailCitado=ficticio%40ejemplo.test" in ofertar
     assert "emailDOS=ficticio%40ejemplo.test" in ofertar
-    assert "rdbCita=1" in campos(servidor, "/acVerificarCita")
+    verificar = campos(servidor, "/acVerificarCita")
+    assert "rdbCita=1" in verificar and "txtCaptcha=ABCD" in verificar
     grabar = campos(servidor, "/acGrabarCita")
-    assert "chkTotal=1" in grabar and "enviarCorreo=1" in grabar
-    # Lo extraído.
-    assert (r.fecha, r.hora, r.localizador) == (date(2026, 12, 2), time(9, 30), "2W7XK9QZ")
+    assert "chkTotal=1" in grabar and "enviarCorreo=on" in grabar  # la casilla real no tiene value
+    # Lo extraído: el hueco 1 de la página real del paso 3.
+    assert (r.fecha, r.hora, r.localizador) == (date(2027, 1, 8), time(11, 45), "2W7XK9QZ")
+    assert r.hueco == "08/01/2027 11:45"
     assert r.oficina and "BURGOS" in r.oficina
-    # Los confirm() se aceptaron y quedaron registrados.
-    assert len(r.detalle["dialogos"]) == 2 and all(d.startswith("confirm") for d in r.detalle["dialogos"])
+    # Un aviso a la persona, con el hueco ya leído.
+    assert len(avisos) == 1 and avisos[0].hueco == "08/01/2027 11:45"
+    # El paso 4 real envía sin diálogo (solo alert() si falta la conformidad).
+    assert "dialogos" not in r.detalle
 
 
 def test_paginas_guardadas_ofuscadas_y_justificante_sin_ofuscar(banco: Banco) -> None:
@@ -195,9 +229,7 @@ def test_pagina_inesperada_para_sin_hacer_clic(banco: Banco) -> None:
 
 
 def test_falta_un_campo_para(banco: Banco) -> None:
-    sin_email = (Path(__file__).parent / "fixtures/icp/reserva-sintetica/07-acVerFormulario.html").read_text(
-        encoding="utf-8"
-    ).replace('id="emailDOS"', 'id="otroCampo"').replace("{{IDENTIDAD}}", "NOMBRE PRUEBA - Z0000000M")
+    sin_email = con_titular("acVerFormulario").replace('id="emailDOS"', 'id="otroCampo"')
     servidor = Servidor(hay_cita="burgos", reserva={"acVerFormulario": sin_email})
     r, _ = banco.reservar(servidor)
     assert r.estado == reserva.PARADA and r.motivo == "faltan elementos esperados"
@@ -217,10 +249,11 @@ def test_codigo_por_sms_para_antes_de_confirmar(banco: Banco) -> None:
 
 
 def test_mensaje_de_error_para(banco: Banco) -> None:
-    con_error = (Path(__file__).parent / "fixtures/icp/reserva-sintetica/08-acOfertarCita.html").read_text(
-        encoding="utf-8"
-    ).replace("Selecciona una de las citas ofertadas.", "La cita seleccionada ya no está disponible.")
-    con_error = con_error.replace("{{IDENTIDAD}}", "NOMBRE PRUEBA - Z0000000M")
+    con_error = leer("acOfertarCita").replace(
+        '<input id="captcha"',
+        '<div class="mf-msg__error"><p>La cita seleccionada ya no está disponible.</p></div><input id="captcha"',
+        1,
+    )
     servidor = Servidor(hay_cita="burgos", reserva={"acOfertarCita": con_error})
     r, _ = banco.reservar(servidor)
     assert r.estado == reserva.PARADA and r.motivo == "mensaje en la página"
@@ -228,9 +261,10 @@ def test_mensaje_de_error_para(banco: Banco) -> None:
 
 
 def test_destino_fuera_de_la_lista_cerrada_para(banco: Banco) -> None:
-    otro_destino = (Path(__file__).parent / "fixtures/icp/reserva-sintetica/07-acVerFormulario.html").read_text(
-        encoding="utf-8"
-    ).replace('action="acOfertarCita"', 'action="acOtraPagina"').replace("{{IDENTIDAD}}", "NOMBRE PRUEBA - Z0000000M")
+    otro_destino = con_titular("acVerFormulario").replace(
+        'document.procedimientos.action = "acOfertarCita"', 'document.procedimientos.action = "acOtraPagina"'
+    )
+    assert "acOtraPagina" in otro_destino
     servidor = Servidor(hay_cita="burgos", reserva={"acVerFormulario": otro_destino})
     r, c = banco.reservar(servidor)
     assert r.estado == reserva.PARADA and "lista cerrada" in (r.motivo or "")
@@ -273,3 +307,117 @@ def test_en_modo_reserva_no_se_vuelve_a_consultar(banco: Banco) -> None:
     _, c = banco.reservar(servidor)
     with pytest.raises(RuntimeError, match="modo reserva"):
         c.renovar(PermisoRecorrido(next(_ids), datetime.now(UTC), "vigilar"))
+
+
+# --- relevo en el paso 3 (CAPTCHA) ------------------------------------------------
+
+
+def test_paso3_marca_el_primer_hueco_y_espera_sin_pulsar_nada(banco: Banco) -> None:
+    """Nadie escribe el CAPTCHA: el watcher no envía el paso 3 y para al agotar la espera."""
+    servidor = Servidor(hay_cita="burgos")
+    avisos: list[reserva.ResultadoReserva] = []
+    r, c = banco.reservar(servidor, al_sondear=Persona(escribe=()), espera_persona_s=1.5, avisar=avisos.append)
+    assert (r.estado, r.motivo) == (reserva.PARADA, "nadie pasó el CAPTCHA a tiempo")
+    assert r.paso == "acOfertarCita" and r.relevo and not r.confirmada
+    assert r.detalle["parada_en"].startswith("acOfertarCita")
+    assert servidor.documentos() == RECORRIDO + RESERVA[:2]  # nunca el POST a acVerificarCita
+    assert c.pagina.is_checked("#cita1") and not c.pagina.is_checked("#cita2")
+    assert c.pagina.evaluate("document.activeElement && document.activeElement.id") == "captcha"
+    assert c.pagina.input_value("#captcha") == ""  # el CAPTCHA no lo toca el watcher
+    assert len(avisos) == 1
+    sin_datos(r.html["acOfertarCita"], "paso 3")
+
+
+def test_captcha_mal_escrito_sigue_esperando(banco: Banco) -> None:
+    """ICP vuelve a pintar el paso 3 (CAPTCHA erróneo): se sigue esperando a la persona,
+    que esta vez pulsa ella «Siguiente» y «Sí»."""
+    servidor = Servidor(hay_cita="burgos")
+    respuestas = iter([leer("acOfertarCita"), leer("acVerificarCita")])
+    servidor.paginas["acVerificarCita"] = lambda: next(respuestas)
+    r, _ = banco.reservar(servidor, al_sondear=Persona(escribe=(1, 3), envia=True))
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert servidor.documentos() == RECORRIDO + RESERVA[:3] + [("POST", "/icpplus/acVerificarCita")] + RESERVA[3:]
+
+
+def test_aviso_que_falla_no_para_la_reserva(banco: Banco) -> None:
+    def avisar_roto(_: reserva.ResultadoReserva) -> None:
+        raise RuntimeError("ntfy caído")
+
+    r, _ = banco.reservar(Servidor(hay_cita="burgos"), avisar=avisar_roto)
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+
+
+def test_pagina_inesperada_durante_la_espera_para(banco: Banco) -> None:
+    servidor = Servidor(hay_cita="burgos")
+
+    def a_otra_pagina(pagina: sync_api.Page) -> None:
+        pagina.evaluate("document.procedimientos.action = 'acOtraPagina'; document.procedimientos.submit()")
+
+    r, c = banco.reservar(servidor, al_sondear=a_otra_pagina)
+    assert r.estado == reserva.PARADA and not r.confirmada
+    assert r.motivo == "navegación fuera de la lista cerrada"
+    assert c.violaciones and "acOtraPagina" in c.violaciones[0]
+    assert ("POST", "/icpplus/acOtraPagina") not in servidor.documentos()
+
+
+def test_la_espera_no_cuenta_para_max_s(banco: Banco) -> None:
+    """Con max_s de 60 s y una persona que tarda «10 minutos» (reloj falso), se reserva."""
+    ahora = [0.0]
+
+    def reloj() -> float:
+        return ahora[0]
+
+    class PersonaLenta(Persona):  # escribe en la 1.ª lectura; el watcher envía en la 2.ª
+        def __call__(self, pagina: sync_api.Page) -> None:
+            ahora[0] += 600.0  # cada lectura «dura» 10 min
+            super().__call__(pagina)
+
+    r, _ = banco.reservar(
+        Servidor(hay_cita="burgos"), max_s=60, espera_persona_s=3600, reloj=reloj, al_sondear=PersonaLenta()
+    )
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.espera_persona_s is not None and r.espera_persona_s >= 600
+
+
+def test_captcha_mal_escrito_el_watcher_vuelve_a_enviar(banco: Banco) -> None:
+    """El watcher envía, ICP repinta el paso 3 con el campo vacío, la persona escribe otro
+    CAPTCHA y el watcher vuelve a enviar."""
+    servidor = Servidor(hay_cita="burgos")
+    respuestas = iter([leer("acOfertarCita"), leer("acVerificarCita")])
+    servidor.paginas["acVerificarCita"] = lambda: next(respuestas)
+    persona = Persona(escribe=(1, 4))
+    r, _ = banco.reservar(servidor, al_sondear=persona)
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.envios_paso3 == 2
+    assert servidor.documentos().count(("POST", "/icpplus/acVerificarCita")) == 2
+
+
+class PersonaQueNoAcaba(Persona):
+    """Sigue escribiendo: cada lectura cambia el campo."""
+
+    def __call__(self, pagina: sync_api.Page) -> None:
+        self.lecturas += 1
+        pagina.fill("#captcha", "ABCD" + "x" * self.lecturas)
+
+
+def test_captcha_a_medio_escribir_no_se_envia(banco: Banco) -> None:
+    servidor = Servidor(hay_cita="burgos")
+    r, _ = banco.reservar(servidor, al_sondear=PersonaQueNoAcaba(), espera_persona_s=3.5)
+    assert (r.estado, r.motivo) == (reserva.PARADA, "nadie pasó el CAPTCHA a tiempo")
+    assert r.envios_paso3 == 0
+    assert servidor.documentos() == RECORRIDO + RESERVA[:2]
+
+
+def test_captcha_corto_no_se_envia(banco: Banco) -> None:
+    servidor = Servidor(hay_cita="burgos")
+    r, c = banco.reservar(servidor, al_sondear=Persona(texto="AB"), espera_persona_s=3.5)
+    assert r.estado == reserva.PARADA and r.envios_paso3 == 0
+    assert servidor.documentos() == RECORRIDO + RESERVA[:2]
+    assert c.pagina.input_value("#captcha") == "AB"  # lo de la persona, sin tocar
+
+
+def test_el_watcher_envia_lo_que_escribio_la_persona(banco: Banco) -> None:
+    servidor = Servidor(hay_cita="burgos")
+    r, _ = banco.reservar(servidor, al_sondear=Persona(texto="x7Kp2"))
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert "txtCaptcha=x7Kp2" in campos(servidor, "/acVerificarCita")

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 from cita_watcher.icp import urls
 
-from .fixtures_icp import FIXTURES, RESERVA_SINTETICA, con_titular, leer, leer_reserva
+from .fixtures_icp import FIXTURES, RESERVA_REAL, RESERVA_SINTETICA, con_titular, con_titular_si_hay, leer, leer_reserva
 
 JS = FIXTURES / "js"
 RECARGA = "<script>setTimeout(function () { location.reload(); }, 50);</script></head>"
@@ -55,9 +55,12 @@ class Servidor:
         if hay_cita:
             clave = "acCitar_hay_cita" if hay_cita == "burgos" else "acCitar_hay_cita_badajoz"
             self.paginas["acCitar"] = lambda: con_titular(clave)
-        # reserva: página de la reserva → fichero de reserva-sintetica/ (por defecto, todas).
-        # Una cadena que empieza por «<» se sirve tal cual (páginas a medida del test).
+        # reserva: página de la reserva → fichero de reserva-sintetica/. Por defecto, las
+        # reales (07 y 08, con el titular ficticio) y las sintéticas (09 y 10). Una cadena
+        # que empieza por «<» se sirve tal cual (páginas a medida del test).
         if hay_cita or reserva is not None:
+            for p in RESERVA_REAL:
+                self.paginas[p] = lambda p=p: con_titular_si_hay(p)
             for pagina, fichero in {**RESERVA_SINTETICA, **(reserva or {})}.items():
                 self.paginas[pagina] = (
                     (lambda f=fichero: f) if fichero.lstrip().startswith("<") else (lambda f=fichero: leer_reserva(f))

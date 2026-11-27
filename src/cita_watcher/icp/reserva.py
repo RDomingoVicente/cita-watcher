@@ -8,12 +8,28 @@ Verificación contra ICP real:
 - Paso 1 (acCitar con cita → acVerFormulario): **verificado** (fixtures 06c y 06d):
   `select#idSede` con las oficinas y `#btnSiguiente`, cuyo `enviar()` manda el
   formulario a acVerFormulario.
-- Pasos 2 a 5: **NO VERIFICADOS**. Los nombres de página y de campo son los que se
-  conocen públicamente del flujo de ICP; nadie los ha visto en este proyecto:
-    2. acVerFormulario: `#txtTelefonoCitado`, `#emailUNO`, `#emailDOS` → `#btnSiguiente`.
-    3. acOfertarCita: radios `#rdbCita1`, `#rdbCita2`… → el primero → `#btnSiguiente`.
-    4. acVerificarCita: casillas `#chkTotal` y `#enviarCorreo` → `#btnConfirmar`.
-    5. acGrabarCita: justificante con el localizador.
+- Paso 2 (acVerFormulario): **verificado** contra ICP real el 25/11/2026 (HAY_CITA en
+  Badajoz): `#txtTelefonoCitado`, `#emailUNO` (name txtMailCitado), `#emailDOS` →
+  `#btnSiguiente` (`enviar()`) → acOfertarCita.
+- Paso 3 (acOfertarCita): **página verificada** el 25/11/2026: radios `#cita1..3`
+  (name `rdbCita`), «CITA 1 Día : dd/mm/aaaa Hora : HH:MM», `#fechaSeleccionada`,
+  `#txtHora` y un **CAPTCHA de imagen** (`#captcha`, name txtCaptcha). «Siguiente»
+  (`envia()`) abre un diálogo jQuery («VAS A RESERVAR LA CITA SELECCIONADA», Sí/No) y
+  «Sí» envía el formulario a acVerificarCita.
+  **Relevo** (decisión del usuario, 27/11/2026): el watcher marca el primer hueco, pone
+  el cursor en el CAPTCHA, avisa (ntfy, botón a noVNC) y espera a que la persona lo
+  escriba. Cuando `#captcha` tiene al menos `reserva.captcha_min_caracteres` y no cambia
+  durante `reserva.captcha_quieto_s`, pulsa él «Siguiente» y el «Sí» del diálogo jQuery
+  (`.jconfirm-buttons button`, visto en la cita real del 27/11/2026, en la que quedó
+  fuera de la pantalla de noVNC). La persona también puede pulsarlos. El CAPTCHA nunca lo
+  escribe ni lo resuelve el watcher (CLAUDE.md). ICP da 5 minutos («DISPONES DE 5
+  MINUTOS…», 27/11/2026): `reserva.espera_persona_s` = 300; no cuenta para
+  `reserva.max_s`.
+- Pasos 4 y 5: **verificados** en la primera reserva completa (27/11/2026, Badajoz):
+    4. acVerificarCita: casillas `#chkTotal` y `#enviarCorreo` → `#btnConfirmar`
+       (`envia()` envía a acGrabarCita, sin diálogo). Fixture 09.
+    5. acGrabarCita: justificante con el localizador (reconocido).
+  Si no cuadran, se para y la persona termina en noVNC.
 
 Reglas:
 
@@ -62,6 +78,17 @@ log = logging.getLogger(__name__)
 TIEMPO_NAVEGACION_MS = 45_000
 ESPERA_CARGA_S = 15.0
 SONDEO_MS = 250
+SONDEO_RELEVO_MS = 1000  # lectura de la página (sin red) mientras espera a la persona
+ESPERA_PERSONA_S = 300.0  # por defecto; el valor real sale de reserva.espera_persona_s
+CAPTCHA_QUIETO_S = 3.0  # por defecto; reserva.captcha_quieto_s
+CAPTCHA_MIN_CARACTERES = 4  # por defecto; reserva.captcha_min_caracteres
+ESPERA_DIALOGO_MS = 5_000  # aparición del diálogo jQuery tras «Siguiente»
+# Botón «Sí» del diálogo de jquery-confirm 3.3.4 (button.btn dentro de .jconfirm-buttons).
+SELECTOR_BOTONES_DIALOGO = ".jconfirm-buttons button"
+# Barra de cookies de ICP (cookielawinfo.js): fija abajo, puede tapar el hueco o
+# «Siguiente». «Acepto» hace preventDefault y guarda una cookie: no navega.
+SELECTOR_ACEPTO_COOKIES = "#cookie_action_close_header"
+PATRON_SI = re.compile(r"^\s*S[ií]\s*$")
 
 RESERVADA = "RESERVADA"  # se llegó a la página final y se reconoce el justificante
 PARADA = "PARADA"  # se paró antes de confirmar: la sesión queda para la persona
@@ -72,10 +99,18 @@ EMAIL_FICTICIO = "prueba@example.invalid"
 
 # Campos que el watcher sabe rellenar o que ICP pone en todas las páginas. Cualquier otro
 # campo de texto visible (p. ej. un código por SMS) para la reserva.
-CAMPOS_CONOCIDOS = {"txtTelefonoCitado", "emailUNO", "emailDOS"}
+# Paso 3: `fechaSeleccionada` (buscar otras horas) y `captcha` se dejan como están: el
+# CAPTCHA lo escribe la persona.
+CAMPOS_CONOCIDOS = {"txtTelefonoCitado", "emailUNO", "emailDOS", "fechaSeleccionada", "captcha"}
 TIPOS_TEXTO = {"text", "tel", "email", "number", "password", ""}
 
-PATRON_RADIO_CITA = re.compile(r"^rdbCita(\d+)$")
+PATRON_RADIO_CITA = re.compile(r"^cita(\d+)$")  # name="rdbCita" (verificado 25/11/2026)
+NOMBRE_RADIO_CITA = "rdbCita"
+# «CITA 1 Día : 08/01/2027 Hora : 11:45» (verificado 25/11/2026).
+PATRON_HUECO = re.compile(
+    r"CITA\s*(\d+)\s*D[ií]a\s*:\s*(\d{2})/(\d{2})/(\d{4})\s*Hora\s*:\s*([01]\d|2[0-3]):([0-5]\d)",
+    re.IGNORECASE,
+)
 PATRON_FECHA = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})\b")
 PATRON_HORA = re.compile(r"\b([01]\d|2[0-3]):([0-5]\d)\b")
 # NO VERIFICADO: cómo llama ICP al localizador en el justificante.
@@ -122,6 +157,9 @@ class ResultadoReserva:
     html: dict[str, str] = field(default_factory=dict)  # paso → HTML ofuscado (pasos 1 a 4)
     detalle: dict[str, Any] = field(default_factory=dict)
     confirmada: bool = False  # se pulsó «Confirmar» (la cita puede existir aunque no se reconozca)
+    relevo: bool = False  # se esperó a la persona en el paso 3 (CAPTCHA)
+    envios_paso3: int = 0  # veces que el watcher pulsó «Siguiente» + «Sí» tras el CAPTCHA
+    espera_persona_s: float | None = None  # cuánto tardó (o hasta cuándo se esperó)
 
     @property
     def duracion_s(self) -> float:
@@ -157,8 +195,16 @@ class Reserva:
         *,
         nombre: str,
         max_s: float,
+        espera_persona_s: float = ESPERA_PERSONA_S,
+        captcha_quieto_s: float = CAPTCHA_QUIETO_S,
+        captcha_min_caracteres: int = CAPTCHA_MIN_CARACTERES,
+        avisar: Callable[[ResultadoReserva], None] | None = None,
+        al_sondear: Callable[[Page], None] | None = None,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
+        """`avisar`: se llama una vez al empezar a esperar a la persona (paso 3), con el
+        resultado parcial (hueco, oficina). `al_sondear`: solo para tests (simula a la
+        persona en cada lectura de la página durante la espera)."""
         self.cliente = cliente
         self.contacto = contacto
         self.movil = movil_icp(contacto.movil)
@@ -166,9 +212,16 @@ class Reserva:
         self.dir_citas = dir_citas
         self.nombre = nombre  # de la búsqueda (para el directorio del justificante)
         self.max_s = max_s
+        self.espera_persona_s = espera_persona_s
+        self.captcha_quieto_s = captcha_quieto_s
+        self.captcha_min_caracteres = captcha_min_caracteres
+        self.avisar = avisar
+        self.al_sondear = al_sondear
         self.reloj = reloj
         self.html: dict[str, str] = {}
-        self.paso: str | None = None
+        self.paso: str | None = None  # última página comprobada y completada
+        self.en_pagina: str | None = None  # página que se estaba comprobando o esperando
+        self.radio_hueco: str | None = None  # id del radio del primer hueco (paso 3)
         self.limite = 0.0
         self.dialogos: list[str] = []
 
@@ -192,14 +245,14 @@ class Reserva:
             r.detalle.update(p.detalle)
             if r.confirmada:
                 r.estado = SIN_CONFIRMACION
-            log.warning("reserva %s en %s: %s", r.estado, self.paso, p.motivo)
+            log.warning("reserva %s en %s: %s", r.estado, self.en_pagina or self.paso, p.motivo)
         except ErrorPlaywright as exc:
             primera = (exc.message or "").strip().splitlines()[:1]
             r.motivo = "error del navegador"
             r.detalle["mensaje_error"] = self._limpio(primera[0][:300]) if primera else None
             if r.confirmada:
                 r.estado = SIN_CONFIRMACION
-            log.warning("reserva %s en %s: %s", r.estado, self.paso, r.motivo)
+            log.warning("reserva %s en %s: %s", r.estado, self.en_pagina or self.paso, r.motivo)
         finally:
             try:
                 pagina.remove_listener("dialog", self._dialogo)
@@ -210,6 +263,8 @@ class Reserva:
         if self.dialogos:
             r.detalle["dialogos"] = list(self.dialogos)
         r.paso = self.paso
+        if r.estado != RESERVADA and self.en_pagina and self.en_pagina != self.paso:
+            r.detalle["parada_en"] = self.en_pagina
         r.html = dict(self.html)
         r.fin = datetime.now(UTC)
         log.info("reserva: %s en %s (%.1f s)", r.estado, r.paso, r.duracion_s)
@@ -219,6 +274,7 @@ class Reserva:
     def _paso1(self, pagina: Page, oficina: str | None, r: ResultadoReserva) -> None:
         """acCitar con cita → acVerFormulario. VERIFICADO (06c, 06d)."""
         p = self._actual(pagina, "acCitar", 1)
+        self._aceptar_cookies(pagina)
         valores = [v for v, _ in cl.oficinas(p)]
         if not valores:
             raise _Parada("acCitar sin oficinas")
@@ -232,6 +288,7 @@ class Reserva:
     def _paso2(self, pagina: Page) -> None:
         """acVerFormulario: teléfono y correo (dos veces). NO VERIFICADO."""
         p = self._actual(pagina, "acVerFormulario", 2)
+        self._aceptar_cookies(pagina)
         self._exigir(p, "txtTelefonoCitado", "emailUNO", "emailDOS", "btnSiguiente")
         self._sin_campos_desconocidos(p)
         pagina.fill("#txtTelefonoCitado", self.movil)
@@ -241,22 +298,128 @@ class Reserva:
         self._navegar(pagina, lambda: pagina.click("#btnSiguiente"), "acOfertarCita")
 
     def _paso3(self, pagina: Page, r: ResultadoReserva) -> None:
-        """acOfertarCita: el primer hueco. NO VERIFICADO."""
-        p = self._actual(pagina, "acOfertarCita", 3)
+        """acOfertarCita: marca el primer hueco y espera a la persona (CAPTCHA).
+
+        Página verificada el 25/11/2026. El watcher no pulsa «Siguiente» ni el «Sí» del
+        diálogo jQuery: lo hace la persona tras escribir el CAPTCHA."""
+        p = self._actual(pagina, "acOfertarCita", 3, captcha_permitido=True)
         radios = sorted(
             (int(m.group(1)), id_)
-            for id_ in p.elementos
-            if (m := PATRON_RADIO_CITA.match(id_)) and p.elementos[id_].get("type", "").lower() == "radio"
+            for id_, a in p.elementos.items()
+            if (m := PATRON_RADIO_CITA.match(id_))
+            and a.get("type", "").lower() == "radio"
+            and a.get("name") == NOMBRE_RADIO_CITA
         )
         if not radios:
-            raise _Parada("acOfertarCita sin huecos rdbCita*")
+            raise _Parada("acOfertarCita sin huecos (radios rdbCita)")
         self._exigir(p, "btnSiguiente")
         self._sin_campos_desconocidos(p)
         primero = radios[0][1]
-        r.hueco, r.fecha, r.hora = self._hueco(p)
+        self.radio_hueco = primero
+        r.hueco, r.fecha, r.hora = self._hueco(p, radios[0][0])
+        self._aceptar_cookies(pagina)
         pagina.check(f"#{primero}")
-        self.cliente.pausa()
-        self._navegar(pagina, lambda: pagina.click("#btnSiguiente"), "acVerificarCita")
+        if "captcha" in p.elementos:
+            pagina.focus("#captcha")
+        self._relevo(pagina, r)
+
+    def _relevo(self, pagina: Page, r: ResultadoReserva) -> None:
+        """Espera a que la persona escriba el CAPTCHA (noVNC). Lee la página cada segundo
+        (sin recargas ni red) mientras sea el «Paso 3 de 5»; si el CAPTCHA está escrito y
+        quieto, pulsa «Siguiente» y «Sí» (una vez por valor escrito). Si ICP vuelve a
+        pintar el paso 3 (CAPTCHA erróneo), el campo llega vacío y se espera otra vez. En
+        cuanto la página deja de ser el paso 3, sigue; el paso 4 comprueba lo que llegue."""
+        r.relevo = True
+        self.en_pagina = "acOfertarCita (esperando a la persona)"
+        log.warning(
+            "reserva: hueco %s marcado; esperando a la persona (CAPTCHA) hasta %.0f s",
+            r.hueco or "?", self.espera_persona_s,
+        )
+        if self.avisar is not None:
+            try:
+                self.avisar(r)
+            except Exception as exc:  # noqa: BLE001 (el aviso no puede parar la reserva)
+                log.error("reserva: el aviso a la persona falló (%s)", type(exc).__name__)
+        inicio = self.reloj()
+        limite = inicio + self.espera_persona_s
+        visto: str | None = None  # último valor leído de #captcha
+        visto_desde = inicio
+        enviado: str | None = None  # valor con el que ya se pulsó «Siguiente»
+        try:
+            while True:
+                if self.al_sondear is not None:
+                    self.al_sondear(pagina)
+                if self.cliente.detenido:
+                    raise _Parada("navegación fuera de la lista cerrada", esperada="acVerificarCita")
+                actual = urls.pagina(pagina.url, reserva=True)
+                if actual not in ("acOfertarCita", "acVerificarCita"):
+                    raise _Parada("página inesperada durante la espera", url=urls.resumen(pagina.url))
+                p = self._contenido(pagina)  # None mientras navega
+                if p is not None and not p.challenge_f5 and "Paso 3 de 5" not in p.texto:
+                    break
+                if p is not None and "Paso 3 de 5" in p.texto:
+                    valor = self._valor_captcha(pagina)
+                    if valor == "":
+                        enviado = None  # página repintada (CAPTCHA erróneo): el siguiente valor vale
+                    if valor != visto:
+                        visto, visto_desde = valor, self.reloj()
+                    elif (
+                        valor
+                        and valor != enviado
+                        and len(valor.strip()) >= self.captcha_min_caracteres
+                        and self.reloj() - visto_desde >= self.captcha_quieto_s
+                    ):
+                        enviado = valor
+                        self._enviar_paso3(pagina, r)
+                if self.reloj() >= limite:
+                    raise _Parada("nadie pasó el CAPTCHA a tiempo", espera_persona_s=self.espera_persona_s)
+                pagina.wait_for_timeout(SONDEO_RELEVO_MS)
+        finally:
+            r.espera_persona_s = round(self.reloj() - inicio, 1)
+            self.limite += self.reloj() - inicio  # la espera no cuenta para reserva.max_s
+        log.warning("reserva: la persona pasó el paso 3 en %.0f s", r.espera_persona_s)
+        self._esperar_carga(pagina)
+
+    def _aceptar_cookies(self, pagina: Page) -> None:
+        """«Acepto» en la barra de cookies si está visible (no navega). Si falla, se sigue:
+        la comprobación de cada clic dirá si algo queda tapado."""
+        try:
+            boton = pagina.locator(SELECTOR_ACEPTO_COOKIES)
+            if boton.count() and boton.first.is_visible():
+                boton.first.click(timeout=3_000)
+                log.info("reserva: barra de cookies aceptada")
+        except ErrorPlaywright:
+            log.info("reserva: no se pudo cerrar la barra de cookies")
+
+    def _valor_captcha(self, pagina: Page) -> str | None:
+        """Lo escrito en #captcha (solo lectura; None si no se puede leer, p. ej. navegando)."""
+        try:
+            return pagina.input_value("#captcha", timeout=1_000)
+        except ErrorPlaywright:
+            return None
+
+    def _enviar_paso3(self, pagina: Page, r: ResultadoReserva) -> None:
+        """«Siguiente» y el «Sí» del diálogo jQuery, con el CAPTCHA que escribió la persona.
+        Si algo falla no se reintenta con el mismo valor: la persona puede pulsarlos."""
+        r.envios_paso3 += 1
+        log.warning("reserva: CAPTCHA escrito; pulsando «Siguiente» y «Sí» (envío %d)", r.envios_paso3)
+        try:
+            # Tras un CAPTCHA erróneo ICP repinta el paso 3 sin hueco marcado (envia() pediría
+            # elegir una cita en vez de abrir el diálogo): se vuelve a marcar el primero.
+            if self.radio_hueco and not pagina.is_checked(f"#{self.radio_hueco}", timeout=1_000):
+                pagina.check(f"#{self.radio_hueco}", timeout=ESPERA_DIALOGO_MS)
+            pagina.click("#btnSiguiente", timeout=ESPERA_DIALOGO_MS)
+            si = pagina.locator(SELECTOR_BOTONES_DIALOGO).filter(has_text=PATRON_SI)
+            si.first.wait_for(state="visible", timeout=ESPERA_DIALOGO_MS)
+            # Sin esperar a la navegación: la espera la hace el bucle de _relevo, que ve
+            # llegar el paso 4 (con ICP lento, esperar aquí daría un error falso).
+            si.first.click(timeout=ESPERA_DIALOGO_MS, no_wait_after=True)
+        except ErrorPlaywright as exc:
+            primera = (exc.message or "").strip().splitlines()[:1]
+            log.warning(
+                "reserva: no se pudo pulsar «Siguiente»/«Sí» (%s); la persona puede hacerlo",
+                self._limpio(primera[0][:200]) if primera else "sin detalle",
+            )
 
     def _paso4(self, pagina: Page, r: ResultadoReserva) -> None:
         """acVerificarCita: conformidad y «Confirmar». NO VERIFICADO.
@@ -264,6 +427,7 @@ class Reserva:
         Desde el clic en «Confirmar», lo que llega es el justificante: no se ofusca y va a
         citas/. Si no se reconoce, SIN_CONFIRMACION (la cita puede existir)."""
         p = self._actual(pagina, "acVerificarCita", 4)
+        self._aceptar_cookies(pagina)
         self._exigir(p, "chkTotal", "btnConfirmar")
         self._sin_campos_desconocidos(p)
         pagina.check("#chkTotal")
@@ -294,8 +458,12 @@ class Reserva:
         log.warning("reserva: cita RESERVADA (localizador %s)", "visto" if r.localizador else "no reconocido")
 
     # -- auxiliares --------------------------------------------------------------
-    def _actual(self, pagina: Page, esperada: str, numero: int) -> Pagina:
-        """La página en la que estamos, comprobada: URL, estado y «Paso N de 5»."""
+    def _actual(self, pagina: Page, esperada: str, numero: int, captcha_permitido: bool = False) -> Pagina:
+        """La página en la que estamos, comprobada: URL, estado y «Paso N de 5».
+
+        `captcha_permitido`: solo en el paso 3, donde el CAPTCHA es parte de la página
+        (lo escribe la persona)."""
+        self.en_pagina = esperada
         self._tiempo()
         if self.cliente.detenido:
             raise _Parada("navegación fuera de la lista cerrada", esperada=esperada)
@@ -307,9 +475,10 @@ class Reserva:
         if actual != esperada:
             raise _Parada("página inesperada", esperada=esperada, url=urls.resumen(pagina.url))
         c = cl.clasificar(p, esperada)
-        if c.estado in (cl.WAF_RECHAZO, cl.CAPTCHA, cl.SESION_CADUCADA, cl.ERROR_ICP):
+        paradas = {cl.WAF_RECHAZO, cl.SESION_CADUCADA, cl.ERROR_ICP} | (set() if captcha_permitido else {cl.CAPTCHA})
+        if c.estado in paradas:
             raise _Parada(f"{c.estado} en la reserva", estado=c.estado, mensaje=self._limpio(c.mensaje or ""))
-        if p.captcha_visible:
+        if p.captcha_visible and not captcha_permitido:
             raise _Parada("CAPTCHA en la reserva", estado=cl.CAPTCHA)
         if f"Paso {numero} de 5" not in p.texto:
             raise _Parada(f"sin «Paso {numero} de 5»", esperada=esperada)
@@ -339,8 +508,17 @@ class Reserva:
         if desconocidos:
             raise _Parada("campo de texto desconocido (¿código por SMS?)", campos=desconocidos)
 
-    def _hueco(self, p: Pagina) -> tuple[str | None, date | None, hora_t | None]:
-        """Primera fecha y hora del texto de la página (NO VERIFICADO)."""
+    def _hueco(self, p: Pagina, numero: int | None = None) -> tuple[str | None, date | None, hora_t | None]:
+        """Fecha y hora del hueco `numero` («CITA N Día : … Hora : …», verificado el
+        25/11/2026); si no aparece, la primera fecha y hora del texto (NO VERIFICADO)."""
+        for m in PATRON_HUECO.finditer(p.texto):
+            if numero is None or int(m.group(1)) == numero:
+                try:
+                    fecha = date(int(m.group(4)), int(m.group(3)), int(m.group(2)))
+                except ValueError:
+                    break
+                hora = hora_t(int(m.group(5)), int(m.group(6)))
+                return f"{m.group(2)}/{m.group(3)}/{m.group(4)} {m.group(5)}:{m.group(6)}", fecha, hora
         mf, mh = PATRON_FECHA.search(p.texto), PATRON_HORA.search(p.texto)
         fecha = hora = None
         if mf:

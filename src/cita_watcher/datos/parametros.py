@@ -37,6 +37,9 @@ NOMBRES = (
     "error_icp.umbral",
     "reserva.automatica",
     "reserva.max_s",
+    "reserva.espera_persona_s",
+    "reserva.captcha_quieto_s",
+    "reserva.captcha_min_caracteres",
 )
 
 
@@ -56,6 +59,9 @@ class Parametros:
     error_icp_umbral: int
     reserva_automatica: bool
     reserva_max_s: float
+    reserva_espera_persona_s: float
+    reserva_captcha_quieto_s: float
+    reserva_captcha_min_caracteres: int
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -102,6 +108,9 @@ class Parametros:
             error_icp_umbral=numero("error_icp.umbral", 1, entero=True),
             reserva_automatica=booleano("reserva.automatica"),
             reserva_max_s=numero("reserva.max_s", 30),
+            reserva_espera_persona_s=numero("reserva.espera_persona_s", 60),
+            reserva_captcha_quieto_s=numero("reserva.captcha_quieto_s", 1),
+            reserva_captcha_min_caracteres=numero("reserva.captcha_min_caracteres", 1, entero=True),
         )
 
 

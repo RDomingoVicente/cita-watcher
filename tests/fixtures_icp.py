@@ -20,6 +20,13 @@ FICHEROS = {
     # acCitar real CON cita (24-25/11/2026): «Paso 1 de 5», select#idSede y «Siguiente».
     "acCitar_hay_cita": "06c-acCitar-hay-cita.html",
     "acCitar_hay_cita_badajoz": "06d-acCitar-hay-cita-badajoz.html",
+    # Pasos 2 y 3 de la reserva, REALES (HAY_CITA en Badajoz, 25/11/2026), ofuscados.
+    # 07: teléfono y correo (con línea de identidad). 08: los 3 huecos y el CAPTCHA.
+    "acVerFormulario": "07-acVerFormulario.html",
+    "acOfertarCita": "08-acOfertarCita.html",
+    # Paso 4 REAL (primera reserva completa, 27/11/2026), ofuscado: chkTotal, enviarCorreo,
+    # btnConfirmar (envia() → acGrabarCita, sin diálogo). Sin línea de identidad.
+    "acVerificarCita": "09-acVerificarCita.html",
     "challenge_f5": "f5-challenge-tspd.html",
     # Cargador de F5 visto en ICP real (fase 1 de prueba_icp_real.py, 22/11/2026): DOM
     # tras ejecutar los scripts, ya ofuscado y sin datos personales.
@@ -32,12 +39,12 @@ NOMBRE = "Zacarías Quintanilla Ébano"
 MOVIL = "612345678"
 EMAIL = "ficticio@ejemplo.test"
 
-# Pasos 2 a 5 de la reserva: páginas SINTÉTICAS (inventadas, no vistas en ICP real).
+# Pasos 2 a 4 de la reserva: páginas reales (FICHEROS). Paso 5 (justificante): SINTÉTICO;
+# la página real lleva datos personales y solo se guarda sin ofuscar en citas/. La
+# variante con código por SMS (09b) también es sintética.
+RESERVA_REAL = ("acVerFormulario", "acOfertarCita", "acVerificarCita")
 RESERVA = FIXTURES / "reserva-sintetica"
 RESERVA_SINTETICA = {
-    "acVerFormulario": "07-acVerFormulario.html",
-    "acOfertarCita": "08-acOfertarCita.html",
-    "acVerificarCita": "09-acVerificarCita.html",
     "acGrabarCita": "10-acGrabarCita.html",
 }
 
@@ -54,6 +61,22 @@ def leer_reserva(fichero: str) -> str:
 
 def leer(pagina: str) -> str:
     return (FIXTURES / FICHEROS[pagina]).read_text(encoding="utf-8")
+
+
+# Sustitutos que icp/reserva.py pone al guardar el móvil y el correo del titular.
+MOVIL_GUARDADO = "600000000"
+EMAIL_GUARDADO = "prueba@example.invalid"
+
+
+def con_titular_si_hay(pagina: str) -> str:
+    """Como con_titular, pero deja la página tal cual si no tiene línea de identidad. Si la
+    página real se guardó con el contacto sustituido (paso 4), vuelve a poner el del
+    titular ficticio: así los tests comprueban que se quita al guardar."""
+    try:
+        html = con_titular(pagina)
+    except AssertionError:
+        html = leer(pagina)
+    return html.replace(MOVIL_GUARDADO, MOVIL).replace(EMAIL_GUARDADO, EMAIL)
 
 
 def con_titular(pagina: str, identidad: str | None = None) -> str:
