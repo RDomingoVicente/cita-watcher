@@ -144,8 +144,8 @@ sortea la escala (1, 1,25 o 1,5) y falsea `screenX/Y` y el marco de la ventana. 
 cálculo, sin escala, falló en real el 27/11/2026 (22:15 hora peninsular): «Ampliar» enseñaba
 «Buscar nuevas citas» y no la imagen. Medido sin red con `herramientas/medir_ventana.py`
 en las tres escalas: recorte correcto. Probado sin red (fixture 08 en Xvfb, otro navegador por noVNC):
-zona correcta y lo escrito, corregido y borrado en la caja llega igual a `#captcha`. Sin
-probar todavía en un móvil de verdad ni con una cita real.
+zona correcta y lo escrito, corregido y borrado en la caja llega igual a `#captcha`. Verificado
+en el móvil con una cita real el 28/11/2026 (ver abajo): «Ampliar» enseñó la imagen del CAPTCHA.
 
 En el paso 3 el watcher marca `#cita1`, pone el cursor en el CAPTCHA, avisa y **espera**
 leyendo la página mientras siga siendo el «Paso 3 de 5». **La persona solo escribe el
@@ -176,11 +176,20 @@ maximizada en 1920×1080, página de 1920×947 entera dentro. Además, el watche
 «Siguiente» y «Sí» tras el CAPTCHA, y pulsa «Acepto» en la barra de cookies de ICP (fija
 abajo; en la medición tapaba el radio del primer hueco).
 
+Tercera cita real con relevo (28/11/2026, 14:02 UTC, Badajoz), ya con `CITA_PANTALLA` y la
+zona con escala: **reservada de punta a punta desde el móvil**. Aviso ntfy, `captcha.html`
+con «Ampliar» (enseñó la imagen), la persona solo escribió el CAPTCHA y el watcher pulsó
+«Siguiente» y «Sí» solo (envío 1, 66 s tras el aviso); pasos 4 y 5 automáticos, justificante
+guardado. Verificados así el clic automático y el diálogo a 1920×1080. El mismo día, a las
+13:39 UTC, un hueco sin atender: a los 5 min «CITA PERDIDA», sesión cerrada y la búsqueda
+siguió vigilándose (volvió a dar HAY_CITA en la consulta siguiente). Sin ver todavía en real:
+el aviso «CAPTCHA INCORRECTO».
+
 Si la página no es la esperada, falta un elemento, aparece un campo de texto desconocido
 (código por SMS), un CAPTCHA fuera del paso 3, un mensaje de error, se agota
-`reserva.max_s` (sin contar la espera a la persona) o nadie pasa el CAPTCHA en
-`reserva.espera_persona_s`, la reserva **para** y la sesión queda para la persona, con
-aviso. Se espera además un SMS y un correo de ICP al titular con los datos de la cita.
+`reserva.max_s` (sin contar la espera a la persona), la reserva **para** y la sesión queda
+para la persona, con aviso. Si nadie pasa el CAPTCHA en `reserva.espera_persona_s`, la
+sesión se cierra (ver arriba, «CITA PERDIDA»). Se espera además un SMS y un correo de ICP al titular con los datos de la cita.
 
 ## Certificado de ICP
 

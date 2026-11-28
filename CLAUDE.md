@@ -34,14 +34,16 @@ Antes de cualquier cambio, leer:
   27/11/2026: perdida porque el diálogo «Sí» quedó fuera de la pantalla de Xvfb.
   Corregido con `CITA_PANTALLA` (pantalla de la huella = Xvfb, 1920x1080; medido sin red)
   y «Acepto» en la barra de cookies. Segunda cita real (15:00 UTC) reservada de punta a punta; la persona envió el
-  CAPTCHA desde el PC (en el móvil, teclado con el icono del panel de noVNC). Pendiente:
-  ver en real el clic automático en «Siguiente» y «Sí» y el diálogo a 1920x1080.
+  CAPTCHA desde el PC (en el móvil, teclado con el icono del panel de noVNC). Tercera
+  (28/11/2026, 14:02 UTC) reservada desde el móvil con `captcha.html`: «Ampliar» bien y
+  el watcher pulsó solo «Siguiente» y «Sí» (verificados el clic y el diálogo a 1920x1080).
   Página del móvil `captcha.html` (`herramientas/novnc-captcha.html`): caja de texto para
-  el CAPTCHA y «Ampliar» a la zona que mide el watcher (`zona.json`); probada sin red,
-  pendiente en el móvil. Si nadie escribe el CAPTCHA en 5 min: sesión cerrada, reserva
+  el CAPTCHA y «Ampliar» a la zona que mide el watcher (`zona.json`); verificada en el
+  móvil el 28/11/2026. Si nadie escribe el CAPTCHA en 5 min: sesión cerrada, reserva
   `cancelada`, aviso «CITA PERDIDA» y la búsqueda sigue vigilándose. Zona calculada con
   la escala de la huella (fallaba con escala 1,25: 27/11/2026); si ICP rechaza el
-  CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO».
+  CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO» (sin ver en real). «CITA PERDIDA» verificada en real el
+  28/11/2026.
 
 ## Estructura
 
