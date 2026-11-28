@@ -138,7 +138,12 @@ móvil, sin autocorrección) cuyas letras se mandan a Firefox como pulsaciones. 
 a la zona del CAPTCHA: en el paso 3 el watcher la centra en la página, mide su posición en
 la pantalla (solo números: `reserva.JS_ZONA_CAPTCHA`) y `recorrido.py` la deja en
 `zona.json` (`CITA_NOVNC_WEB`), que se borra al acabar la reserva. La página no lee ni
-rellena el CAPTCHA. Probado sin red (fixture 08 en Xvfb, otro navegador por noVNC):
+rellena el CAPTCHA. La zona se calcula con la posición real del área de la página
+(`mozInnerScreenX/Y`, en px CSS) × `devicePixelRatio`: la huella de invisible_playwright
+sortea la escala (1, 1,25 o 1,5) y falsea `screenX/Y` y el marco de la ventana. El primer
+cálculo, sin escala, falló en real el 27/11/2026 (22:15 hora peninsular): «Ampliar» enseñaba
+«Buscar nuevas citas» y no la imagen. Medido sin red con `herramientas/medir_ventana.py`
+en las tres escalas: recorte correcto. Probado sin red (fixture 08 en Xvfb, otro navegador por noVNC):
 zona correcta y lo escrito, corregido y borrado en la caja llega igual a `#captcha`. Sin
 probar todavía en un móvil de verdad ni con una cita real.
 
@@ -146,8 +151,19 @@ En el paso 3 el watcher marca `#cita1`, pone el cursor en el CAPTCHA, avisa y **
 leyendo la página mientras siga siendo el «Paso 3 de 5». **La persona solo escribe el
 CAPTCHA**: cuando `#captcha` tiene al menos `reserva.captcha_min_caracteres` (4) y no
 cambia en `reserva.captcha_quieto_s` (3 s), el watcher pulsa «Siguiente» y «Sí» (una vez
-por valor). Si el CAPTCHA era erróneo, ICP vuelve a pintar el paso 3 con el campo vacío y
-se espera otro. ICP da **5 minutos** (`reserva.espera_persona_s` = 300).
+por valor). Si el CAPTCHA era erróneo, ICP vuelve a pintar el paso 3 con el campo vacío
+y un CAPTCHA nuevo (visto en real el 27/11/2026). El watcher lo detecta porque cambia
+`performance.timeOrigin`, el documento es otro. Entonces pone el foco en el campo, mide
+otra vez la zona, reescribe `zona.json` y avisa «CAPTCHA INCORRECTO» con botón
+(`captchas_rechazados`). Después espera otro CAPTCHA dentro del mismo plazo. ICP da **5 minutos** (`reserva.espera_persona_s` = 300).
+
+Si nadie escribe el CAPTCHA en ese tiempo (`reserva.MOTIVO_SIN_CAPTCHA`), ICP ya ha
+soltado el hueco y no hay nada que terminar a mano: la reserva queda `cancelada` en
+`sesion_reserva`, se cierra la sesión (su Firefox ya no tapa a las demás búsquedas en
+noVNC), la búsqueda vuelve a vigilarse y el aviso es «CITA PERDIDA» (prioridad 4, sin
+botón). Las demás paradas siguen dejando la sesión abierta para la persona (27/11/2026:
+tras una parada por tiempo, el Firefox de Burgos con «no hay citas» quedó encima del de
+Badajoz y Badajoz dejó de vigilarse hasta reiniciar).
 
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de

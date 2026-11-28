@@ -88,6 +88,9 @@ SELECTOR_BOTONES_DIALOGO = ".jconfirm-buttons button"
 # Barra de cookies de ICP (cookielawinfo.js): fija abajo, puede tapar el hueco o
 # «Siguiente». «Acepto» hace preventDefault y guarda una cookie: no navega.
 SELECTOR_ACEPTO_COOKIES = "#cookie_action_close_header"
+# Parada porque nadie escribió el CAPTCHA en reserva.espera_persona_s: ICP ya ha soltado el
+# hueco (sus 5 min). recorrido.py cierra la sesión y sigue vigilando (27/11/2026).
+MOTIVO_SIN_CAPTCHA = "nadie pasó el CAPTCHA a tiempo"
 # Zona del CAPTCHA (imagen y campo) en la pantalla: centra la imagen en la página y
 # devuelve su rectángulo, unido al del campo, en px de pantalla. Solo lee posiciones:
 # no toca el campo ni la imagen. El marco de la ventana se reparte como en Firefox
@@ -99,9 +102,20 @@ JS_ZONA_CAPTCHA = """() => {
   const cajas = [img, document.querySelector('#captcha')].filter(Boolean).map(e => e.getBoundingClientRect());
   const izq = Math.min(...cajas.map(c => c.left)), arr = Math.min(...cajas.map(c => c.top));
   const der = Math.max(...cajas.map(c => c.right)), aba = Math.max(...cajas.map(c => c.bottom));
+  const margen = 12;
+  if (Number.isFinite(window.mozInnerScreenX) && Number.isFinite(window.mozInnerScreenY)) {
+    // Firefox: posición del área de la página en la pantalla, en px CSS; × escala = px de
+    // Xvfb. La huella sortea la escala (1 o 1,25) y falsea screenX/Y y el marco de la ventana.
+    const escala = window.devicePixelRatio || 1;
+    return {
+      x: Math.max(0, Math.round((window.mozInnerScreenX + izq) * escala - margen)),
+      y: Math.max(0, Math.round((window.mozInnerScreenY + arr) * escala - margen)),
+      ancho: Math.round((der - izq) * escala + 2 * margen),
+      alto: Math.round((aba - arr) * escala + 2 * margen),
+    };
+  }
   const lado = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
   const techo = Math.max(0, window.outerHeight - window.innerHeight - lado);
-  const margen = 12;
   return {
     x: Math.round(window.screenX + lado + izq - margen),
     y: Math.round(window.screenY + techo + arr - margen),
@@ -109,6 +123,8 @@ JS_ZONA_CAPTCHA = """() => {
     alto: Math.round(aba - arr + 2 * margen),
   };
 }"""
+JS_DOCUMENTO = "() => performance.timeOrigin"  # cambia con cada página nueva (solo lectura)
+JS_ESTADO_CARGA = "() => document.readyState"
 PATRON_SI = re.compile(r"^\s*S[ií]\s*$")
 
 RESERVADA = "RESERVADA"  # se llegó a la página final y se reconoce el justificante
@@ -180,6 +196,7 @@ class ResultadoReserva:
     confirmada: bool = False  # se pulsó «Confirmar» (la cita puede existir aunque no se reconozca)
     relevo: bool = False  # se esperó a la persona en el paso 3 (CAPTCHA)
     envios_paso3: int = 0  # veces que el watcher pulsó «Siguiente» + «Sí» tras el CAPTCHA
+    captchas_rechazados: int = 0  # veces que ICP volvió a pintar el paso 3 (CAPTCHA erróneo)
     espera_persona_s: float | None = None  # cuánto tardó (o hasta cuándo se esperó)
     # Posición del CAPTCHA en la pantalla de Xvfb (x, y, ancho, alto, en px): para que la
     # página del móvil (herramientas/novnc-captcha.html) amplíe esa zona. Solo números.
@@ -226,8 +243,9 @@ class Reserva:
         al_sondear: Callable[[Page], None] | None = None,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
-        """`avisar`: se llama una vez al empezar a esperar a la persona (paso 3), con el
-        resultado parcial (hueco, oficina). `al_sondear`: solo para tests (simula a la
+        """`avisar`: se llama al empezar a esperar a la persona (paso 3), con el resultado
+        parcial (hueco, oficina, zona), y otra vez cada vez que ICP rechaza el CAPTCHA
+        (`captchas_rechazados` > 0, zona medida de nuevo). `al_sondear`: solo para tests (simula a la
         persona en cada lectura de la página durante la espera)."""
         self.cliente = cliente
         self.contacto = contacto
@@ -352,19 +370,18 @@ class Reserva:
         """Espera a que la persona escriba el CAPTCHA (noVNC). Lee la página cada segundo
         (sin recargas ni red) mientras sea el «Paso 3 de 5»; si el CAPTCHA está escrito y
         quieto, pulsa «Siguiente» y «Sí» (una vez por valor escrito). Si ICP vuelve a
-        pintar el paso 3 (CAPTCHA erróneo), el campo llega vacío y se espera otra vez. En
-        cuanto la página deja de ser el paso 3, sigue; el paso 4 comprueba lo que llegue."""
+        pintar el paso 3 (CAPTCHA erróneo: documento nuevo, campo vacío), se vuelve a poner
+        el foco en el campo, se mide otra vez la zona, se avisa y se espera otra vez, dentro
+        del mismo plazo. En cuanto la página deja de ser el paso 3, sigue; el paso 4
+        comprueba lo que llegue."""
         r.relevo = True
         self.en_pagina = "acOfertarCita (esperando a la persona)"
         log.warning(
             "reserva: hueco %s marcado; esperando a la persona (CAPTCHA) hasta %.0f s",
             r.hueco or "?", self.espera_persona_s,
         )
-        if self.avisar is not None:
-            try:
-                self.avisar(r)
-            except Exception as exc:  # noqa: BLE001 (el aviso no puede parar la reserva)
-                log.error("reserva: el aviso a la persona falló (%s)", type(exc).__name__)
+        self._avisar_persona(r)
+        documento = self._documento(pagina)
         inicio = self.reloj()
         limite = inicio + self.espera_persona_s
         visto: str | None = None  # último valor leído de #captcha
@@ -379,10 +396,19 @@ class Reserva:
                 actual = urls.pagina(pagina.url, reserva=True)
                 if actual not in ("acOfertarCita", "acVerificarCita"):
                     raise _Parada("página inesperada durante la espera", url=urls.resumen(pagina.url))
-                p = self._contenido(pagina)  # None mientras navega
+                # None mientras navega o mientras el documento nuevo se está cargando: al
+                # navegar, Firefox empieza con un documento vacío que se va rellenando, y
+                # leerlo entonces daría el paso 3 por pasado sin serlo.
+                p = self._contenido(pagina) if self._cargada(pagina) else None
                 if p is not None and not p.challenge_f5 and "Paso 3 de 5" not in p.texto:
                     break
                 if p is not None and "Paso 3 de 5" in p.texto:
+                    nuevo = self._documento(pagina)
+                    if nuevo is not None and documento is not None and nuevo != documento:
+                        documento = nuevo
+                        self._captcha_rechazado(pagina, r)
+                    elif documento is None:
+                        documento = nuevo
                     valor = self._valor_captcha(pagina)
                     if valor == "":
                         enviado = None  # página repintada (CAPTCHA erróneo): el siguiente valor vale
@@ -397,13 +423,48 @@ class Reserva:
                         enviado = valor
                         self._enviar_paso3(pagina, r)
                 if self.reloj() >= limite:
-                    raise _Parada("nadie pasó el CAPTCHA a tiempo", espera_persona_s=self.espera_persona_s)
+                    raise _Parada(MOTIVO_SIN_CAPTCHA, espera_persona_s=self.espera_persona_s)
                 pagina.wait_for_timeout(SONDEO_RELEVO_MS)
         finally:
             r.espera_persona_s = round(self.reloj() - inicio, 1)
             self.limite += self.reloj() - inicio  # la espera no cuenta para reserva.max_s
         log.warning("reserva: la persona pasó el paso 3 en %.0f s", r.espera_persona_s)
         self._esperar_carga(pagina)
+
+    def _avisar_persona(self, r: ResultadoReserva) -> None:
+        if self.avisar is None:
+            return
+        try:
+            self.avisar(r)
+        except Exception as exc:  # noqa: BLE001 (el aviso no puede parar la reserva)
+            log.error("reserva: el aviso a la persona falló (%s)", type(exc).__name__)
+
+    def _cargada(self, pagina: Page) -> bool:
+        """El documento ya está analizado (readyState distinto de «loading»)."""
+        try:
+            return pagina.evaluate(JS_ESTADO_CARGA) in ("interactive", "complete")
+        except ErrorPlaywright:
+            return False
+
+    def _documento(self, pagina: Page) -> float | None:
+        """Identidad del documento cargado (performance.timeOrigin); None mientras navega."""
+        try:
+            valor = pagina.evaluate(JS_DOCUMENTO)
+        except ErrorPlaywright:
+            return None
+        return float(valor) if isinstance(valor, int | float) else None
+
+    def _captcha_rechazado(self, pagina: Page, r: ResultadoReserva) -> None:
+        """ICP volvió a pintar el paso 3 (CAPTCHA erróneo): CAPTCHA nuevo. Foco en el campo
+        (sin escribir), zona medida de nuevo (la página vuelve arriba) y aviso."""
+        r.captchas_rechazados += 1
+        log.warning("reserva: CAPTCHA rechazado por ICP (%d); paso 3 con CAPTCHA nuevo", r.captchas_rechazados)
+        try:
+            pagina.focus("#captcha", timeout=1_000)
+        except ErrorPlaywright:
+            log.info("reserva: no se pudo poner el foco en el CAPTCHA nuevo")
+        r.zona_captcha = self._zona_captcha(pagina)
+        self._avisar_persona(r)
 
     def _aceptar_cookies(self, pagina: Page) -> None:
         """«Acepto» en la barra de cookies si está visible (no navega). Si falla, se sigue:

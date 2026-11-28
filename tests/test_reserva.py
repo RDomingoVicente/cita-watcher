@@ -317,7 +317,7 @@ def test_paso3_marca_el_primer_hueco_y_espera_sin_pulsar_nada(banco: Banco) -> N
     servidor = Servidor(hay_cita="burgos")
     avisos: list[reserva.ResultadoReserva] = []
     r, c = banco.reservar(servidor, al_sondear=Persona(escribe=()), espera_persona_s=1.5, avisar=avisos.append)
-    assert (r.estado, r.motivo) == (reserva.PARADA, "nadie pasó el CAPTCHA a tiempo")
+    assert (r.estado, r.motivo) == (reserva.PARADA, reserva.MOTIVO_SIN_CAPTCHA)
     assert r.paso == "acOfertarCita" and r.relevo and not r.confirmada
     assert r.detalle["parada_en"].startswith("acOfertarCita")
     assert servidor.documentos() == RECORRIDO + RESERVA[:2]  # nunca el POST a acVerificarCita
@@ -341,6 +341,7 @@ def test_captcha_mal_escrito_sigue_esperando(banco: Banco) -> None:
     servidor.paginas["acVerificarCita"] = lambda: next(respuestas)
     r, _ = banco.reservar(servidor, al_sondear=Persona(escribe=(1, 3), envia=True))
     assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.captchas_rechazados == 1  # también cuando envía la persona
     assert servidor.documentos() == RECORRIDO + RESERVA[:3] + [("POST", "/icpplus/acVerificarCita")] + RESERVA[3:]
 
 
@@ -406,6 +407,30 @@ def test_captcha_mal_escrito_el_watcher_vuelve_a_enviar(banco: Banco) -> None:
     assert servidor.documentos().count(("POST", "/icpplus/acVerificarCita")) == 2
 
 
+def test_captcha_rechazado_mide_la_zona_y_avisa_otra_vez(banco: Banco) -> None:
+    """ICP repinta el paso 3 (CAPTCHA erróneo): se cuenta, el foco vuelve al campo, se mide
+    otra vez la zona y se avisa una sola vez por repintado; el watcher no escribe nada."""
+    servidor = Servidor(hay_cita="burgos")
+    respuestas = iter([leer("acOfertarCita"), leer("acVerificarCita")])
+    servidor.paginas["acVerificarCita"] = lambda: next(respuestas)
+    vistos: list[tuple[int, dict[str, int] | None]] = []
+    r, _ = banco.reservar(
+        servidor, al_sondear=Persona(escribe=(1, 6)),
+        avisar=lambda p: vistos.append((p.captchas_rechazados, p.zona_captcha)),
+    )
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.captchas_rechazados == 1 and r.envios_paso3 == 2
+    assert [n for n, _ in vistos] == [0, 1]
+    assert all(z is not None and z["ancho"] > 0 and z["alto"] > 0 for _, z in vistos)
+
+
+def test_sin_repintado_no_hay_captcha_rechazado(banco: Banco) -> None:
+    vistos: list[int] = []
+    r, _ = banco.reservar(Servidor(hay_cita="burgos"), avisar=lambda p: vistos.append(p.captchas_rechazados))
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.captchas_rechazados == 0 and vistos == [0]
+
+
 class PersonaQueNoAcaba(Persona):
     """Sigue escribiendo: cada lectura cambia el campo."""
 
@@ -417,7 +442,7 @@ class PersonaQueNoAcaba(Persona):
 def test_captcha_a_medio_escribir_no_se_envia(banco: Banco) -> None:
     servidor = Servidor(hay_cita="burgos")
     r, _ = banco.reservar(servidor, al_sondear=PersonaQueNoAcaba(), espera_persona_s=3.5)
-    assert (r.estado, r.motivo) == (reserva.PARADA, "nadie pasó el CAPTCHA a tiempo")
+    assert (r.estado, r.motivo) == (reserva.PARADA, reserva.MOTIVO_SIN_CAPTCHA)
     assert r.envios_paso3 == 0
     assert servidor.documentos() == RECORRIDO + RESERVA[:2]
 

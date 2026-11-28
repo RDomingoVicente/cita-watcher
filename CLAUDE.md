@@ -38,7 +38,10 @@ Antes de cualquier cambio, leer:
   ver en real el clic automático en «Siguiente» y «Sí» y el diálogo a 1920x1080.
   Página del móvil `captcha.html` (`herramientas/novnc-captcha.html`): caja de texto para
   el CAPTCHA y «Ampliar» a la zona que mide el watcher (`zona.json`); probada sin red,
-  pendiente en el móvil.
+  pendiente en el móvil. Si nadie escribe el CAPTCHA en 5 min: sesión cerrada, reserva
+  `cancelada`, aviso «CITA PERDIDA» y la búsqueda sigue vigilándose. Zona calculada con
+  la escala de la huella (fallaba con escala 1,25: 27/11/2026); si ICP rechaza el
+  CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO».
 
 ## Estructura
 

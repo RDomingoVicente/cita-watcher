@@ -11,7 +11,9 @@ petición se aborta: nada sale a la red. Después marca el primer hueco, llama a
 para abrir el popup y mide:
 
 - la pantalla de Xvfb (tamaño de la captura de X) y la que ve la página (`screen.*`);
-- la ventana (`outerWidth/Height`, `screenX/Y`) y el área de la página (`innerWidth/Height`);
+- la ventana (`outerWidth/Height`, `screenX/Y`, que la huella falsea) y el área de la
+  página (`innerWidth/Height`, su escala `devicePixelRatio` y su posición real en la
+  pantalla `mozInnerScreenX/Y`, en px CSS: × escala = px de Xvfb);
 - la caja del popup y del botón «Sí»;
 - la zona del CAPTCHA que el watcher deja en zona.json (icp/reserva.JS_ZONA_CAPTCHA) y su
   recorte de la captura de Xvfb (zona-captcha.png): debe verse la imagen y el campo.
@@ -53,7 +55,8 @@ MEDIDAS = """() => {
   return {
     pantalla_pagina: {ancho: screen.width, alto: screen.height, disponible: [screen.availWidth, screen.availHeight]},
     ventana: {ancho: window.outerWidth, alto: window.outerHeight, x: window.screenX, y: window.screenY},
-    pagina: {ancho: window.innerWidth, alto: window.innerHeight, dpr: window.devicePixelRatio},
+    pagina: {ancho: window.innerWidth, alto: window.innerHeight, dpr: window.devicePixelRatio,
+             x_real: window.mozInnerScreenX, y_real: window.mozInnerScreenY},
     popup: caja('.jconfirm-box'),
     boton_si: cajaSi,
   };

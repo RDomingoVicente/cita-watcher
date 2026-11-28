@@ -340,8 +340,19 @@ def _reservar(
         espera_min = round(params.reserva_espera_persona_s / 60)
 
         def avisar_persona(parcial: Any) -> None:
-            """Paso 3: hueco marcado; falta el CAPTCHA (corre en el hilo de la sesión)."""
+            """Paso 3: hueco marcado; falta el CAPTCHA (corre en el hilo de la sesión). Se
+            vuelve a llamar si ICP rechaza el CAPTCHA (`captchas_rechazados`), con la zona
+            medida de nuevo."""
             _escribir_zona(getattr(parcial, "zona_captcha", None))
+            if getattr(parcial, "captchas_rechazados", 0):
+                _notificar(
+                    notificar, estado, f"CAPTCHA INCORRECTO · {objetivo.nombre} · escribe el nuevo",
+                    "ICP no aceptó el CAPTCHA y ha puesto otro. Abre, pulsa «Ampliar», borra la caja "
+                    f"y escribe el nuevo; Siguiente y Sí los pulso yo. El plazo de {espera_min} min "
+                    "cuenta desde el primer aviso.",
+                    5, avisos.CITA, abrir=True,
+                )
+                return
             _notificar(
                 notificar, estado, f"CITA · {objetivo.nombre} · escribe el CAPTCHA",
                 f"{parcial.hueco or 'Hueco'} en {parcial.oficina or 'oficina no reconocida'}. "
@@ -382,6 +393,9 @@ def _reservar(
             "localizador": rr.localizador, "duracion_s": round(rr.duracion_s, 1), "html": ref,
         }
         cuando = " ".join(str(x) for x in (rr.fecha, rr.hora) if x) or "fecha no reconocida"
+        # La sesión se cierra después del aviso: el aviso se comprueba con el NIE y el
+        # nombre que guarda la sesión (_notificar).
+        cerrar_sesion = False
         if rr.estado == reserva_icp.RESERVADA:
             citas.cerrar_sesion(
                 conn, consulta_id, resultado="confirmada", paso=rr.paso, detalle=detalle, dir_capturas=rr.justificante
@@ -393,7 +407,7 @@ def _reservar(
             else:
                 log.warning("%s: cita reservada sin fecha reconocida; no se registra en cita_reservada", objetivo.nombre)
             busquedas.desactivar(conn, alias=objetivo.titular, origen="reserva")
-            cerrar(estado)
+            cerrar_sesion = True
             aviso = f"CITA RESERVADA en {objetivo.nombre}: {cuando}, {rr.oficina or 'oficina no reconocida'}"
         elif rr.estado == reserva_icp.SIN_CONFIRMACION:
             # Se pulsó «Confirmar»: la cita puede existir. Se pausan las búsquedas del
@@ -407,6 +421,16 @@ def _reservar(
                 f"REVISAR {objetivo.nombre}: se confirmó la cita pero la página final no se reconoce "
                 f"({rr.motivo}); justificante en {rr.justificante}"
             )
+        elif _cita_perdida(rr):
+            # Nadie escribió el CAPTCHA a tiempo: ICP ya ha soltado el hueco y no hay nada
+            # que terminar a mano. Se cierra la sesión (su Firefox no tapa a las demás) y la
+            # búsqueda vuelve a vigilarse (27/11/2026).
+            citas.cerrar_sesion(
+                conn, consulta_id, resultado="cancelada", paso=rr.paso, detalle=detalle, dir_capturas=None
+            )
+            cerrar_sesion = True
+            estado.en_manos_de_persona = False
+            aviso = f"CITA PERDIDA en {objetivo.nombre}: nadie escribió el CAPTCHA a tiempo; sesión cerrada"
         else:
             citas.cerrar_sesion(
                 conn, consulta_id, resultado=None, paso=rr.paso, detalle=detalle, dir_capturas=None, cerrar=False
@@ -415,10 +439,17 @@ def _reservar(
             aviso = f"HAY_CITA en {objetivo.nombre}: reserva parada en {donde} ({rr.motivo}); sesión abierta"
         log.warning(aviso)
         _avisar_reserva(notificar, estado, objetivo, rr, cuando)
+        if cerrar_sesion:
+            cerrar(estado)
         return aviso, rr
 
 
 ZONA_CAPTCHA = "zona.json"
+
+
+def _cita_perdida(rr: Any) -> bool:
+    """Reserva parada porque nadie escribió el CAPTCHA a tiempo (sin llegar a confirmar)."""
+    return rr.estado == reserva_icp.PARADA and rr.motivo == reserva_icp.MOTIVO_SIN_CAPTCHA and not rr.confirmada
 
 
 def _escribir_zona(zona: dict[str, int] | None) -> None:
@@ -455,6 +486,14 @@ def _avisar_reserva(notificar: Notificar, estado: EstadoBusqueda, objetivo: Obje
             f"Se pulsó Confirmar pero la página final no se reconoce ({rr.motivo}). "
             "Mira la sesión: quizá falte pulsar Sí. Búsquedas del titular en pausa.",
             5, avisos.CITA, abrir=True,
+        )
+    elif _cita_perdida(rr):
+        minutos = round((rr.espera_persona_s or 0) / 60)
+        _notificar(
+            notificar, estado, f"CITA PERDIDA · {objetivo.nombre}",
+            f"Nadie escribió el CAPTCHA en {minutos} min; ICP ya ha soltado el hueco "
+            f"{rr.hueco or cuando}. Sesión cerrada; sigo vigilando.",
+            4, avisos.CITA,
         )
     else:
         donde = rr.detalle.get("parada_en") or rr.paso or "?"

@@ -175,6 +175,41 @@ def test_parada_deja_la_sesion_para_la_persona(conn: psycopg.Connection) -> None
     assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (0,)
 
 
+def test_nadie_escribe_el_captcha_cierra_la_sesion_y_sigue_vigilando(conn: psycopg.Connection) -> None:
+    """Pasados los 5 min sin CAPTCHA, ICP ya ha soltado el hueco: se cierra la sesión (su
+    Firefox no tapa a las demás búsquedas), la reserva queda «cancelada», la búsqueda vuelve
+    a vigilarse y el aviso dice que la cita se ha perdido, sin botón."""
+    rr = resultado_reserva(
+        reserva.PARADA, paso="acOfertarCita", motivo=reserva.MOTIVO_SIN_CAPTCHA, hueco="19/01/2027 11:45",
+        relevo=True, espera_persona_s=300.4, detalle={"parada_en": "acOfertarCita (esperando a la persona)"},
+    )
+    b = Banco(conn, rr)
+    c = b.consulta()
+    assert c.aviso and c.aviso.startswith("CITA PERDIDA en b1")
+    modo, res, paso, cerrada, _, detalle = b.sesion_reserva()
+    assert (modo, res, paso, cerrada) == ("automatica", "cancelada", "acOfertarCita", True)
+    assert detalle["motivo"] == reserva.MOTIVO_SIN_CAPTCHA
+    assert b.estado.sesion is None and b.sesion.cierres == 1 and not b.sesion.abierta
+    assert not b.estado.en_manos_de_persona  # vigilar la vuelve a consultar
+    assert b.activas() == ["b1"]
+    assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (0,)
+    [aviso] = b.avisos
+    assert (aviso["titulo"], aviso["prioridad"], aviso["canal"], aviso.get("abrir", False)) == (
+        "CITA PERDIDA · b1", 4, "cita", False,
+    )
+    assert "5 min" in aviso["cuerpo"] and "19/01/2027 11:45" in aviso["cuerpo"]
+    assert "sigo vigilando" in aviso["cuerpo"]
+
+
+def test_parada_por_tiempo_tras_confirmar_no_es_cita_perdida(conn: psycopg.Connection) -> None:
+    """Por si acaso: si se llegó a pulsar «Confirmar», nunca se da la cita por perdida."""
+    rr = resultado_reserva(reserva.SIN_CONFIRMACION, motivo=reserva.MOTIVO_SIN_CAPTCHA, confirmada=True)
+    b = Banco(conn, rr)
+    b.consulta()
+    assert b.sesion.abierta and b.sesion.cierres == 0 and b.estado.en_manos_de_persona
+    assert [a["titulo"] for a in b.avisos] == ["REVISAR · b1"]
+
+
 def test_sin_confirmacion_pausa_el_titular_y_deja_la_sesion(conn: psycopg.Connection) -> None:
     rr = resultado_reserva(reserva.SIN_CONFIRMACION, motivo="página final no reconocida",
                            confirmada=True, justificante="/citas/y")
@@ -281,7 +316,8 @@ def test_tiene_cita_solo_de_hoy_en_adelante(conn: psycopg.Connection) -> None:
 def test_aviso_segun_el_resultado_de_la_reserva(
     conn: psycopg.Connection, estado: str, titulo: str, prioridad: int, abrir: bool
 ) -> None:
-    extra: dict[str, Any] = {"motivo": "nadie pasó el CAPTCHA a tiempo", "paso": "acOfertarCita"}
+    # Una parada que no es por tiempo: la sesión queda para la persona (la de tiempo, abajo).
+    extra: dict[str, Any] = {"motivo": "página inesperada durante la espera", "paso": "acOfertarCita"}
     if estado == reserva.PARADA:
         extra["detalle"] = {"parada_en": "acOfertarCita (esperando a la persona)"}
     b = Banco(conn, resultado_reserva(estado, **(extra if estado != reserva.RESERVADA else {})))
@@ -329,6 +365,32 @@ def test_zona_del_captcha_para_la_pagina_del_movil(
     assert json.loads(zona_json.read_text(encoding="utf-8")) == {"x": 800, "y": 500, "ancho": 260, "alto": 140}
     llamada["avisar"](resultado_reserva(reserva.PARADA))  # sin zona: no queda la anterior
     assert not zona_json.exists()
+
+
+def test_captcha_rechazado_avisa_otra_vez_con_la_zona_nueva(
+    conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ICP rechaza el CAPTCHA y pinta otro: aviso «CAPTCHA INCORRECTO» con botón y
+    zona.json con la zona medida de nuevo; sin datos personales."""
+    monkeypatch.setenv("CITA_NOVNC_WEB", str(tmp_path))
+    b = Banco(conn, resultado_reserva(reserva.PARADA, motivo="x"))
+    b.consulta()
+    [llamada] = b.sesion.reservas
+    b.avisos.clear()
+    parcial = resultado_reserva(
+        reserva.PARADA, hueco="21/01/2027 09:45", oficina="CNP Badajoz", captchas_rechazados=1,
+        zona_captcha={"x": 700, "y": 600, "ancho": 300, "alto": 160},
+    )
+    llamada["avisar"](parcial)
+    zona = json.loads((tmp_path / "zona.json").read_text(encoding="utf-8"))
+    assert zona == {"x": 700, "y": 600, "ancho": 300, "alto": 160}
+    [aviso] = b.avisos
+    assert aviso["titulo"] == "CAPTCHA INCORRECTO · b1 · escribe el nuevo"
+    assert (aviso["prioridad"], aviso["canal"], aviso["abrir"]) == (5, "cita", True)
+    assert "Ampliar" in aviso["cuerpo"] and "5 min" in aviso["cuerpo"]
+    assert aviso["ofuscador"] is not None
+    for dato in (NIE_FICTICIO, MOVIL_FICTICIO, EMAIL_FICTICIO):
+        assert dato not in aviso["cuerpo"] and dato not in aviso["titulo"]
 
 
 def test_sin_carpeta_web_no_se_escribe_zona(conn: psycopg.Connection, tmp_path: Path) -> None:
