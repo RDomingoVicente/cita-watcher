@@ -32,6 +32,12 @@ DESCONOCIDO = "DESCONOCIDO"
 TITULO_OPCIONES = "Opciones de la cita"
 PATRON_SIN_CITA = re.compile(r"no hay citas disponibles", re.IGNORECASE)
 PATRON_RECHAZO_WAF = re.compile(r"The requested URL was rejected", re.IGNORECASE)
+# Límite de peticiones (HTTP 429), visto el 29/11/2026 en el crawler del catálogo: «Too Many
+# Requests The user has sent too many requests in a given amount of time.» Texto sacado del
+# log; el HTML real no se guardó (fixture sintética en test_clasificador.py).
+PATRON_LIMITE_PETICIONES = re.compile(
+    r"Too Many Requests|sent too many requests in a given amount of time", re.IGNORECASE
+)
 PATRON_SUPPORT_ID = re.compile(r"support ID is:?\s*([0-9]{6,})", re.IGNORECASE)
 # Avisos explícitos de sesión caducada (no verificados). Nunca «caducad» suelto.
 PATRON_CADUCADA = re.compile(
@@ -111,6 +117,9 @@ def clasificar(p: Pagina, esperada: str) -> Resultado:
     sid = support_id(p)
     if PATRON_RECHAZO_WAF.search(p.texto) or PATRON_RECHAZO_WAF.search(p.noscript):
         return Resultado(WAF_RECHAZO, identificada, _mensaje(p), sid, detalle={"tipo": "rechazo"})
+    if PATRON_LIMITE_PETICIONES.search(p.texto):
+        # Igual que un rechazo: el breaker escala la espera y avisa (antes, DESCONOCIDO).
+        return Resultado(WAF_RECHAZO, identificada, _mensaje(p), sid, detalle={"tipo": "limite_peticiones"})
     if p.challenge_f5 and identificada is None:
         return Resultado(
             WAF_RECHAZO, None, p.noscript[:LONGITUD_MENSAJE] or None, sid, detalle={"tipo": "challenge_f5"}

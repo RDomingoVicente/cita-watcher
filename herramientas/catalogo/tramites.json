@@ -1657,5 +1657,694 @@
         "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
       }
     ]
+  },
+  "Guadalajara": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:11:31+00:00",
+    "fuente": "icp",
+    "p": 19,
+    "tramites": [
+      {
+        "codigo": "4",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "SOLICITUD DE AUTORIZACIONES"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4096",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS Y ASIGNACION NIE"
+      },
+      {
+        "codigo": "4111",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - UCRANIA : SOLICITUD PROTECCIÓN TEMPORAL DESPLAZADOS"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "Huelva": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:12:10+00:00",
+    "fuente": "icp",
+    "p": 21,
+    "tramites": [
+      {
+        "codigo": "4058",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "SOLICITUD DE AUTORIZACIONES"
+      },
+      {
+        "codigo": "4080",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Trámites para la documentación de nacionales de la Unión Europea"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4092",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - TÍTULOS DE VIAJE"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4117",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- RESGUARDO PRÓRROGA DE DERECHOS POR RECURSO ADMINISTRATIVO O JUDICIAL ASILO"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "4031",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASIGNACIÓN DE NIE"
+      },
+      {
+        "codigo": "20",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "4099",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - CÉDULA DE INSCRIPCIÓN"
+      },
+      {
+        "codigo": "4111",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - UCRANIA : SOLICITUD PROTECCIÓN TEMPORAL DESPLAZADOS"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4077",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITUD DE APATRIDIA"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "Huesca": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:10:49+00:00",
+    "fuente": "icp",
+    "p": 22,
+    "tramites": [
+      {
+        "codigo": "4",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Solicitud autorizaciones"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "4031",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASIGNACIÓN DE NIE"
+      },
+      {
+        "codigo": "20",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "22",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS UE"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "Jaén": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:13:08+00:00",
+    "fuente": "icp",
+    "p": 23,
+    "tramites": [
+      {
+        "codigo": "4",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "SOLICITUD DE AUTORIZACIONES"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4031",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASIGNACIÓN DE NIE"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "4103",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - SOLICITUD DE APATRIDA"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4077",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITUD DE APATRIDIA"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "La Rioja": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:13:42+00:00",
+    "fuente": "icp",
+    "p": 26,
+    "tramites": [
+      {
+        "codigo": "4012",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "ARRAIGO-EXCEPCIONALES"
+      },
+      {
+        "codigo": "28",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "AUTORIZACIÓN DE RESIDENCIA DE MENORES NACIDOS EN ESPAÑA, HIJOS DE RESIDENTES"
+      },
+      {
+        "codigo": "4060",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "FAMILIAR DE COMUNITARIO"
+      },
+      {
+        "codigo": "4009",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "INFORMACIÓN"
+      },
+      {
+        "codigo": "3",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "REAGRUPACIÓN FAMILIAR"
+      },
+      {
+        "codigo": "4081",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "REGISTRO"
+      },
+      {
+        "codigo": "4059",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "RENOVACIONES, PRÓRROGAS Y MODIFICACIONES"
+      },
+      {
+        "codigo": "15",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Resid. Menores NO nacidos en España"
+      },
+      {
+        "codigo": "4128",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "RESIDENCIA TEMPORAL DE FAMILIARES DE PERSONAS CON NACIONALIDAD ESPAÑOLA"
+      },
+      {
+        "codigo": "4080",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Trámites para la documentación de nacionales de la Unión Europea"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "20",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "22",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS UE"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "León": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:14:38+00:00",
+    "fuente": "icp",
+    "p": 24,
+    "tramites": [
+      {
+        "codigo": "4",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "SOLICITUD DE AUTORIZACIONES"
+      },
+      {
+        "codigo": "4118",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - CERTIFICADOS CONCORDANCIA"
+      },
+      {
+        "codigo": "4093",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - COMUNICACIÓN DE CAMBIO DE DOMICILIO"
+      },
+      {
+        "codigo": "8",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - OTROS TRÁMITES COMISARIA"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4092",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - TÍTULOS DE VIAJE"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "4096",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS Y ASIGNACION NIE"
+      },
+      {
+        "codigo": "4079",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS Y ASIGNACION NIE (NO COMUNITARIOS)"
+      },
+      {
+        "codigo": "4099",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - CÉDULA DE INSCRIPCIÓN"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4077",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITUD DE APATRIDIA"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "Lleida": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:15:19+00:00",
+    "fuente": "icp",
+    "p": 25,
+    "tramites": [
+      {
+        "codigo": "20",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "4031",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASIGNACIÓN DE NIE"
+      },
+      {
+        "codigo": "4089",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASILO INFORMACION"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4049",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS (DE RESIDENCIA, DE NO RESIDENCIA Y DE CONCORDANCIA)"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-Expedición de Carta de Invitación"
+      },
+      {
+        "codigo": "4099",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - CÉDULA DE INSCRIPCIÓN"
+      },
+      {
+        "codigo": "4090",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - PRORROGA DE ESTANCIA CON VISADO"
+      },
+      {
+        "codigo": "4103",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA - SOLICITUD DE APATRIDA"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
+  },
+  "Lugo": {
+    "base_path": "/icpplus",
+    "capturado": "2026-11-29T11:15:57+00:00",
+    "fuente": "icp",
+    "p": 27,
+    "tramites": [
+      {
+        "codigo": "30",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "ACCESO A 1ª AUT. DE RESIDENCIA DE LARGA DURACIÓN Y LARGA DURACIÓN UE"
+      },
+      {
+        "codigo": "10",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "AUT. DE RESIDENCIA TEMPORAL POR CIRCUNS. EXCEPCIONALES POR ARRAIGO"
+      },
+      {
+        "codigo": "4004",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "AUT. RESIDENCIA POR OTRAS CIRCUNSTANCIAS EXCEPCIONALES"
+      },
+      {
+        "codigo": "28",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "AUTORIZACIÓN DE RESIDENCIA DE MENORES NACIDOS EN ESPAÑA, HIJOS DE RESIDENTES"
+      },
+      {
+        "codigo": "4016",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "ESTANCIA POR ESTUDIOS"
+      },
+      {
+        "codigo": "4060",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "FAMILIARES DE RESIDENTES COMUNITARIOS"
+      },
+      {
+        "codigo": "4009",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "INFORMACIÓN"
+      },
+      {
+        "codigo": "27",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "PRORROGA DE ESTANCIA POR ESTUDIOS"
+      },
+      {
+        "codigo": "3",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "REAGRUPACIÓN FAMILIAR"
+      },
+      {
+        "codigo": "4034",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Recuperación de la autorización de larga duración"
+      },
+      {
+        "codigo": "2",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "RENOVACIONES DE AUTORIZACIÓN DE RESIDENCIA CON TRABAJO"
+      },
+      {
+        "codigo": "4023",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "RENOVACIONES DE RESIDENCIA NO LABORAL"
+      },
+      {
+        "codigo": "4017",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "RENOVACIÓN AUTORIZACIÓN RESIDENCIA POR REAGRUPACIÓN FAMILIAR"
+      },
+      {
+        "codigo": "15",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Resid. Menores NO nacidos en España"
+      },
+      {
+        "codigo": "23",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "Residencia Inicial"
+      },
+      {
+        "codigo": "9",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "TRABAJO Y RESIDENCIA INICIAL POR CUENTA AJENA"
+      },
+      {
+        "codigo": "1",
+        "grupo": "TRÁMITES OFICINAS DE EXTRANJERÍA",
+        "texto": "TRABAJO Y RESIDENCIA INICIAL POR CUENTA PROPIA"
+      },
+      {
+        "codigo": "4093",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - COMUNICACIÓN DE CAMBIO DE DOMICILIO"
+      },
+      {
+        "codigo": "4036",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+      },
+      {
+        "codigo": "4067",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- EXPEDICIÓN/RENOVACIÓN DE DOCUMENTOS DE SOLICITANTES DE ASILO"
+      },
+      {
+        "codigo": "4078",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA- SOLICITUD ASILO"
+      },
+      {
+        "codigo": "4031",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-ASIGNACIÓN DE NIE"
+      },
+      {
+        "codigo": "20",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-AUTORIZACIÓN DE REGRESO"
+      },
+      {
+        "codigo": "4037",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CARTA DE INVITACIÓN"
+      },
+      {
+        "codigo": "4038",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."
+      },
+      {
+        "codigo": "4096",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-CERTIFICADOS Y ASIGNACION NIE"
+      },
+      {
+        "codigo": "4097",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICIA-INFORMACION DE TRÁMITES DE LA COMISARÍA DE POLICIA"
+      },
+      {
+        "codigo": "4112",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA TARJETA CONFLICTO UCRANIA–ПОЛІЦІЯ -КАРТКА ДЛЯ ПЕРЕМІЩЕНИХ ОСІБ ВНАСЛІДОК КОНФЛІКТУ В УКРАЇНІ"
+      },
+      {
+        "codigo": "4010",
+        "grupo": "TRÁMITES POLICÍA NACIONAL",
+        "texto": "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+      }
+    ]
   }
 }

@@ -1,0 +1,6 @@
+{
+  "fecha": "2026-11-29T11:16:59+00:00",
+  "provincia": "Melilla",
+  "tipo": "limite_peticiones",
+  "mensaje": "Too Many Requests The user has sent too many requests in a given amount of time."
+}

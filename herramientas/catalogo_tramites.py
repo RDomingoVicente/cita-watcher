@@ -15,6 +15,9 @@ Modos:
   extrae los trámites estáticos y los añade a ``herramientas/catalogo/tramites.json``.
   **Un recorrido por ejecución**, respetando el suelo global entre consultas
   (``intervalo.minimo_s`` de la tabla ``parametro``) y parando ante ``WAF_RECHAZO``.
+  Con ``--todas``, además, al menos ``catalogo.espera_s`` entre provincias; tras un
+  ``WAF_RECHAZO`` (también el «Too Many Requests» del 29/11/2026) no se vuelve a tocar ICP
+  hasta pasado ``catalogo.pausa_rechazo_s`` (``herramientas/catalogo/rechazo.json``).
   Toca ICP real: **lo ejecuta el usuario** (CLAUDE.md, «Reglas para ICP»).
 
 Los trámites son datos públicos (nombres y códigos del desplegable), así que el catálogo
@@ -34,6 +37,7 @@ import tomllib
 from pathlib import Path
 
 from cita_watcher import db
+from cita_watcher.datos import parametros
 from cita_watcher.icp import intervalo, navegador, urls
 from cita_watcher.icp.clasificador import WAF_RECHAZO
 from cita_watcher.icp.cliente import ClienteICP
@@ -48,6 +52,9 @@ TRAMITES_JSON = CATALOGO / "tramites.json"
 # Provincias que dieron un estado inesperado (p. ej. ERROR_ICP en Ceuta, 29/11/2026). Las
 # tandas se las saltan; se reintentan solo a mano, de una en una, con --provincia.
 FALLIDAS_JSON = CATALOGO / "fallidas.json"
+# Último WAF_RECHAZO del crawler (rechazo del F5 o «Too Many Requests»). Mientras no pase
+# catalogo.pausa_rechazo_s (tabla parametro, 0008), el crawler no toca ICP.
+RECHAZO_JSON = CATALOGO / "rechazo.json"
 FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
 
 
@@ -127,6 +134,28 @@ def avisar_omitidas(omitidas: list[dict]) -> None:
     if fallidas:
         print("se omiten (fallaron antes; reintento a mano con --provincia): "
               + ", ".join(f"{n} ({f['estado']}, {f['fecha'][:10]})" for n, f in sorted(fallidas.items())))
+
+
+def apuntar_rechazo(prov: dict, tipo: str | None, mensaje: str | None) -> None:
+    CATALOGO.mkdir(parents=True, exist_ok=True)
+    RECHAZO_JSON.write_text(json.dumps({
+        "fecha": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "provincia": prov["nombre"],
+        "tipo": tipo,
+        "mensaje": mensaje,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def rechazo_vigente(pausa_s: float) -> str | None:
+    """Motivo para no tocar ICP si el último rechazo es de hace menos de `pausa_s`."""
+    if not RECHAZO_JSON.exists():
+        return None
+    r = json.loads(RECHAZO_JSON.read_text(encoding="utf-8"))
+    hasta = dt.datetime.fromisoformat(r["fecha"]) + dt.timedelta(seconds=pausa_s)
+    if dt.datetime.now(dt.UTC) >= hasta:
+        return None
+    return (f"WAF_RECHAZO ({r.get('tipo')}) en {r.get('provincia')} el {r['fecha']}: sin tocar ICP hasta "
+            f"{hasta.isoformat(timespec='minutes')} UTC (catalogo.pausa_rechazo_s)")
 
 
 def cargar_fallidas() -> dict:
@@ -261,6 +290,12 @@ def modo_crawl(nombre: str | None) -> int:
         print("nada pendiente: no hay provincias objetivo admitidas sin capturar")
         return 0
     prov = elegidas[0]
+
+    with db.conectar() as conn:
+        params = parametros.cargar(conn)  # ErrorConfiguracion si falta migrar (0008)
+    if (motivo := rechazo_vigente(params.catalogo_pausa_rechazo_s)) is not None:
+        print(motivo)
+        return 2
     print(f"provincia objetivo: {prov['nombre']} (p={prov['p']}, {prov['base_path']})")
 
     try:
@@ -277,7 +312,12 @@ def modo_crawl(nombre: str | None) -> int:
         r = recorrer(cliente, _perfil_crawl(prov["nombre"]), None, hasta="citar", guardar_html=True)
 
     if r.estado == WAF_RECHAZO:
-        print(f"WAF_RECHAZO en {prov['nombre']} (support {r.support_id}); PARA y espera a otro día")
+        tipo = r.detalle.get("tipo")
+        print(f"WAF_RECHAZO ({tipo}) en {prov['nombre']} (support {r.support_id}): {r.mensaje or ''}")
+        apuntar_rechazo(prov, tipo, r.mensaje)
+        horas = params.catalogo_pausa_rechazo_s / 3600
+        print(f"  PARA: sin tocar ICP durante {horas:.0f} h (apuntado en {RECHAZO_JSON.name}); "
+              f"la provincia no se apunta como fallida")
         return 2
     if r.estado is not None:
         # Sin datos personales en este tramo (no se envía NIE ni nombre): el mensaje de ICP
@@ -309,10 +349,12 @@ def modo_todas(maximo: int) -> int:
             print("no quedan provincias objetivo admitidas sin capturar")
             return 0
         if hechas > 0:  # antes de la primera no hace falta esperar
-            with db.conectar() as conn:  # lo que falta según intervalo.minimo_s (tabla parametro)
+            with db.conectar() as conn:  # suelo global y espaciado propio del crawler (tabla parametro)
                 falta = intervalo.restante(conn).total_seconds()
-            espera = falta + 10 + random.uniform(0, 30)
-            print(f"esperando {espera:.0f} s ({falta:.0f} s de suelo global + margen)…")
+                minimo = parametros.cargar(conn).catalogo_espera_s
+            espera = max(falta, minimo) + random.uniform(0, 30)
+            print(f"esperando {espera:.0f} s (catalogo.espera_s {minimo:.0f} s, suelo global {falta:.0f} s, "
+                  f"+ margen)…")
             time.sleep(espera)
         codigo = modo_crawl(None)
         if codigo != 0:

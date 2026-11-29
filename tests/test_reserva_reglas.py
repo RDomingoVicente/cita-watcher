@@ -100,6 +100,8 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "reserva.espera_persona_s": 300,
         "reserva.captcha_quieto_s": 3,
         "reserva.captcha_min_caracteres": 4,
+        "catalogo.espera_s": 180,
+        "catalogo.pausa_rechazo_s": 43200,
     }
     base.update(cambios)
     return base

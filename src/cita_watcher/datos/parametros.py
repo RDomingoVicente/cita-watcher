@@ -1,7 +1,7 @@
 """Parámetros de funcionamiento con vigencia (tabla `parametro`, migración 0004).
 
 Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada,
-ASN esperado y reserva automática (0005). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
+ASN esperado reserva automática (0005) y espaciado del crawler del catálogo (0008). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
 instante (se conserva el histórico) y avisa por NOTIFY para que `vigilar` los relea.
 
 ASN esperado: manda la tabla; si no se puede leer, ASN_ESPERADO del `.env`.
@@ -40,6 +40,8 @@ NOMBRES = (
     "reserva.espera_persona_s",
     "reserva.captcha_quieto_s",
     "reserva.captcha_min_caracteres",
+    "catalogo.espera_s",
+    "catalogo.pausa_rechazo_s",
 )
 
 
@@ -62,6 +64,8 @@ class Parametros:
     reserva_espera_persona_s: float
     reserva_captcha_quieto_s: float
     reserva_captcha_min_caracteres: int
+    catalogo_espera_s: float  # herramientas/catalogo_tramites.py, entre provincias (0008)
+    catalogo_pausa_rechazo_s: float  # sin tocar ICP tras un WAF_RECHAZO del crawler (0008)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -111,6 +115,8 @@ class Parametros:
             reserva_espera_persona_s=numero("reserva.espera_persona_s", 60),
             reserva_captcha_quieto_s=numero("reserva.captcha_quieto_s", 1),
             reserva_captcha_min_caracteres=numero("reserva.captcha_min_caracteres", 1, entero=True),
+            catalogo_espera_s=numero("catalogo.espera_s", 30),
+            catalogo_pausa_rechazo_s=numero("catalogo.pausa_rechazo_s", 3600),
         )
 
 

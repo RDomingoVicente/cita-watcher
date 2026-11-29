@@ -63,6 +63,18 @@ def test_challenge_f5_persistente_es_waf_rechazo() -> None:
     assert (r.estado, r.detalle["tipo"], r.support_id) == (c.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
 
 
+@pytest.mark.parametrize("esperada", ["index.html", "citar", "acCitar"])
+def test_limite_de_peticiones_es_waf_rechazo(esperada: str) -> None:
+    # SINTÉTICA: texto del log del crawler (29/11/2026); el HTML real no se guardó.
+    html = (
+        "<html><head><title>429 Too Many Requests</title></head><body><h1>Too Many Requests</h1>"
+        "<p>The user has sent too many requests in a given amount of time.</p></body></html>"
+    )
+    r = c.clasificar(analizar(html), esperada)
+    assert (r.estado, r.detalle["tipo"]) == (c.WAF_RECHAZO, "limite_peticiones")
+    assert r.mensaje and "too many requests" in r.mensaje.lower()
+
+
 def test_rechazo_waf() -> None:
     html = (
         "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. "
