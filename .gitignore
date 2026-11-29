@@ -22,3 +22,4 @@ Dockerfile.back
 Dockerfile_bueno_A
 Dockerfile_*
 *.fake
+*.bueno

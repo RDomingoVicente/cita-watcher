@@ -59,14 +59,18 @@ def navegador() -> Iterator[sync_api.Browser]:
         with open(directorio / "user.js", "a", encoding="utf-8") as f:
             f.write('\nuser_pref("network.websocket.max-connections", 0);\n')
 
-        try:
-            with InvisiblePlaywright(
-                headless=True,
-                profile_dir=str(directorio),
-            ) as b:
-                yield b
-        except sync_api.Error as exc:
-            pytest.skip(f"Firefox de InvisiblePlaywright no disponible: {exc.message.splitlines()[0]}")
+        # Sin try/except: un fallo al arrancar Firefox hace fallar el test. Antes se
+        # convertía en skip y escondía errores reales (29/11/2026: 24 tests saltados en
+        # verde). Sin binario, InvisiblePlaywright intenta descargarlo, no lanza Error.
+        # humanize=False: con el valor por defecto (True) cada clic, cada campo y cada
+        # diálogo esperan como una persona y el test pasa de ~10 s a ~60 s (medido el
+        # 29/11/2026). Producción (icp/navegador.py) lo deja activado.
+        with InvisiblePlaywright(
+            headless=True,
+            profile_dir=str(directorio),
+            humanize=False,
+        ) as b:
+            yield b
     finally:
         shutil.rmtree(directorio, ignore_errors=True)
 

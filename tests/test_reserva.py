@@ -63,21 +63,38 @@ RESERVA = [
 ]
 
 
-@pytest.fixture(scope="module")
-def navegador() -> Iterator[sync_api.Browser]:
+def _abrir_navegador(humanize: bool) -> Iterator[sync_api.Browser]:
+    """humanize=False en casi todos los tests: con él activado (el valor por defecto de
+    InvisiblePlaywright y el de producción, icp/navegador.py) cada clic, cada campo y cada
+    diálogo esperan como una persona y cada test pasa de ~10 s a ~60 s (medido el
+    29/11/2026). Solo `navegador_humano` lo deja como en producción."""
     plantilla = plantilla_perfil()
     directorio = Path(tempfile.mkdtemp(prefix="cita-test-firefox-"))
     try:
         shutil.copytree(plantilla, directorio, dirs_exist_ok=True)
         with open(directorio / "user.js", "a", encoding="utf-8") as f:
             f.write('\nuser_pref("network.websocket.max-connections", 0);\n')
-        try:
-            with InvisiblePlaywright(headless=True, profile_dir=str(directorio)) as b:
-                yield b
-        except sync_api.Error as exc:
-            pytest.skip(f"Firefox de InvisiblePlaywright no disponible: {exc.message.splitlines()[0]}")
+        # Sin try/except: un fallo al arrancar Firefox hace fallar el test. Antes se
+        # convertía en skip y escondía errores reales (29/11/2026: 24 tests saltados en
+        # verde). Sin binario, InvisiblePlaywright intenta descargarlo, no lanza Error.
+        with InvisiblePlaywright(headless=True, profile_dir=str(directorio), humanize=humanize) as b:
+            yield b
     finally:
         shutil.rmtree(directorio, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def navegador() -> Iterator[sync_api.Browser]:
+    yield from _abrir_navegador(humanize=False)
+
+
+@pytest.fixture
+def navegador_humano() -> Iterator[sync_api.Browser]:
+    """Como en producción (humanize activado); solo para la reserva completa. De ámbito
+    función: Playwright síncrono no admite dos navegadores abiertos a la vez en el mismo
+    hilo, así que se cierra al acabar su test y su test va antes que los que usan
+    `navegador` (si no, se saltarían con «Sync API inside the asyncio loop»)."""
+    yield from _abrir_navegador(humanize=True)
 
 
 class Persona:
@@ -136,6 +153,14 @@ def banco(navegador: sync_api.Browser, tmp_path: Path) -> Iterator[Banco]:
         c.close()
 
 
+@pytest.fixture
+def banco_humano(navegador_humano: sync_api.Browser, tmp_path: Path) -> Iterator[Banco]:
+    b = Banco(navegador_humano, tmp_path / "citas")
+    yield b
+    for c in b.contextos:
+        c.close()
+
+
 def prohibidos() -> list[str]:
     return [NIE, NIE[1:8], *palabras_nombre(NOMBRE), "Quintanilla", "Zacarías", MOVIL, EMAIL]
 
@@ -157,10 +182,11 @@ def modo(ruta: Path) -> int:
 # --- reserva completa -----------------------------------------------------------
 
 
-def test_reserva_completa_con_relevo_en_el_captcha(banco: Banco) -> None:
+def test_reserva_completa_con_relevo_en_el_captcha(banco_humano: Banco) -> None:
+    # Con humanize activado, como en producción (cursor, teclado y diálogos con ritmo humano).
     servidor = Servidor(hay_cita="burgos")
     avisos: list[reserva.ResultadoReserva] = []
-    r, c = banco.reservar(servidor, avisar=avisos.append)
+    r, c = banco_humano.reservar(servidor, avisar=avisos.append)
     assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
     assert r.paso == "acGrabarCita" and r.confirmada and r.relevo
     assert r.envios_paso3 == 1  # «Siguiente» + «Sí» los pulsó el watcher

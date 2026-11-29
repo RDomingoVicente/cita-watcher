@@ -13,8 +13,9 @@ Modos:
   ``objetivo = true`` que aún no esté capturada (o la de ``--provincia``), carga su
   ``citar`` con el navegador honesto (reutiliza ``flujo.recorrer`` hasta ``citar``),
   extrae los trámites estáticos y los añade a ``herramientas/catalogo/tramites.json``.
-  **Un recorrido por ejecución**, respetando el intervalo global de 5 min y parando ante
-  ``WAF_RECHAZO``. Toca ICP real: **lo ejecuta el usuario** (CLAUDE.md, «Reglas para ICP»).
+  **Un recorrido por ejecución**, respetando el suelo global entre consultas
+  (``intervalo.minimo_s`` de la tabla ``parametro``) y parando ante ``WAF_RECHAZO``.
+  Toca ICP real: **lo ejecuta el usuario** (CLAUDE.md, «Reglas para ICP»).
 
 Los trámites son datos públicos (nombres y códigos del desplegable), así que el catálogo
 de salida no lleva datos personales y no se ofusca.
@@ -203,7 +204,7 @@ def modo_crawl(nombre: str | None) -> int:
     print(f"salida: AS{s.asn} ({s.ip})")
 
     with db.conectar() as conn:
-        permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si <5 min
+        permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si no se cumple el suelo
 
     with navegador.contexto_recorrido(headless=False) as ctx:
         cliente = ClienteICP(ctx, permiso)
@@ -237,8 +238,10 @@ def modo_todas(maximo: int) -> int:
             print("no quedan provincias objetivo sin capturar")
             return 0
         if hechas > 0:  # antes de la primera no hace falta esperar
-            espera = intervalo.INTERVALO_MINIMO.total_seconds() + 10 + random.uniform(0, 30)
-            print(f"esperando {espera:.0f} s (intervalo global de 5 min + jitter)…")
+            with db.conectar() as conn:  # lo que falta según intervalo.minimo_s (tabla parametro)
+                falta = intervalo.restante(conn).total_seconds()
+            espera = falta + 10 + random.uniform(0, 30)
+            print(f"esperando {espera:.0f} s ({falta:.0f} s de suelo global + margen)…")
             time.sleep(espera)
         codigo = modo_crawl(None)
         if codigo != 0:

@@ -24,10 +24,8 @@ import psycopg
 
 from cita_watcher.errores import ErrorUsuario
 
-# Solo si la tabla `parametro` no tiene `intervalo.minimo_s` vigente. Se mantiene el
-# nombre INTERVALO_MINIMO por compatibilidad (herramientas/catalogo_tramites.py).
+# Solo si la tabla `parametro` no tiene `intervalo.minimo_s` vigente.
 INTERVALO_POR_DEFECTO = timedelta(seconds=20)
-INTERVALO_MINIMO = INTERVALO_POR_DEFECTO
 LOCK_RECORRIDO = 2_481_126_002
 ORIGENES = ("vigilar", "probar")
 
