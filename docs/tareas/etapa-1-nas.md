@@ -1,0 +1,130 @@
+# Etapa 1, pasos 1d (parte del NAS) y 1e: el motor completo en el NAS
+
+**Estado: plan, pendiente de aprobación (29/11/2026).**
+
+## Objetivo
+
+Que el motor funcione en el NAS igual que hoy en el HP: `vigilar` con su pantalla virtual,
+el relevo del CAPTCHA por noVNC desde el móvil, los avisos por un ntfy propio (no
+ntfy.sh) y la aceptación de la etapa 1 (`etapa-1-monitor.md`, «Criterios de aceptación»).
+Es requisito para desplegar el CMS (`etapa-2-cms.md`, pregunta 1).
+
+## Situación de partida (comprobada el 29/11/2026)
+
+- **Imagen v0.2.1:** trae Xvfb, x11vnc, noVNC, websockify y supervisor instalados, pero
+  `docker/supervisord.conf` sigue siendo el del paso 1a y **solo arranca `vigilar`**.
+- **`vigilar` necesita pantalla:** sin `CITA_HEADLESS` abre Firefox con ventana. En el NAS,
+  sin Xvfb, **fallaría al abrir el navegador**. La v0.2.1 no se puede desplegar tal cual.
+- **Lo de la PoC no está en la imagen:** en el HP, Xvfb, VNC y noVNC los arranca
+  `herramientas/arranque-poc.sh`, montado desde el disco junto con `captcha.html`. La etapa
+  `runtime` de la imagen no copia `herramientas/`.
+- **compose:** sin el puerto de noVNC, sin volúmenes de `citas/` y `capturas/`, sin las
+  variables de ntfy y VNC.
+- **ntfy:** `deploy/ntfy/` no existe. Los avisos van a ntfy.sh.
+- **Documentación:** `deploy/README.md` sigue en el paso 1a.
+- **NAS:** v0.1.0 desplegada, base en 127.0.0.1:5435. Puertos 8422, 8423 y 8424 libres.
+
+## Regla nueva: un solo motor a la vez
+
+El suelo entre consultas (`intervalo.minimo_s`) se cuenta **en la base de datos**. El HP y
+el NAS tienen bases distintas y salen por la misma IP de casa: si `vigilar` corre en los
+dos, ICP recibe el doble de peticiones sin que ninguno lo sepa. **Antes de arrancar
+`vigilar` en el NAS se para en el HP** (`herramientas/vigilar.sh parar`), y no se vuelve a
+lanzar en el HP mientras el NAS vigile. El crawler del catálogo, igual. Se apunta en
+CLAUDE.md.
+
+## A. Imagen (paso 1d en el NAS)
+
+1. **supervisord** con los programas de `arranque-poc.sh`:
+   - `xvfb`: `Xvfb :99` con el tamaño de `CITA_PANTALLA` (1920x1080 por defecto, el de la
+     huella del navegador).
+   - `x11vnc`: solo en localhost del contenedor, con contraseña (`VNC_PASSWORD`).
+   - `websockify`: noVNC en el puerto 6080, **con TLS** (certificado de Tailscale) y la
+     página del móvil `captcha.html`.
+   - `vigilar`: con `DISPLAY=:99`, después de Xvfb.
+2. **`arranque.sh`** prepara lo que hoy hace la PoC antes de lanzar supervisord: la
+   contraseña de VNC, la carpeta web de noVNC con `captcha.html` (`CITA_NOVNC_WEB`, donde el
+   watcher escribe `zona.json`) y la comprobación del certificado. **Sin `VNC_PASSWORD`
+   no arranca ni x11vnc ni websockify** (nunca un VNC sin contraseña); `vigilar` sí, y lo
+   dice en el log.
+3. La imagen copia `herramientas/novnc-captcha.html`. `arranque-poc.sh` queda solo para
+   el HP.
+4. `shm_size` de 1 GB en compose: Firefox en Docker falla con los 64 MB por defecto de
+   `/dev/shm`.
+
+## B. compose del motor
+
+- `watcher`:
+  - puerto `${NOVNC_BIND:?}:8423:6080` (la IP de Tailscale del NAS, nunca 0.0.0.0);
+  - volúmenes `./citas` (dueño 10001, 0700: los justificantes llevan datos personales),
+    `./capturas` y `./certs:ro`;
+  - variables `NTFY_URL`, `NTFY_TEMA`, `NTFY_TOKEN`, `NOVNC_URL`, `VNC_PASSWORD`,
+    `CITA_PANTALLA`, `CITA_CITAS_DIR` y `CITA_CAPTURAS_DIR`.
+- **Sin volumen de perfil de Firefox:** E1.6 lo preveía, pero cada recorrido crea un perfil
+  nuevo desde la plantilla de la imagen (`icp/navegador.py`); no hay nada que conservar.
+- `.env.example` con todas las variables nuevas y su explicación.
+
+## C. Stack de ntfy (`deploy/ntfy/`, en `/volume1/docker/ntfy`)
+
+- `compose.yaml`: imagen oficial de ntfy con versión y digest fijados;
+  `${NTFY_BIND}:8422`, TLS con el mismo certificado de Tailscale.
+- `server.yml`: `base-url` del NAS en el tailnet, `auth-default-access: deny-all`, caché de
+  mensajes, sin registro público.
+- Usuarios: `ricardo` (lectura de `cita*`, para la app del Pixel) y `watcher` (escritura en
+  `cita*`, por token, que va en `NTFY_TOKEN`).
+- Temas: con `NTFY_TEMA=cita`, los que ya usa `avisos.py`: `cita` (citas y reservas),
+  `cita-estado` (breaker y rachas) y `cita-prueba` (`aviso-prueba`). E1.7 los llamaba
+  `cita-status` y `cita-test`: se corrige E1.7.
+
+## D. Avisos pendientes del 1d
+
+- **Deduplicación:** un aviso al aparecer un problema y otro al resolverse; si sigue
+  activo, un recordatorio al día (E1.7). Hoy solo hay umbral en las rachas.
+- **Resumen diario** a las 21:00 en `cita-estado` (ver pregunta 3).
+
+## E. Documentación
+
+- `deploy/README.md` rehecho:
+  - primera instalación y actualización;
+  - certificado de Tailscale y su renovación;
+  - stack de ntfy y cómo suscribir el Pixel;
+  - tarea de arranque de DSM que espera a `tailscale0`;
+  - migraciones con copia previa;
+  - cómo parar el motor del HP.
+- `docs/contexto.md`: arquitectura al día. CLAUDE.md: estado y la regla de un solo motor.
+
+## 1e. Despliegue y aceptación
+
+1. **Primero en el HP**, con `compose.local.yaml` (sin ICP: `CITA_HEADLESS` sin definir y
+   ninguna búsqueda activa): arranca Xvfb, noVNC responde con contraseña, `captcha.html`
+   carga y `aviso-prueba` llega al ntfy.
+2. **En el NAS:** stack de ntfy, certificado, base (pregunta 1), imagen nueva, `migrar`,
+   `aviso-prueba` y noVNC desde el Pixel por Tailscale.
+3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
+   NAS; después `probar` completo; después `vigilar` con una búsqueda real.
+4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`
+   sin huecos inexplicados, un aviso que salta el «No molestar», los puertos cerrados
+   desde fuera del tailnet, `grep` del NIE sin resultados y vuelta sola tras reiniciar el
+   NAS.
+
+## Tests
+
+- `arranque.sh`: sin `VNC_PASSWORD` no prepara VNC; con ella, la carpeta web lleva
+  `captcha.html`. Se prueba sin red ni ICP.
+- `supervisord.conf`: los cuatro programas, en orden, con `DISPLAY=:99` en `vigilar`.
+- Deduplicación y resumen diario (si entra): unitarios y de integración.
+- Los escribe Claude y los lanzas tú. El CI sigue sin llamar a servicios externos.
+
+## Preguntas abiertas (para aprobar el plan)
+
+1. **Base del NAS:** la de la v0.1.0 solo tiene datos de prueba del paso 1a. ¿La borro y
+   empiezo de cero (propuesta, coherente con no migrar datos de la PoC) o aplico las
+   migraciones 0002–0008 sobre ella?
+2. **Certificado de Tailscale:** ¿cómo lo gestionas en energia-monitor (`tailscale cert` y
+   una tarea de renovación en DSM)? Reutilizo ese mismo patrón para ntfy y noVNC.
+3. **Deduplicación y resumen diario:** ¿entran ahora (propuesta: la deduplicación sí, para
+   no recibir un aviso por cada ciclo de un problema que sigue; el resumen diario después)
+   o los dejamos para más adelante?
+4. **Reserva automática en el NAS:** propuesta, `reserva.automatica = false` hasta probar
+   el relevo completo desde el NAS con una cita real (en el HP ya funcionó el 27 y el
+   28/11).

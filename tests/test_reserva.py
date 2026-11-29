@@ -314,11 +314,18 @@ def test_sin_modo_reserva_acverformulario_es_violacion(banco: Banco) -> None:
     servidor = Servidor(hay_cita="burgos")
     c = banco.hasta_hay_cita(servidor)
     pagina = c.pagina
+    # Como la reserva (_aceptar_cookies): la barra de cookies, fija abajo, puede tapar el
+    # botón. Cada test empieza sin cookies (tests/aislamiento.py), así que siempre sale.
+    # Sin esto, el clic esperaba 30 s, el except se lo tragaba y no había navegación
+    # (fallo intermitente en el CI, 29/11/2026).
+    acepto = pagina.locator("#cookie_action_close_header")
+    if acepto.count() and acepto.first.is_visible():
+        acepto.first.click(timeout=3_000)
     try:
         with pagina.expect_navigation(timeout=5_000):
-            pagina.click("#btnSiguiente")
+            pagina.click("#btnSiguiente", timeout=5_000)  # si algo lo tapa, el assert de abajo falla en 5 s, no en 30
     except sync_api.Error:
-        pass
+        pass  # la navegación se aborta (violación): es lo esperado
     assert c.violaciones and "acVerFormulario" in c.violaciones[0]
     assert ("POST", "/icpplus/acVerFormulario") not in servidor.documentos()
 
