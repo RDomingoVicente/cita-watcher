@@ -1,0 +1,9 @@
+{
+  "Ceuta": {
+    "estado": "ERROR_ICP",
+    "fecha": "2026-11-29T10:15:00+00:00",
+    "intentos": 1,
+    "mensaje": null,
+    "paso": "index.html"
+  }
+}

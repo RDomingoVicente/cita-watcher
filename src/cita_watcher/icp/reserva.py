@@ -399,7 +399,7 @@ class Reserva:
                 # None mientras navega o mientras el documento nuevo se está cargando: al
                 # navegar, Firefox empieza con un documento vacío que se va rellenando, y
                 # leerlo entonces daría el paso 3 por pasado sin serlo.
-                p = self._contenido(pagina) if self._cargada(pagina) else None
+                p = self._contenido_estable(pagina)
                 if p is not None and not p.challenge_f5 and "Paso 3 de 5" not in p.texto:
                     break
                 if p is not None and "Paso 3 de 5" in p.texto:
@@ -438,6 +438,22 @@ class Reserva:
             self.avisar(r)
         except Exception as exc:  # noqa: BLE001 (el aviso no puede parar la reserva)
             log.error("reserva: el aviso a la persona falló (%s)", type(exc).__name__)
+
+    def _contenido_estable(self, pagina: Page) -> Pagina | None:
+        """El contenido, solo si el mismo documento estaba cargado antes y después de leerlo.
+
+        Carrera vista en el CI (29/11/2026): `_cargada` respondía el documento viejo del paso
+        3 (completo), ICP pintaba el paso 4 justo entonces y `_contenido` leía el nuevo a
+        medio cargar, sin «Paso 3 de 5» ni «Paso 4 de 5»: la reserva paraba con el CAPTCHA
+        ya escrito. Si el documento cambia entre medias, la lectura se descarta y se vuelve
+        a mirar en el siguiente sondeo. NO VERIFICADO contra ICP real (sí con fixtures)."""
+        antes = self._documento(pagina)
+        if antes is None or not self._cargada(pagina):
+            return None
+        p = self._contenido(pagina)
+        if p is None or self._documento(pagina) != antes or not self._cargada(pagina):
+            return None
+        return p
 
     def _cargada(self, pagina: Page) -> bool:
         """El documento ya está analizado (readyState distinto de «loading»)."""
@@ -659,9 +675,12 @@ class Reserva:
             raise _Parada("navegación fuera de la lista cerrada", esperada=esperada)
 
     def _esperar_carga(self, pagina: Page) -> None:
+        """Hasta que el documento esté analizado (no «loading») y no sea el challenge de F5.
+        Antes bastaba con cualquier contenido, y una página a medio cargar se daba por
+        buena (29/11/2026, ver `_contenido_estable`)."""
         limite = self.reloj() + ESPERA_CARGA_S
         while self.reloj() < limite:
-            p = self._contenido(pagina)
+            p = self._contenido_estable(pagina)
             if p is not None and not p.challenge_f5:
                 return
             pagina.wait_for_timeout(SONDEO_MS)

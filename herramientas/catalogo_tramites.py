@@ -34,7 +34,7 @@ import tomllib
 from pathlib import Path
 
 from cita_watcher import db
-from cita_watcher.icp import intervalo, navegador
+from cita_watcher.icp import intervalo, navegador, urls
 from cita_watcher.icp.clasificador import WAF_RECHAZO
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.flujo import recorrer
@@ -45,6 +45,9 @@ RAIZ = Path(__file__).resolve().parents[1]
 CATALOGO = RAIZ / "herramientas" / "catalogo"
 PROVINCIAS_TOML = CATALOGO / "provincias.toml"
 TRAMITES_JSON = CATALOGO / "tramites.json"
+# Provincias que dieron un estado inesperado (p. ej. ERROR_ICP en Ceuta, 29/11/2026). Las
+# tandas se las saltan; se reintentan solo a mano, de una en una, con --provincia.
+FALLIDAS_JSON = CATALOGO / "fallidas.json"
 FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
 
 
@@ -96,6 +99,65 @@ def cargar_provincias() -> list[dict]:
     if not PROVINCIAS_TOML.exists():
         raise SystemExit(f"no existe {PROVINCIAS_TOML}; ejecuta antes --bootstrap-provincias")
     return tomllib.loads(PROVINCIAS_TOML.read_text(encoding="utf-8"))["provincia"]
+
+
+def admitida(prov: dict) -> bool:
+    """La aplicación de la provincia (``base_path``) está en la lista cerrada del cliente.
+    Barcelona (/icpplustieb), S. Cruz de Tenerife (/icpco)… usan otras aplicaciones de ICP
+    sin fixtures: el cliente cortaría la navegación en ``citar`` (DESCONOCIDO) y se
+    gastaría un turno para nada (29/11/2026)."""
+    return f"{prov['base_path']}/" in urls.PREFIJOS_ADMITIDOS
+
+
+def pendientes(provincias: list[dict], catalogo: dict) -> tuple[list[dict], list[dict]]:
+    """(admitidas, fuera de la lista cerrada) entre las objetivo aún sin capturar y que no
+    fallaron antes (fallidas.json)."""
+    fallidas = cargar_fallidas()
+    sin_capturar = [
+        p for p in provincias if p["objetivo"] and p["nombre"] not in catalogo and p["nombre"] not in fallidas
+    ]
+    return [p for p in sin_capturar if admitida(p)], [p for p in sin_capturar if not admitida(p)]
+
+
+def avisar_omitidas(omitidas: list[dict]) -> None:
+    if omitidas:
+        print("se omiten (aplicación fuera de la lista cerrada, sin fixtures): "
+              + ", ".join(f"{p['nombre']} ({p['base_path']})" for p in omitidas))
+    fallidas = cargar_fallidas()
+    if fallidas:
+        print("se omiten (fallaron antes; reintento a mano con --provincia): "
+              + ", ".join(f"{n} ({f['estado']}, {f['fecha'][:10]})" for n, f in sorted(fallidas.items())))
+
+
+def cargar_fallidas() -> dict:
+    if FALLIDAS_JSON.exists():
+        return json.loads(FALLIDAS_JSON.read_text(encoding="utf-8"))
+    return {}
+
+
+def _guardar_fallidas(fallidas: dict) -> None:
+    CATALOGO.mkdir(parents=True, exist_ok=True)
+    FALLIDAS_JSON.write_text(
+        json.dumps(fallidas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def apuntar_fallida(prov: dict, estado: str, paso: str | None, mensaje: str | None) -> None:
+    fallidas = cargar_fallidas()
+    fallidas[prov["nombre"]] = {
+        "estado": estado,
+        "paso": paso,
+        "mensaje": mensaje,
+        "fecha": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "intentos": fallidas.get(prov["nombre"], {}).get("intentos", 0) + 1,
+    }
+    _guardar_fallidas(fallidas)
+
+
+def quitar_fallida(nombre: str) -> None:
+    fallidas = cargar_fallidas()
+    if fallidas.pop(nombre, None) is not None:
+        _guardar_fallidas(fallidas)
 
 
 def cargar_tramites() -> dict:
@@ -186,15 +248,19 @@ def modo_crawl(nombre: str | None) -> int:
     catalogo = cargar_tramites()
     provincias = cargar_provincias()
     if nombre:
-        pendientes = [p for p in provincias if p["nombre"] == nombre]
-        if not pendientes:
+        elegidas = [p for p in provincias if p["nombre"] == nombre]
+        if not elegidas:
             raise SystemExit(f"{nombre} no está en provincias.toml")
+        if not admitida(elegidas[0]):
+            raise SystemExit(f"{nombre} usa {elegidas[0]['base_path']}, fuera de la lista cerrada "
+                             f"(urls.PREFIJOS_ADMITIDOS); no se toca ICP")
     else:
-        pendientes = [p for p in provincias if p["objetivo"] and p["nombre"] not in catalogo]
-    if not pendientes:
-        print("nada pendiente: no hay provincias objetivo sin capturar")
+        elegidas, omitidas = pendientes(provincias, catalogo)
+        avisar_omitidas(omitidas)
+    if not elegidas:
+        print("nada pendiente: no hay provincias objetivo admitidas sin capturar")
         return 0
-    prov = pendientes[0]
+    prov = elegidas[0]
     print(f"provincia objetivo: {prov['nombre']} (p={prov['p']}, {prov['base_path']})")
 
     try:
@@ -214,14 +280,21 @@ def modo_crawl(nombre: str | None) -> int:
         print(f"WAF_RECHAZO en {prov['nombre']} (support {r.support_id}); PARA y espera a otro día")
         return 2
     if r.estado is not None:
+        # Sin datos personales en este tramo (no se envía NIE ni nombre): el mensaje de ICP
+        # se puede mostrar y guardar tal cual.
         print(f"estado inesperado {r.estado} en {prov['nombre']} (paso {r.paso_alcanzado}); "
-              f"se omite (¿provincia de otra app o fuera de la lista cerrada?)")
+              f"mensaje de ICP: {r.mensaje or '(ninguno)'}")
+        apuntar_fallida(prov, r.estado, r.paso_alcanzado, r.mensaje)
+        print(f"  apuntada en {FALLIDAS_JSON.name}: las tandas se la saltan; "
+              f"reintento a mano con --provincia \"{prov['nombre']}\"")
         return 1
     html = r.html.get("citar")
     if not html:
         print("no se guardó el HTML de citar; nada que extraer")
+        apuntar_fallida(prov, "SIN_HTML", r.paso_alcanzado, None)
         return 1
     _registrar(catalogo, prov, extraer_tramites(html), fuente="icp")
+    quitar_fallida(prov["nombre"])
     return 0
 
 
@@ -231,11 +304,9 @@ def modo_todas(maximo: int) -> int:
     automatiza la espera. Para en seco ante WAF_RECHAZO o un estado inesperado."""
     hechas = 0
     while hechas < maximo:
-        pendientes = [
-            p for p in cargar_provincias() if p["objetivo"] and p["nombre"] not in cargar_tramites()
-        ]
-        if not pendientes:
-            print("no quedan provincias objetivo sin capturar")
+        elegidas, _ = pendientes(cargar_provincias(), cargar_tramites())
+        if not elegidas:
+            print("no quedan provincias objetivo admitidas sin capturar")
             return 0
         if hechas > 0:  # antes de la primera no hace falta esperar
             with db.conectar() as conn:  # lo que falta según intervalo.minimo_s (tabla parametro)
