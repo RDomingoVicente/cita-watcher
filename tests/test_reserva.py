@@ -18,6 +18,7 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Iterator
+from contextlib import ExitStack
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 
@@ -31,7 +32,6 @@ from invisible_playwright import InvisiblePlaywright  # noqa: E402
 from cita_watcher import perfiles  # noqa: E402
 from cita_watcher.datos.nie import palabras_nombre  # noqa: E402
 from cita_watcher.icp import clasificador as cl  # noqa: E402
-from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
 from cita_watcher.icp import reserva  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP  # noqa: E402
 from cita_watcher.icp.flujo import DatosEntrada, recorrer  # noqa: E402
@@ -39,6 +39,7 @@ from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
 from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
 from cita_watcher.icp.ofuscar import Ofuscador  # noqa: E402
 
+from .aislamiento import contexto_aislado  # noqa: E402
 from .fixtures_icp import EMAIL, MOVIL, NIE, NOMBRE, con_titular, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
@@ -117,14 +118,10 @@ class Banco:
     def __init__(self, navegador: sync_api.Browser, dir_citas: Path) -> None:
         self.navegador = navegador
         self.dir_citas = dir_citas
-        self.contextos: list[sync_api.BrowserContext] = []
+        self.pila = ExitStack()  # contextos aislados del test (tests/aislamiento.py)
 
     def hasta_hay_cita(self, servidor: Servidor) -> ClienteICP:
-        if hasattr(self.navegador, "new_context"):
-            contexto = self.navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
-            self.contextos.append(contexto)
-        else:
-            contexto = self.navegador  # type: ignore[assignment]
+        contexto = self.pila.enter_context(contexto_aislado(self.navegador))
         contexto.route("**/*", servidor)
         c = ClienteICP(contexto, PermisoRecorrido(next(_ids), datetime.now(UTC), "probar"), pausa_s=(0, 0))
         r = recorrer(c, PERFIL, DATOS)
@@ -148,17 +145,15 @@ class Banco:
 @pytest.fixture
 def banco(navegador: sync_api.Browser, tmp_path: Path) -> Iterator[Banco]:
     b = Banco(navegador, tmp_path / "citas")
-    yield b
-    for c in b.contextos:
-        c.close()
+    with b.pila:
+        yield b
 
 
 @pytest.fixture
 def banco_humano(navegador_humano: sync_api.Browser, tmp_path: Path) -> Iterator[Banco]:
     b = Banco(navegador_humano, tmp_path / "citas")
-    yield b
-    for c in b.contextos:
-        c.close()
+    with b.pila:
+        yield b
 
 
 def prohibidos() -> list[str]:

@@ -21,12 +21,12 @@ sync_api = pytest.importorskip("invisible_playwright._pw.sync_api")
 
 from invisible_playwright import InvisiblePlaywright  # noqa: E402
 
-from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
 from cita_watcher.icp import urls  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP, ErrorListaCerrada  # noqa: E402
 from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
 from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
 
+from .aislamiento import contexto_aislado  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
 _ids = iter(range(1_000_000, 2_000_000))
@@ -63,13 +63,10 @@ def navegador() -> Iterator[sync_api.Browser]:
 
 @pytest.fixture
 def entorno(navegador: sync_api.Browser) -> Iterator[tuple[sync_api.BrowserContext, Servidor]]:
-    tiene_new_context = hasattr(navegador, "new_context")
-    contexto = navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO) if tiene_new_context else navegador
-    servidor = Servidor()
-    contexto.route("**/*", servidor)  # antes que el cliente
-    yield contexto, servidor
-    if tiene_new_context:
-        contexto.close()
+    with contexto_aislado(navegador) as contexto:
+        servidor = Servidor()
+        contexto.route("**/*", servidor)  # antes que el cliente
+        yield contexto, servidor
 
 
 def nuevo(contexto: sync_api.BrowserContext) -> ClienteICP:

@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -26,13 +26,13 @@ from invisible_playwright import InvisiblePlaywright  # noqa: E402
 from cita_watcher import perfiles  # noqa: E402
 from cita_watcher.datos.nie import palabras_nombre  # noqa: E402
 from cita_watcher.icp import clasificador as cl  # noqa: E402
-from cita_watcher.icp import cliente as cliente_mod  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP  # noqa: E402
 from cita_watcher.icp.flujo import DatosEntrada, Resultado, recorrer, repetir  # noqa: E402
 from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
 from cita_watcher.icp.navegador import plantilla_perfil  # noqa: E402
 from cita_watcher.icp.sesion import Sesion  # noqa: E402
 
+from .aislamiento import contexto_aislado  # noqa: E402
 from .fixtures_icp import NIE, NOMBRE, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
@@ -78,16 +78,11 @@ def navegador() -> Iterator[sync_api.Browser]:
 class Banco:
     def __init__(self, navegador: sync_api.Browser) -> None:
         self.navegador = navegador
-        self.contextos: list[sync_api.BrowserContext] = []
-        self._tiene_new_context = hasattr(navegador, "new_context")
+        self.pila = ExitStack()  # contextos aislados del test (tests/aislamiento.py)
 
     def recorrer(self, servidor: Servidor, datos: DatosEntrada | None = DATOS, hasta: str = "acCitar",
                  **opciones: object) -> tuple[Resultado, ClienteICP]:
-        if self._tiene_new_context:
-            contexto = self.navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
-            self.contextos.append(contexto)
-        else:
-            contexto = self.navegador  # type: ignore[assignment]
+        contexto = self.pila.enter_context(contexto_aislado(self.navegador))
         contexto.route("**/*", servidor)
         c = ClienteICP(contexto, PermisoRecorrido(next(_ids), datetime.now(UTC), "probar"), pausa_s=(0, 0))
         return recorrer(c, PERFIL, datos, hasta, **opciones), c
@@ -96,9 +91,8 @@ class Banco:
 @pytest.fixture
 def banco(navegador: sync_api.Browser) -> Iterator[Banco]:
     b = Banco(navegador)
-    yield b
-    for c in b.contextos:
-        c.close()
+    with b.pila:
+        yield b
 
 
 def cuerpo(servidor: Servidor, ruta: str) -> dict[str, list[str]]:
@@ -303,21 +297,12 @@ def test_repetir_en_accitar_sin_boton_aceptar_es_desconocido(banco: Banco) -> No
 
 def test_sesion_abre_repite_y_se_agota(navegador: sync_api.Browser) -> None:
     servidor = Servidor(accitar_real=True)
-    contextos: list[object] = []
 
     @contextmanager
     def abrir() -> Iterator[sync_api.BrowserContext]:
-        if hasattr(navegador, "new_context"):
-            ctx = navegador.new_context(**cliente_mod.OPCIONES_CONTEXTO)
-            contextos.append(ctx)
-        else:
-            ctx = navegador
-        ctx.route("**/*", servidor)  # antes que el cliente
-        try:
+        with contexto_aislado(navegador) as ctx:
+            ctx.route("**/*", servidor)  # antes que el cliente
             yield ctx
-        finally:
-            if ctx in contextos:
-                ctx.close()
 
     s = Sesion(abrir, PERFIL, DATOS, max_consultas=2, max_s=3600, pausa_s=(0, 0))
     assert not s.abierta and not s.agotada()
