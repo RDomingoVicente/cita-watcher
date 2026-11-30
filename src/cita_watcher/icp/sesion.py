@@ -122,10 +122,12 @@ class Sesion:
         max_consultas: int,
         max_s: float,
         guardar_html: bool = False,
+        espera_challenge_s: float = flujo.ESPERA_CHALLENGE_S,
         pausa_s: tuple[float, float] = PAUSA_S,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         self._abrir_contexto = abrir_contexto
+        self.espera_challenge_s = espera_challenge_s  # icp.espera_challenge_s (0010)
         self._aislar_hilo = bool(getattr(abrir_contexto, "_aislar_hilo", False))
         self.perfil = perfil
         self.datos = datos
@@ -189,12 +191,18 @@ class Sesion:
             raise
         self._pila, self._cliente, self._desde, self.consultas = pila, cliente, self.reloj(), 0
         log.info("sesión nueva en ICP (%s)", self.perfil.id)
-        return flujo.recorrer(cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
+        return flujo.recorrer(
+            cliente, self.perfil, self.datos, hasta,
+            guardar_html=self.guardar_html, espera_challenge_s=self.espera_challenge_s,
+        )
 
     def _repetir_consulta(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
         assert self._cliente is not None
         self._cliente.renovar(permiso)
-        return flujo.repetir(self._cliente, self.perfil, self.datos, hasta, guardar_html=self.guardar_html)
+        return flujo.repetir(
+            self._cliente, self.perfil, self.datos, hasta,
+            guardar_html=self.guardar_html, espera_challenge_s=self.espera_challenge_s,
+        )
 
     def reservar(
         self,

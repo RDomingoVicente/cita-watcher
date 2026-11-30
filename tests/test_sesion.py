@@ -132,3 +132,36 @@ def test_sin_marcador_no_se_crea_hilo(reg: Registro) -> None:
     assert s._hilo is None
     assert reg.hilos["recorrer"] == [threading.current_thread().name]
     s.cerrar()
+
+
+def test_la_espera_del_challenge_llega_al_flujo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """icp.espera_challenge_s (0010) pasa de la sesión a flujo.recorrer y flujo.repetir."""
+    vistas: list[tuple[str, Any]] = []
+
+    class ClienteFalso:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
+        def renovar(self, _: Any) -> None: ...
+        def cerrar(self) -> None: ...
+
+    def recorrer(*_: Any, **opciones: Any) -> Any:
+        vistas.append(("recorrer", opciones.get("espera_challenge_s")))
+        return SimpleNamespace(estado=cl.SIN_CITA)
+
+    def repetir(*_: Any, **opciones: Any) -> Any:
+        vistas.append(("repetir", opciones.get("espera_challenge_s")))
+        return SimpleNamespace(estado=cl.SIN_CITA)
+
+    monkeypatch.setattr(sesion_mod, "ClienteICP", ClienteFalso)
+    monkeypatch.setattr(sesion_mod.flujo, "recorrer", recorrer)
+    monkeypatch.setattr(sesion_mod.flujo, "repetir", repetir)
+
+    @contextmanager
+    def abrir() -> Iterator[object]:
+        yield object()
+
+    s = Sesion(abrir, PERFIL, None, max_consultas=10, max_s=3600, pausa_s=(0, 0), espera_challenge_s=42.0)  # type: ignore[arg-type]
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    s.cerrar()
+    assert vistas == [("recorrer", 42.0), ("repetir", 42.0)]
+    assert nueva(abrir).espera_challenge_s == sesion_mod.flujo.ESPERA_CHALLENGE_S  # por defecto, 15 s

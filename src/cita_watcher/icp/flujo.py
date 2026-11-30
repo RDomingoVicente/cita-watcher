@@ -15,7 +15,9 @@ Reglas (CLAUDE.md y E1.4):
   ninguno. El NIE y el nombre se escriben en mayúsculas (fill() no dispara el keyup con
   el que la página los convierte).
 - El challenge de F5 (primera carga de index en una sesión nueva) se resuelve solo; si
-  sigue presente tras ESPERA_CHALLENGE_S, WAF_RECHAZO con detalle.tipo = 'challenge_f5'.
+  sigue presente tras `espera_challenge_s` (parámetro icp.espera_challenge_s, 0010; la
+  constante ESPERA_CHALLENGE_S es solo el valor por defecto), WAF_RECHAZO con
+  detalle.tipo = 'challenge_f5'. Lo que tarda va en detalle.challenge_f5_s (30/11/2026).
 - Todo lo que devuelve (mensaje, ofertas, HTML) sale ofuscado y comprobado.
 """
 
@@ -114,6 +116,7 @@ class Recorrido:
         self.html: dict[str, str] = {}
         self.paso: str | None = None
         self.challenge_visto = False
+        self.challenge_s: float | None = None  # lo que tardó (o se esperó) el challenge
 
     # -- API -------------------------------------------------------------------
     def ejecutar(self, repetir: bool = False) -> Resultado:
@@ -127,7 +130,13 @@ class Recorrido:
             if r is not None:
                 detalle = {**r.detalle, **detalle}
         if self.challenge_visto:
-            detalle.setdefault("challenge_f5_resuelto", estado != cl.WAF_RECHAZO)
+            resuelto = detalle.setdefault("challenge_f5_resuelto", estado != cl.WAF_RECHAZO)
+            if self.challenge_s is not None:
+                detalle["challenge_f5_s"] = self.challenge_s
+                log.info(
+                    "challenge de F5 %s en %.1f s (máximo %.0f s)",
+                    "resuelto" if resuelto else "SIN resolver", self.challenge_s, self.espera_challenge_s,
+                )
         if self.cliente.violaciones:
             detalle["violaciones"] = list(self.cliente.violaciones)
         resultado = Resultado(
@@ -278,7 +287,9 @@ class Recorrido:
 
     def _esperar(self, pagina: Page, esperada: str, clasificar_final: bool = False) -> Pagina:
         """Espera a que pase el challenge de F5 y comprueba que es la página esperada."""
-        limite = self.reloj() + self.espera_challenge_s
+        t0 = self.reloj()
+        limite = t0 + self.espera_challenge_s
+        visto_antes = self.challenge_visto
         while True:
             if self.cliente.detenido:
                 raise _Parada(cl.DESCONOCIDO, self.paso, motivo="navegación fuera de la lista cerrada")
@@ -301,6 +312,8 @@ class Recorrido:
             if (not en_challenge and not en_transicion) or self.reloj() >= limite:
                 break
             pagina.wait_for_timeout(SONDEO_MS)
+        if self.challenge_visto and not visto_antes:
+            self.challenge_s = round(self.reloj() - t0, 1)
         if p is None:
             raise _Parada(cl.ERROR_RED, self.paso, error="sin contenido", esperada=esperada)
         self._guardar(esperada, pagina, p)

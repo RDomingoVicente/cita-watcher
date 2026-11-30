@@ -38,7 +38,11 @@ RUN pip install --no-cache-dir .
 
 # === NUEVO: Firefox parcheado ===
 ENV INVISIBLE_PLAYWRIGHT_CACHE_DIR=/opt/invisible-playwright-cache
-RUN pip install --no-cache-dir invisible-playwright \
+# Versión FIJA (30/11/2026): sin fijar, cada build cogía la última (0.58 el 23/11, 0.61 el
+# 30/11) con un Firefox parcheado distinto. La 0.61.0 (firefox-71) pasó el challenge de F5
+# contra ICP real desde el HP y desde el NAS. Cambiarla solo tras probarla con
+# `probar --hasta acInfo`.
+RUN pip install --no-cache-dir invisible-playwright==0.61.0 \
     && python -m invisible_playwright fetch \
     && chown -R 10001:10001 /opt/invisible-playwright-cache \
     && chmod -R a+rX /opt/invisible-playwright-cache

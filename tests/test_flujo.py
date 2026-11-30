@@ -179,7 +179,9 @@ def test_challenge_que_se_resuelve_solo_no_es_un_estado(banco: Banco) -> None:
     r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
     #assert (r.estado, r.paso_alcanzado) == (None, "citar")
     assert (r.estado, r.paso_alcanzado) == (None, "citar"), f"detalle={r.detalle!r} docs={servidor.documentos()!r}"
-    assert r.detalle == {"challenge_f5_resuelto": True}
+    assert r.detalle["challenge_f5_resuelto"] is True
+    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s"}
+    assert 0 <= r.detalle["challenge_f5_s"] < 15  # lo que tardó, en segundos (30/11/2026)
     assert servidor.documentos()[:2] == [("GET", "/icpplus/index.html"), ("GET", "/icpplus/index.html")]
 
 
@@ -189,7 +191,9 @@ def test_challenge_en_dos_fases_como_en_icp_real(banco: Banco) -> None:
     servidor = Servidor(challenge="resuelve", variantes=("challenge_f5", "challenge_f5_cargador"))
     r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
     assert (r.estado, r.paso_alcanzado) == (None, "citar")
-    assert r.detalle == {"challenge_f5_resuelto": True}
+    assert r.detalle["challenge_f5_resuelto"] is True
+    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s"}
+    assert 0 <= r.detalle["challenge_f5_s"] < 15  # lo que tardó, en segundos (30/11/2026)
     assert servidor.documentos()[:3] == [("GET", "/icpplus/index.html")] * 3
 
 
@@ -206,6 +210,7 @@ def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
     r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
     assert (r.estado, r.detalle["tipo"], r.support_id) == (cl.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
     assert r.detalle["challenge_f5_resuelto"] is False
+    assert 1.0 <= r.detalle["challenge_f5_s"] < 5  # esperó hasta el máximo y paró
     assert servidor.documentos() == [("GET", "/icpplus/index.html")]
     assert "index.html" in r.html
 

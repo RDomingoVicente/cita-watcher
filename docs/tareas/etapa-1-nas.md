@@ -182,6 +182,20 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    **Fase 2 de `renew-ts-cert.sh`, aplicada el 30/11/2026** (`nas-scripts` ff6b203):
    ntfy y cita-watcher dentro; avisos al tema `nas`; `--prueba-aviso` llega y la ejecución
    normal sale con 0.
+   **Challenge de F5 en el NAS (30/11/2026).** `probar --hasta acInfo` con
+   `docker compose exec`, dentro del contenedor en marcha, dio dos veces `WAF_RECHAZO`
+   (challenge sin resolver, `capturas/probar-acinfo`).
+   - Desde la misma IP (95.123.36.176) pasaron: el HP con la imagen antigua; el HP con la
+     v0.3.0 del NAS, como root y como 10001 con la hora de Madrid; y el NAS con un
+     `docker run` limpio. Queda descartado que fueran la IP, la versión de
+     invisible-playwright (0.61.0 en v0.3.0), el kernel o la red del NAS.
+   - Tiempos desde la sesión nueva hasta `index.html`: HP 8 s; NAS con `docker run` 17 s.
+   - Hipótesis: el challenge tarda cerca de los 15 s fijos y en el contenedor en marcha se
+     pasa.
+   - v0.3.1: parámetro `icp.espera_challenge_s = 30` (0010) y `challenge_f5_s` en
+     `consulta.detalle` y en el log, para confirmarlo.
+   - Lección: invisible-playwright queda fijada en la 0.61.0 en el Dockerfile; cada build
+     cogía la última.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`

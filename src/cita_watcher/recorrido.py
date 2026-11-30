@@ -221,7 +221,7 @@ def ejecutar(
             estado.sesion = sesion_icp.Sesion(
                 abrir_contexto, perfil, datos,
                 max_consultas=params.sesion_max_consultas, max_s=params.sesion_max_s,
-                guardar_html=dir_html is not None,
+                guardar_html=dir_html is not None, espera_challenge_s=params.icp_espera_challenge_s,
             )
 
     # 3. Turno (suelo global). Si no toca, sube IntervaloNoCumplido sin tocar ICP.

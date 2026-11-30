@@ -27,6 +27,7 @@ def test_valores_sembrados(conn: psycopg.Connection) -> None:
     assert (p.sesion_max_consultas, p.sesion_max_s, p.salida_revalidar_s) == (50, 1800, 900)
     assert (p.breaker_espera_s, p.breaker_factor, p.breaker_max_s, p.breaker_desconocido_s) == (900, 2, 7200, 600)
     assert p.error_icp_umbral == 3
+    assert p.icp_espera_challenge_s == 30  # 0010
     lunes = datetime(2026, 11, 23, 8, 0, tzinfo=MADRID)
     assert planificador.franja_actual(lunes, p.franjas, p.por_defecto).nombre == "caliente"
     assert intervalo.minimo(conn) == timedelta(seconds=20)

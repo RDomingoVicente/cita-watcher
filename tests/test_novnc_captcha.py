@@ -37,7 +37,8 @@ def _leer() -> tuple[str, _Elementos]:
 
 def test_no_carga_nada_de_fuera() -> None:
     texto, p = _leer()
-    assert p.fuentes == []  # ni scripts, ni estilos, ni imágenes externas
+    # ni scripts, ni estilos, ni imágenes externas: solo el icono, dentro de la página (data:)
+    assert all(f.startswith("data:") for f in p.fuentes), p.fuentes
     assert not re.search(r"https?://", texto)
     importaciones = re.findall(r"""^\s*import\s+.*?from\s+['"]([^'"]+)['"]""", texto, re.M)
     assert importaciones and all(i.startswith("./core/") for i in importaciones), importaciones
@@ -73,3 +74,9 @@ def test_arranque_sirve_la_pagina_y_la_carpeta_de_la_zona() -> None:
     assert "novnc-captcha.html" in texto and "captcha.html" in texto
     assert 'export CITA_NOVNC_WEB="$WEB"' in texto
     assert 'websockify --web "$WEB"' in texto
+
+
+def test_icono_propio_en_la_pagina() -> None:
+    # Sin él, Chrome enseña un instante el icono de energia-monitor (mismo nombre, 30/11/2026).
+    texto, p = _leer()
+    assert re.search(r'<link rel="icon" href="data:image/svg\+xml,', texto)
