@@ -221,7 +221,7 @@ cancelar el programado), el último horario de una búsqueda siempre queda abier
    alta se atiende en la primera ocasión que permitan su ventana y el mínimo global.
 2. Respetar el intervalo mínimo global (5 min) y el breaker.
 3. Comprobación previa: IP de salida (ipify) → ASN (RIPEstat, cacheado por IP) = 3352.
-   Si falla o no se puede verificar: `PREVIA_FALLIDA`, aviso deduplicado a `cita-status`.
+   Si falla o no se puede verificar: `PREVIA_FALLIDA`, aviso deduplicado a `cita-estado`.
 4. Recorrido con Playwright (contexto persistente, pestaña nueva, pausas de 2–6 s entre
    pasos). Cada paso valida el texto esperado antes de continuar.
 5. Clasificar, guardar la fila en `consulta` y, si procede, `cita_ofertada` (lo visible
@@ -232,13 +232,13 @@ cancelar el programado), el último horario de una búsqueda siempre queda abier
 |---|---|---|
 | `SIN_CITA` | Cerrar pestaña | — |
 | `HAY_CITA` | Reserva automática (E1.5); si para, `sesion_reserva` abierta para la persona; ciclos de la búsqueda en pausa | `cita`, prioridad 5: «CITA RESERVADA» o «reserva parada» + enlace a noVNC |
-| `WAF_RECHAZO` | Breaker: 60 min, ×2 hasta 480 | `cita-status`, prioridad 4, al abrir y al cerrar |
-| `CAPTCHA`, `SESION_CADUCADA`, `DESCONOCIDO` | Guardar HTML ofuscado; breaker 60 min | `cita-status`, prioridad 4 |
-| `ERROR_RED` | Siguiente ciclo normal; 3 seguidos → aviso | `cita-status`, prioridad 3 |
+| `WAF_RECHAZO` | Breaker: 60 min, ×2 hasta 480 | `cita-estado`, prioridad 4, al abrir y al cerrar |
+| `CAPTCHA`, `SESION_CADUCADA`, `DESCONOCIDO` | Guardar HTML ofuscado; breaker 60 min | `cita-estado`, prioridad 4 |
+| `ERROR_RED` | Siguiente ciclo normal; 3 seguidos → aviso | `cita-estado`, prioridad 3 |
 
 7. Calcular el siguiente ciclo: intervalo ± jitter del horario vigente.
 
-Además, un resumen diario a las 21:00 en `cita-status`: ciclos, desglose por estado,
+Además, un resumen diario a las 21:00 en `cita-estado`: ciclos, desglose por estado,
 breaker e IP de salida.
 
 ## E1.5 Reserva automática y sesión de reserva
@@ -317,12 +317,12 @@ Sin datos personales; la búsqueda se identifica por su nombre.
 |---|---|---|---|---|
 | `cita` | `HAY_CITA` | 5 | `HAY CITA · <búsqueda>` | Oficinas o fechas visibles, «Sesión abierta hasta HH:MM»; captura adjunta (recortada a la zona de resultados); acción `view` «Abrir sesión» → `NOVNC_URL` |
 | `cita` | Confirmación detectada | 3 | `Cita confirmada · <búsqueda>` | Fecha, hora, oficina y localizador |
-| `cita-status` | Breaker abierto o cerrado | 4 / 2 | `ICP bloqueado` / `ICP de nuevo accesible` | Causa, `support_id`, próxima consulta |
-| `cita-status` | `PREVIA_FALLIDA` (nuevo/resuelto) | 4 / 2 | `Salida no verificada` / `Salida verificada` | IP y ASN obtenidos |
-| `cita-status` | `CAPTCHA`, `SESION_CADUCADA`, `DESCONOCIDO` | 4 | `Página inesperada · <búsqueda>` | Estado, paso y ruta del HTML ofuscado |
-| `cita-status` | 3 `ERROR_RED` seguidos | 3 | `Sin conexión con ICP` | Último error |
-| `cita-status` | Diario 21:00 | 2 | `Resumen del día` | Ciclos por búsqueda y estado, breaker, IP de salida |
-| `cita-test` | `probar --una-vez` | 3 | `PRUEBA · <estado>` | Igual que el aviso real equivalente |
+| `cita-estado` | Breaker abierto o cerrado | 4 / 2 | `ICP bloqueado` / `ICP de nuevo accesible` | Causa, `support_id`, próxima consulta |
+| `cita-estado` | `PREVIA_FALLIDA` (nuevo/resuelto) | 4 / 2 | `Salida no verificada` / `Salida verificada` | IP y ASN obtenidos |
+| `cita-estado` | `CAPTCHA`, `SESION_CADUCADA`, `DESCONOCIDO` | 4 | `Página inesperada · <búsqueda>` | Estado, paso y ruta del HTML ofuscado |
+| `cita-estado` | 3 `ERROR_RED` seguidos | 3 | `Sin conexión con ICP` | Último error |
+| `cita-estado` | Diario 21:00 | 2 | `Resumen del día` | Ciclos por búsqueda y estado, breaker, IP de salida |
+| `cita-prueba` | `probar --una-vez` | 3 | `PRUEBA · <estado>` | Igual que el aviso real equivalente |
 
 Deduplicación igual que la vigilancia de energia-monitor: un aviso al aparecer y otro al
 resolverse; un problema que sigue activo se recuerda una vez al día. Si ntfy no responde, el
@@ -334,7 +334,7 @@ en bucle.
 ```
 python -m cita_watcher previa                                  # solo comprobación de salida
 python -m cita_watcher probar --busqueda <n> --hasta acInfo    # sin enviar datos personales
-python -m cita_watcher probar --busqueda <n> --una-vez         # recorrido completo, aviso a cita-test
+python -m cita_watcher probar --busqueda <n> --una-vez         # recorrido completo, aviso a cita-prueba
 python -m cita_watcher probar ... --guardar-html               # HTML ofuscado de cada paso → capturas/
 ```
 
@@ -434,7 +434,7 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 2. Con `vigilar` en marcha 7 días en fase de exploración: una fila por ciclo, sin huecos
    inexplicados en la ventana, ningún `WAF_RECHAZO` o, si lo hay, breaker y aviso
    correctos.
-3. Prueba de aviso: un mensaje forzado a `cita-test` suena en el Pixel con «No molestar»
+3. Prueba de aviso: un mensaje forzado a `cita-prueba` suena en el Pixel con «No molestar»
    activo y el botón abre noVNC por el tailnet.
 4. Desde un dispositivo fuera del tailnet, 8422 y 8423 no conectan.
 5. `grep` del NIE y el nombre del titular en logs, `capturas/` y la base de datos (sin

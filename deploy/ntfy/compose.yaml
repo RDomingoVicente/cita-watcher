@@ -1,0 +1,47 @@
+name: cita-ntfy
+
+# ntfy propio para los avisos del watcher (docs/tareas/etapa-1-nas.md, parte C), en
+# /volume1/docker/ntfy. HTTPS solo en la IP del NAS en el tailnet, con el certificado de
+# Tailscale; nunca con Funnel. Instalación y suscripción del Pixel: deploy/README.md.
+#
+# Usuarios y permisos declarados aquí (se reaplican en cada arranque; los secretos, en
+# .env):
+#   ricardo  solo lectura en cita*  (la app del Pixel, con contraseña)
+#   watcher  solo escritura en cita* (el motor, con token: NTFY_TOKEN del watcher)
+# Sin usuario, nada (auth-default-access: deny-all en server.yml).
+#
+# Verificado en local el 30/11/2026 (v2.38.3, usuario 10001, certificado autofirmado):
+# anónimo 403 al leer y publicar; watcher 200 al publicar en cita-* y 403 en otro tema o
+# al leer; ricardo 200 al leer y 403 al publicar; la caché sobrevive a un reinicio.
+
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3@sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51
+    # Nombre fijo: lo usa la renovación del certificado (deploy_ct reinicia el contenedor;
+    # en ntfy no importa).
+    container_name: cita-ntfy
+    command: ["serve"]
+    restart: unless-stopped
+    # Mismo dueño que el certificado (clave 0400 de 10001) y que ./cache y ./lib.
+    user: "10001:10001"
+    environment:
+      # Nombre del NAS en el tailnet con el puerto: https://<nas>.<tailnet>.ts.net:8422
+      NTFY_BASE_URL: ${NTFY_BASE_URL:?definir NTFY_BASE_URL en .env}
+      NTFY_AUTH_USERS: "ricardo:${NTFY_HASH_RICARDO:?definir NTFY_HASH_RICARDO en .env}:user,watcher:${NTFY_HASH_WATCHER:?definir NTFY_HASH_WATCHER en .env}:user"
+      NTFY_AUTH_ACCESS: "ricardo:cita*:read-only,watcher:cita*:write-only"
+      NTFY_AUTH_TOKENS: "watcher:${NTFY_TOKEN_WATCHER:?definir NTFY_TOKEN_WATCHER en .env}:cita-watcher"
+      TZ: Europe/Madrid
+    volumes:
+      - ./server.yml:/etc/ntfy/server.yml:ro
+      - ./certs:/certs:ro
+      - ./cache:/var/cache/ntfy
+      - ./lib:/var/lib/ntfy
+    ports:
+      - "${NTFY_BIND:?definir NTFY_BIND (IP del NAS en el tailnet) en .env}:8422:8443"
+    healthcheck:
+      # HTTP plano solo en el localhost del contenedor (no se publica).
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8080/v1/health | grep -q '\"healthy\":true'"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10s

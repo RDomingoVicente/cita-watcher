@@ -46,10 +46,10 @@ NAS Synology (casa, LAN → router Movistar)
               ├─ comprobación previa (ipify + RIPEstat → AS3352)
               ├─ Playwright → Firefox → ICP
               ├─ PostgreSQL: consulta, cita_ofertada, sesion_reserva...
-              └─ ntfy: topics cita (alertas), cita-status (estado), cita-test (pruebas)
+              └─ ntfy: topics cita (alertas), cita-estado (estado), cita-prueba (pruebas)
 
 Pixel 10 (Tailscale siempre activo)
-├─ app ntfy suscrita a cita y cita-status
+├─ app ntfy suscrita a cita y cita-estado
 └─ navegador → noVNC al tocar «Abrir sesión»
 ```
 

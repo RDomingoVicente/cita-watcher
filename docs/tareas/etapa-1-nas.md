@@ -74,7 +74,7 @@ CLAUDE.md.
   `cita*`, por token, que va en `NTFY_TOKEN`).
 - Temas: con `NTFY_TEMA=cita`, los que ya usa `avisos.py`: `cita` (citas y reservas),
   `cita-estado` (breaker y rachas) y `cita-prueba` (`aviso-prueba`). E1.7 los llamaba
-  `cita-status` y `cita-test`: se corrige E1.7.
+  `cita-status` y `cita-test`: corregido en E1.7 y en docs/contexto.md (30/11/2026).
 
 ## D. Avisos pendientes del 1d
 

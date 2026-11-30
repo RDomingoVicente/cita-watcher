@@ -1,0 +1,20 @@
+# Configuración de ntfy (deploy/ntfy/compose.yaml). base-url, usuarios, permisos y token
+# van por variables de entorno desde .env: aquí no hay secretos.
+
+# HTTPS hacia fuera (compose publica 8443 como 8422 en la IP del tailnet). HTTP solo en
+# el localhost del contenedor, para el healthcheck.
+listen-https: ":8443"
+listen-http: "127.0.0.1:8080"
+cert-file: /certs/server.crt
+key-file: /certs/server.key
+
+# Caché de mensajes: la app del Pixel recupera lo que llegó mientras estaba sin conexión.
+cache-file: /var/cache/ntfy/cache.db
+cache-duration: "72h"
+
+# Sin usuario no se lee ni se publica nada. Sin registro ni inicio de sesión web.
+auth-file: /var/lib/ntfy/user.db
+auth-default-access: deny-all
+enable-signup: false
+enable-login: false
+web-root: disable
