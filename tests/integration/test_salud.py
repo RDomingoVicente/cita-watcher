@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import psycopg
 
-from cita_watcher import breaker, salud
+from cita_watcher import breaker, problemas, salud
 from cita_watcher.datos import busquedas, consultas, horarios
 
 from .conftest import alta_titular
@@ -55,3 +55,11 @@ def test_breaker_abierto_es_aviso_no_fallo(conn: psycopg.Connection) -> None:
     breaker.abrir(conn, "WAF_RECHAZO", 900)
     sano, motivo = salud.comprobar()
     assert sano and "breaker abierto" in motivo
+
+
+def test_problemas_abiertos_son_aviso_y_no_fallo(conn: psycopg.Connection) -> None:
+    b = busqueda_activa(conn)
+    consulta_hace(conn, b, "SIN_CITA", timedelta(seconds=30))
+    problemas.activar(conn, problemas.SALIDA, 86400)
+    ok, texto = salud.comprobar()
+    assert ok and "problemas abiertos: salida desde" in texto

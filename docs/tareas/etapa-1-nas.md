@@ -82,6 +82,32 @@ CLAUDE.md.
   activo, un recordatorio al día (E1.7). Hoy solo hay umbral en las rachas.
 - **Resumen diario** a las 21:00 en `cita-estado` (ver pregunta 3).
 
+**Hecho (30/11/2026), deduplicación.** Plan aprobado el 30/11/2026. Tests escritos; los
+lanza el usuario. Sin probar con ntfy real (se ve en 1e).
+
+- Migración `0009_aviso_problema.sql`: tabla `aviso_problema`, con una fila por
+  aparición de un problema y un único problema abierto por clave. Parámetro nuevo
+  `avisos.recordatorio_s = 86400`. `cita_ro` puede leer la tabla.
+- `problemas.py` lleva la cuenta en la base. `recorrido.py` decide el texto y avisa en
+  el tema de estado:
+
+| Clave | Aparece | Se resuelve | Avisos |
+|---|---|---|---|
+| `salida` | `PREVIA_FALLIDA` | la comprobación de salida vuelve a ir bien | «Salida no verificada» (4) / «Salida verificada» (2) |
+| `waf` | `WAF_RECHAZO` | `SIN_CITA` o `HAY_CITA` | «ICP bloqueado» (4) / «ICP de nuevo accesible» (2) |
+| `pagina:<id>` | `CAPTCHA` o `DESCONOCIDO`, también un error inesperado | consulta buena de esa búsqueda | «Página inesperada · b» (4) / «Página esperada de nuevo · b» (2) |
+| `racha:<id>` | `ERROR_ICP`/`ERROR_RED` ≥ `error_icp.umbral` | consulta buena de esa búsqueda | «Sin respuesta de ICP» (3) / «ICP responde de nuevo · b» (2) |
+
+- Si el breaker se vuelve a abrir con una espera mayor, no se manda otro aviso.
+- El recordatorio («… (sigue)») sale cuando el problema se repite en una consulta y ha
+  pasado el plazo desde el último aviso. No hay ningún temporizador aparte.
+- Si ntfy no acepta un aviso, queda `aviso_no_enviado` en `consulta.detalle` y el aviso se
+  intenta de nuevo en la siguiente consulta que repita el problema, nunca en bucle. Si un
+  problema nunca se llegó a avisar, tampoco se avisa cuando se resuelve.
+- `salud` lista los problemas abiertos como aviso; no hacen fallar el healthcheck.
+- Fuera por ahora: `SESION_CADUCADA` (es normal con la sesión reutilizada) y el resumen
+  diario.
+
 ## E. Documentación
 
 - `deploy/README.md` rehecho:

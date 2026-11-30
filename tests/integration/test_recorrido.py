@@ -181,12 +181,16 @@ def test_previa_fallida_no_toca_icp(conn: psycopg.Connection) -> None:
 
 
 class Avisos:
-    def __init__(self) -> None:
+    def __init__(self, ok: bool = True) -> None:
         self.enviados: list[tuple[str, str, int, str]] = []
+        self.ok = ok  # False: ntfy no acepta el aviso
 
     def __call__(self, titulo: str, cuerpo: str, prioridad: int, canal: str, **_: object) -> bool:
         self.enviados.append((titulo, cuerpo, prioridad, canal))
-        return True
+        return self.ok
+
+    def titulos(self) -> list[tuple[str, int]]:
+        return [(t, p) for t, _, p, _ in self.enviados]
 
 
 def test_waf_rechazo_avisa_en_el_tema_de_estado(conn: psycopg.Connection) -> None:
@@ -208,3 +212,91 @@ def test_sin_cita_no_avisa(conn: psycopg.Connection) -> None:
     b, avisos = Banco(conn, [resultado(cl.SIN_CITA)]), Avisos()
     b.consulta(notificar=avisos)
     assert avisos.enviados == []
+
+
+# --- deduplicación de los avisos de estado (etapa-1-nas, parte D) -------------------------
+
+
+def falla_salida(asn: int) -> Salida:
+    raise PreviaFallida("la salida no es AS3352 (ASN [12479])")
+
+
+def test_previa_fallida_avisa_una_vez_y_al_verificarse(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.SIN_CITA)]), Avisos()
+    for _ in range(3):
+        recorrido.ejecutar(conn, b.objetivo, b.estado, b.params, comprobar=falla_salida,
+                           crear_sesion=b.crear, notificar=avisos)
+    assert avisos.titulos() == [("Salida no verificada", 4)]
+    assert all(c == "estado" for *_, c in avisos.enviados)
+    b.consulta(notificar=avisos)
+    assert avisos.titulos()[1:] == [("Salida verificada", 2)]
+    assert "IP 83.58.51.9, AS3352" in avisos.enviados[1][1]
+    b.estado.salida = None  # otra comprobación buena: ya no hay nada que resolver
+    b.sesion.resultados.append(resultado(cl.SIN_CITA))
+    b.consulta(notificar=avisos)
+    assert len(avisos.enviados) == 2
+
+
+def test_waf_escalado_no_repite_y_avisa_al_volver(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.WAF_RECHAZO), resultado(cl.SIN_CITA)]), Avisos()
+    for _ in range(3):
+        b.consulta(notificar=avisos)
+    assert avisos.titulos() == [("ICP bloqueado", 4), ("ICP de nuevo accesible", 2)]
+    assert breaker.abierto_hasta(conn) is None
+
+
+def test_waf_recordatorio_al_dia(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.WAF_RECHAZO)]), Avisos()
+    b.consulta(notificar=avisos)
+    conn.execute("UPDATE aviso_problema SET ultimo_aviso = ultimo_aviso - interval '2 days'")
+    b.consulta(notificar=avisos)
+    assert avisos.titulos() == [("ICP bloqueado", 4), ("ICP bloqueado (sigue)", 4)]
+
+
+def test_racha_avisa_y_se_resuelve(conn: psycopg.Connection) -> None:
+    b = Banco(conn, [*(resultado(cl.ERROR_RED) for _ in range(4)), resultado(cl.SIN_CITA)])
+    avisos = Avisos()
+    for _ in range(5):
+        b.consulta(notificar=avisos)
+    assert avisos.titulos() == [("Sin respuesta de ICP", 3), ("ICP responde de nuevo · b1", 2)]
+
+
+def test_pagina_inesperada_avisa_y_se_resuelve(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, [resultado(cl.CAPTCHA), resultado(cl.DESCONOCIDO), resultado(cl.SIN_CITA)]), Avisos()
+    for _ in range(3):
+        b.consulta(notificar=avisos)
+    assert avisos.titulos() == [("Página inesperada · b1", 4), ("Página esperada de nuevo · b1", 2)]
+    assert "CAPTCHA en acCitar" in avisos.enviados[0][1]
+
+
+def test_error_inesperado_avisa_pagina_inesperada(conn: psycopg.Connection) -> None:
+    b, avisos = Banco(conn, []), Avisos()
+
+    def revienta(permiso: object, hasta: str = "acCitar") -> Resultado:
+        raise RuntimeError(f"fallo con {NIE_FICTICIO}")
+
+    b.sesion.consultar = revienta  # type: ignore[method-assign]
+    b.consulta(notificar=avisos)
+    [(titulo, cuerpo, prioridad, _)] = avisos.enviados
+    assert (titulo, prioridad) == ("Página inesperada · b1", 4)
+    assert "RuntimeError" in cuerpo and NIE_FICTICIO not in cuerpo
+
+
+def test_aviso_no_enviado_queda_en_la_consulta_y_se_reintenta(conn: psycopg.Connection) -> None:
+    b, caido = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.WAF_RECHAZO), resultado(cl.SIN_CITA)]), Avisos(ok=False)
+    b.consulta(notificar=caido)
+    assert conn.execute("SELECT detalle->>'aviso_no_enviado' FROM consulta").fetchone() == ("waf",)
+    bien = Avisos()
+    b.consulta(notificar=bien)  # siguiente consulta: se intenta otra vez
+    assert bien.titulos() == [("ICP bloqueado", 4)]
+    b.consulta(notificar=bien)
+    assert bien.titulos()[1:] == [("ICP de nuevo accesible", 2)]
+
+
+def test_resuelto_sin_avisar_no_avisa(conn: psycopg.Connection) -> None:
+    b, caido = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.SIN_CITA)]), Avisos(ok=False)
+    b.consulta(notificar=caido)
+    bien = Avisos()
+    b.consulta(notificar=bien)
+    assert bien.enviados == []  # nunca se avisó del problema: tampoco de que se resolvió
+    assert conn.execute("SELECT resuelto IS NOT NULL FROM aviso_problema").fetchone() == (True,)

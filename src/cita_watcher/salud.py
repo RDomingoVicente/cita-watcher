@@ -6,8 +6,9 @@
   tener una consulta más reciente que dos veces la cadencia máxima de la franja actual más
   un margen. No cuenta si el breaker está abierto ni si la última fue HAY_CITA (la sesión
   está en manos de la persona).
-- Avisos que no hacen fallar el healthcheck: breaker abierto y caducidad próxima del
-  certificado intermedio de RapidSSL (docs/contexto.md, «Certificado de ICP»).
+- Avisos que no hacen fallar el healthcheck: breaker abierto, problemas de los avisos de
+  estado aún abiertos (`aviso_problema`, 0009) y caducidad próxima del certificado
+  intermedio de RapidSSL (docs/contexto.md, «Certificado de ICP»).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from cita_watcher import breaker, db, planificador, recorrido
+from cita_watcher import breaker, db, planificador, problemas, recorrido
 from cita_watcher.datos import consultas, parametros
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion
 from cita_watcher.tiempo import local
@@ -78,13 +79,16 @@ def comprobar() -> tuple[bool, str]:
     try:
         with db.conectar(connect_timeout=5) as conn:
             db.comprobar_migraciones(conn)
-            problemas, avisos = _vigilancia(conn, ahora)
+            fallos, avisos = _vigilancia(conn, ahora)
+            abiertos = problemas.abiertos(conn)
     except psycopg.Error as exc:
         return False, f"base de datos no accesible ({type(exc).__name__})"
     except ErrorMigracion as exc:
         return False, str(exc)
     except ErrorConfiguracion as exc:
         return False, f"parámetros no válidos: {exc}"
-    if problemas:
-        return False, "; ".join(problemas)
+    if fallos:
+        return False, "; ".join(fallos)
+    if abiertos:
+        avisos.append("problemas abiertos: " + ", ".join(f"{c} desde {local(d)}" for c, d in abiertos))
     return True, "; ".join(["base de datos accesible y esquema al día", *avisos, *_certificado(ahora)])

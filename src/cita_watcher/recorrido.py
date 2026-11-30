@@ -11,8 +11,10 @@
    Ante HAY_CITA, reserva automática (icp/reserva.py, decisión del 25/11/2026) si
    `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita. En el
    paso 3 (CAPTCHA) se avisa a la persona y la reserva la espera (relevo, 27/11/2026).
-7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas), WAF_RECHAZO y
-   rachas de errores (tema de estado). Sin datos personales; un fallo no para nada.
+7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas); en el tema de estado,
+   salida no verificada, WAF_RECHAZO, página inesperada (CAPTCHA, DESCONOCIDO) y rachas de
+   errores, deduplicados (problemas.py, 0009): uno al aparecer, otro al resolverse y un
+   recordatorio al día si sigue. Sin datos personales; un fallo no para nada.
 
 Una consulta por llamada y sin reintentos: quien llama decide cuándo es la siguiente.
 """
@@ -31,8 +33,9 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.types.json import Jsonb
 
-from cita_watcher import avisos, breaker, config, perfiles
+from cita_watcher import avisos, breaker, config, perfiles, problemas
 from cita_watcher.datos import busquedas, citas, consultas, titulares
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.datos.parametros import Parametros
@@ -191,7 +194,16 @@ def ejecutar(
             )
             estado.u = azar.random()
             log.warning("%s: comprobación previa fallida (%s); no se toca ICP", objetivo.nombre, exc)
+            _problema(
+                conn, notificar, estado, params, cid, problemas.SALIDA, "Salida no verificada",
+                f"{exc}. No se consulta ICP hasta verificarla.", 4, {"motivo": str(exc)},
+            )
             return Consulta(cl.PREVIA_FALLIDA, cid, None)
+        verificada = estado.salida
+        _resueltos(
+            conn, notificar, estado, problemas.SALIDA,
+            cuerpo=lambda desde: f"IP {verificada.ip}, AS{verificada.asn} (fallaba desde {local(desde)}).",
+        )
 
     # 2. Sesión: se cierra si está agotada; si no hay, se prepara (perfil y datos).
     if estado.sesion is not None and (not estado.sesion.abierta or estado.sesion.agotada()):
@@ -231,9 +243,15 @@ def ejecutar(
             estado=cl.DESCONOCIDO, inicio=inicio, fin=datetime.now(UTC),
             detalle={"motivo": "error inesperado", "error": type(exc).__name__, "mensaje_error": texto},
         )
-        breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s)
+        hasta_b = breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s)
         estado.u = azar.random()
         log.error("%s: error inesperado en la consulta (%s: %s)", objetivo.nombre, type(exc).__name__, texto)
+        _problema(
+            conn, notificar, estado, params, cid, problemas.pagina(objetivo.busqueda_id),
+            f"Página inesperada · {objetivo.nombre}",
+            f"Error inesperado ({type(exc).__name__}: {texto}). Pausa hasta {local(hasta_b)}.", 4,
+            {"estado": cl.DESCONOCIDO, "error": type(exc).__name__},
+        )
         return Consulta(cl.DESCONOCIDO, cid, None, aviso=f"error inesperado: {type(exc).__name__}: {texto}")
 
     if r.estado is None:  # se llegó a `hasta` sin clasificar (probar --hasta acInfo)
@@ -281,18 +299,38 @@ def ejecutar(
             hasta_b = breaker.abrir(
                 conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s
             )
-            _notificar(
-                notificar, estado, "ICP bloqueado",
-                f"WAF_RECHAZO en {objetivo.nombre}. Sin consultas hasta {local(hasta_b)}.", 4, avisos.ESTADO,
+            # Una reapertura escalada del breaker no vuelve a avisar (decisión del 30/11/2026).
+            _problema(
+                conn, notificar, estado, params, cid, problemas.WAF, "ICP bloqueado",
+                f"WAF_RECHAZO en {objetivo.nombre}. Sin consultas hasta {local(hasta_b)}.", 4,
+                {"busqueda": objetivo.nombre, "support_id": r.support_id},
             )
         elif r.estado in (cl.CAPTCHA, cl.DESCONOCIDO):
-            breaker.abrir(conn, r.estado, params.breaker_desconocido_s)
+            hasta_b = breaker.abrir(conn, r.estado, params.breaker_desconocido_s)
+            _problema(
+                conn, notificar, estado, params, cid, problemas.pagina(objetivo.busqueda_id),
+                f"Página inesperada · {objetivo.nombre}",
+                f"{r.estado} en {r.paso_alcanzado}. Pausa hasta {local(hasta_b)}."
+                + (f" HTML: {html_ref}" if html_ref else ""), 4,
+                {"estado": r.estado, "paso": r.paso_alcanzado},
+            )
         elif r.estado in (cl.ERROR_ICP, cl.ERROR_RED):
             _, n = consultas.racha(conn, objetivo.busqueda_id)
-            if n == params.error_icp_umbral:
-                aviso = f"{n} {r.estado} seguidos en {objetivo.nombre}"
-                log.warning(aviso)
-                _notificar(notificar, estado, "Sin respuesta de ICP", aviso, 3, avisos.ESTADO)
+            if n >= params.error_icp_umbral:
+                texto = f"{n} {r.estado} seguidos en {objetivo.nombre}"
+                if n == params.error_icp_umbral:
+                    aviso = texto
+                    log.warning(texto)
+                _problema(
+                    conn, notificar, estado, params, cid, problemas.racha(objetivo.busqueda_id),
+                    "Sin respuesta de ICP", texto, 3, {"estado": r.estado, "seguidos": n},
+                )
+    if r.estado in (cl.SIN_CITA, cl.HAY_CITA):  # después de la reserva: no la retrasa
+        _resueltos(
+            conn, notificar, estado, problemas.WAF, problemas.pagina(objetivo.busqueda_id),
+            problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre,
+            cuerpo=lambda desde: f"{objetivo.nombre}: {r.estado} (problema desde {local(desde)}).",
+        )
     estado.u = azar.random()
     log.info("%s: %s en %s (%.1f s)", objetivo.nombre, r.estado, r.paso_alcanzado, r.duracion_s)
     return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref, reserva=resultado_reserva)
@@ -511,12 +549,78 @@ def _notificar(
     prioridad: int,
     canal: str,
     abrir: bool = False,
-) -> None:
+) -> bool:
     """Envía un aviso comprobando que no lleva el NIE ni el nombre del titular. Nunca
-    lanza: un aviso fallido no puede parar la vigilancia ni la reserva."""
+    lanza: un aviso fallido no puede parar la vigilancia ni la reserva. True si se envió."""
     datos = getattr(estado.sesion, "datos", None)
     ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
     try:
-        notificar(titulo, cuerpo, prioridad, canal, abrir=abrir, ofuscador=ofuscador)
+        return bool(notificar(titulo, cuerpo, prioridad, canal, abrir=abrir, ofuscador=ofuscador))
     except Exception as exc:  # noqa: BLE001
         log.error("aviso fallido (%s): %s", canal, type(exc).__name__)
+        return False
+
+
+# Aviso al resolverse, por clave (la parte variable de la clave se quita: pagina:7 → pagina).
+TITULO_RESUELTO = {
+    problemas.SALIDA: "Salida verificada",
+    problemas.WAF: "ICP de nuevo accesible",
+    "pagina": "Página esperada de nuevo",
+    "racha": "ICP responde de nuevo",
+}
+
+
+def _problema(
+    conn: psycopg.Connection,
+    notificar: Notificar,
+    estado: EstadoBusqueda,
+    params: Parametros,
+    consulta_id: int,
+    clave: str,
+    titulo: str,
+    cuerpo: str,
+    prioridad: int,
+    detalle: dict[str, Any],
+) -> bool:
+    """Problema activo (deduplicado, problemas.py): avisa si es nuevo o toca recordarlo.
+    True si se envió un aviso. Un envío fallido queda en `consulta.detalle`."""
+    try:
+        activo = problemas.activar(conn, clave, params.avisos_recordatorio_s, detalle)
+    except psycopg.Error as exc:  # la deduplicación no puede parar la vigilancia
+        log.error("no se pudo registrar el problema %s: %s", clave, type(exc).__name__)
+        return False
+    if activo.accion == problemas.NADA:
+        return False
+    if activo.accion == problemas.RECORDAR:
+        titulo = f"{titulo} (sigue)"
+    if _notificar(notificar, estado, titulo, cuerpo, prioridad, avisos.ESTADO):
+        problemas.avisado(conn, activo.id)
+        return True
+    conn.execute(
+        "UPDATE consulta SET detalle = detalle || %s WHERE id = %s",
+        (Jsonb({"aviso_no_enviado": clave}), consulta_id),
+    )
+    return False
+
+
+def _resueltos(
+    conn: psycopg.Connection,
+    notificar: Notificar,
+    estado: EstadoBusqueda,
+    *claves: str,
+    cuerpo: Callable[[datetime], str],
+    nombre: str | None = None,
+) -> None:
+    """Cierra los problemas de esas claves y avisa de los que se habían avisado."""
+    try:
+        resueltos = problemas.resolver(conn, *claves)
+    except psycopg.Error as exc:
+        log.error("no se pudieron cerrar los problemas %s: %s", claves, type(exc).__name__)
+        return
+    for p in resueltos:
+        log.info("problema resuelto: %s (desde %s)", p.clave, local(p.desde))
+        if p.notificado:
+            titulo = TITULO_RESUELTO[p.clave.split(":")[0]]
+            if ":" in p.clave and nombre:
+                titulo = f"{titulo} · {nombre}"
+            _notificar(notificar, estado, titulo, cuerpo(p.desde), 2, avisos.ESTADO)
