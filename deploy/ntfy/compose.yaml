@@ -6,8 +6,10 @@ name: cita-ntfy
 #
 # Usuarios y permisos declarados aquí (se reaplican en cada arranque; los secretos, en
 # .env):
-#   ricardo  solo lectura en cita*  (la app del Pixel, con contraseña)
+#   ricardo  solo lectura en cita* y nas (la app del Pixel, con contraseña)
 #   watcher  solo escritura en cita* (el motor, con token: NTFY_TOKEN del watcher)
+#   nas      solo escritura en nas (alertas de /volume1/scripts/renew-ts-cert.sh, con
+#            token; repo homelab/nas-scripts)
 # Sin usuario, nada (auth-default-access: deny-all en server.yml).
 #
 # Verificado en local el 30/11/2026 (v2.38.3, usuario 10001, certificado autofirmado):
@@ -27,9 +29,9 @@ services:
     environment:
       # Nombre del NAS en el tailnet con el puerto: https://<nas>.<tailnet>.ts.net:8422
       NTFY_BASE_URL: ${NTFY_BASE_URL:?definir NTFY_BASE_URL en .env}
-      NTFY_AUTH_USERS: "ricardo:${NTFY_HASH_RICARDO:?definir NTFY_HASH_RICARDO en .env}:user,watcher:${NTFY_HASH_WATCHER:?definir NTFY_HASH_WATCHER en .env}:user"
-      NTFY_AUTH_ACCESS: "ricardo:cita*:read-only,watcher:cita*:write-only"
-      NTFY_AUTH_TOKENS: "watcher:${NTFY_TOKEN_WATCHER:?definir NTFY_TOKEN_WATCHER en .env}:cita-watcher"
+      NTFY_AUTH_USERS: "ricardo:${NTFY_HASH_RICARDO:?definir NTFY_HASH_RICARDO en .env}:user,watcher:${NTFY_HASH_WATCHER:?definir NTFY_HASH_WATCHER en .env}:user,nas:${NTFY_HASH_NAS:?definir NTFY_HASH_NAS en .env}:user"
+      NTFY_AUTH_ACCESS: "ricardo:cita*:read-only,ricardo:nas:read-only,watcher:cita*:write-only,nas:nas:write-only"
+      NTFY_AUTH_TOKENS: "watcher:${NTFY_TOKEN_WATCHER:?definir NTFY_TOKEN_WATCHER en .env}:cita-watcher,nas:${NTFY_TOKEN_NAS:?definir NTFY_TOKEN_NAS en .env}:renew-ts-cert"
       TZ: Europe/Madrid
     volumes:
       - ./server.yml:/etc/ntfy/server.yml:ro

@@ -112,24 +112,27 @@ docker compose ps                             # cita-ntfy «healthy»
 Cómo rellenar el `.env`. Los comandos de generación están en `.env.example`:
 
 - `NTFY_HASH_RICARDO`: hash de la contraseña que se escribirá en la app del Pixel.
-- `NTFY_HASH_WATCHER`: hash de una contraseña aleatoria que se olvida. El watcher entra
-  solo con su token.
+- `NTFY_HASH_WATCHER` y `NTFY_HASH_NAS`: hashes de contraseñas aleatorias que se olvidan.
+  `watcher` (el motor) y `nas` (las alertas de `renew-ts-cert.sh`) entran solo con token.
 - `NTFY_TOKEN_WATCHER`: un `tk_…` nuevo. **El mismo valor** va en `NTFY_TOKEN` del `.env`
   del motor.
+- `NTFY_TOKEN_NAS`: otro `tk_…`, para `renew-ts-cert.sh` (tema `nas`).
 - **Los hashes van entre comillas simples.** Si no, compose toma los `$` por variables y
   ntfy no arranca («password hash invalid»).
 
-Los usuarios, los permisos y el token se declaran en el `.env` y se vuelven a aplicar en
-cada arranque. Para cambiar una contraseña, se cambia el hash y se lanza
+Permisos: `ricardo` lee `cita*` y `nas`; `watcher` solo publica en `cita*`; `nas` solo
+publica en `nas`. Sin usuario no se lee ni se publica nada (probado en local el
+30/11/2026). Los usuarios, los permisos y los tokens se declaran en el `.env` y se vuelven
+a aplicar en cada arranque. Para cambiar una contraseña, se cambia el hash y se lanza
 `docker compose up -d`.
 
 ### Suscribir el Pixel
 
 1. App ntfy → Ajustes → Usuarios → añadir el servidor
    `https://rdv-nas.tail1aac93.ts.net:8422`, con el usuario `ricardo` y su contraseña.
-2. Suscribirse en ese servidor (no en ntfy.sh) a `cita` (citas y reservas) y a
-   `cita-estado` (avisos de estado). `cita-prueba` es opcional y solo lo usa
-   `aviso-prueba`.
+2. Suscribirse en ese servidor (no en ntfy.sh) a `cita` (citas y reservas), a
+   `cita-estado` (avisos de estado) y a `nas` (alertas del certificado). `cita-prueba` es
+   opcional y solo lo usa `aviso-prueba`.
 3. En `cita`: notificaciones de prioridad máxima insistentes. En los ajustes de Android de
    la app, permitir que esas notificaciones salten el «No molestar».
 4. Tailscale siempre activo en el Pixel: el servidor solo se alcanza por el tailnet.
