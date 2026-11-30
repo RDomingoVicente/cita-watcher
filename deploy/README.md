@@ -252,6 +252,17 @@ actualizar, comprobar que no hay un aviso «HAY CITA» o de CAPTCHA pendiente.
 4. `docker compose up -d`. Hace falta porque el `.env` ha cambiado y un `restart` no
    relee las variables.
 
+**Todo lo anterior lo hace `./actualizar`** (copia, `pull`, `migrar`, `up -d` y la
+versión que queda corriendo), con el entorno limpio (`env -i`). Así solo cuenta el
+`.env`, haya lo que haya en el shell.
+
+`WATCHER_TAG=latest` también vale: el CI publica cada tag `v*` también como `latest`.
+Precauciones:
+- Antes de actualizar, comprobar en Harbor que la versión nueva ya está y que `latest`
+  apunta a ella. Si no, se baja la anterior sin avisar.
+- La versión que corre no se ve en el `.env`: `./actualizar` la muestra al final.
+- Para volver atrás, poner la versión explícita (`WATCHER_TAG=v0.3.0`).
+
 **Ojo con las variables del shell.** Docker Compose da prioridad a las variables del shell
 sobre el `.env`. Si en la sesión se lanzó `set -a; . ./.env`, un cambio posterior en el
 `.env` no se aplica: el 30/11/2026, `WATCHER_TAG=latest` se quedó en el shell y el `pull`

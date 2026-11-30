@@ -1,0 +1,32 @@
+#!/bin/sh
+# Actualiza el motor a la imagen de WATCHER_TAG del .env (deploy/README.md):
+#   copia de la base → pull → migrar → up -d → versión que queda corriendo.
+#
+#   ./actualizar          (como root, desde /volume1/docker/cita-watcher)
+#
+# Docker Compose da prioridad a las variables del shell sobre el .env. Para que solo
+# cuente el .env (30/11/2026: un WATCHER_TAG=latest olvidado en la sesión), compose se
+# lanza con el entorno vacío (env -i), con solo PATH y HOME.
+#
+# Recrear el contenedor corta una reserva en curso: no lanzarlo con un aviso «HAY CITA»
+# o de CAPTCHA pendiente.
+set -eu
+cd "$(dirname "$0")"
+
+dc() { env -i PATH="$PATH" HOME="${HOME:-/root}" docker compose "$@"; }
+
+[ -f .env ] || { echo "falta .env en $(pwd)" >&2; exit 1; }
+echo "imagen: $(dc config 2>/dev/null | sed -n 's/^ *image: \(.*watcher.*\)$/\1/p')"
+
+mkdir -p copias
+copia="copias/cita-$(date +%F-%H%M).dump"
+dc exec -T db pg_dump -U cita -Fc cita > "$copia"
+echo "copia de la base: $copia ($(wc -c < "$copia") bytes)"
+
+dc pull watcher
+dc run --rm watcher python -m cita_watcher migrar
+dc up -d
+echo "esperando al healthcheck (60 s)…"
+sleep 60
+dc ps
+echo "versión corriendo: $(docker exec cita-watcher python -c 'import cita_watcher; print(cita_watcher.__version__)')"
