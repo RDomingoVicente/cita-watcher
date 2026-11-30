@@ -252,6 +252,14 @@ actualizar, comprobar que no hay un aviso «HAY CITA» o de CAPTCHA pendiente.
 4. `docker compose up -d`. Hace falta porque el `.env` ha cambiado y un `restart` no
    relee las variables.
 
+**Ojo con las variables del shell.** Docker Compose da prioridad a las variables del shell
+sobre el `.env`. Si en la sesión se lanzó `set -a; . ./.env`, un cambio posterior en el
+`.env` no se aplica: el 30/11/2026, `WATCHER_TAG=latest` se quedó en el shell y el `pull`
+de la v0.3.1 bajó otra vez la v0.3.0.
+- Cargar el `.env` solo dentro de un subshell: `( set -a; . ./.env; set +a; … )`.
+- Si ya está cargado: `unset $(grep -oE '^[A-Z_]+' .env)`, o abrir una sesión nueva.
+- Comprobar siempre con `docker compose config | grep image`.
+
 Si la versión del esquema (`schema_migrations`) no es la que espera la imagen:
 
 - `vigilar` termina con un error que dice qué orden lanzar. supervisord lo reintenta 3
