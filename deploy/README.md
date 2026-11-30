@@ -30,6 +30,26 @@ ICP recibe el doble de peticiones sin que ninguno lo sepa.
   catálogo (`herramientas/catalogo.sh`).
 - Para volver al HP, primero `docker compose stop watcher` en el NAS.
 
+## ACL de DSM: quitarlas en los directorios de los contenedores
+
+`/volume1/docker` tiene ACL de DSM que heredan los directorios nuevos (el `+` en `ls -l`):
+escritura para `administrators` y `ContainerManager`, y solo lectura para los demás.
+Con ACL, el `chown` no basta y el UID 10001 no puede escribir. ntfy no arrancaba:
+«unable to open database file: no such file or directory» (30/11/2026).
+
+En cada directorio que monta un contenedor que corre como 10001 (`certs`, `cache` y
+`lib` de ntfy; `certs`, `citas` y `capturas` del motor), se quitan las ACL y se dejan
+permisos Unix normales:
+
+```sh
+synoacltool -del <dir>
+chown 10001:10001 <dir> && chmod 0750 <dir>      # citas: 0700
+ls -ldn <dir>                                    # sin «+»
+```
+
+Para comprobar que el contenedor puede escribir:
+`docker run --rm --user 10001:10001 --entrypoint sh -v $PWD/<dir>:/d <imagen> -c 'touch /d/p && rm /d/p && echo ok'`.
+
 ## Certificado de Tailscale
 
 Los dos stacks usan el certificado del nombre del NAS en el tailnet, igual que
@@ -105,7 +125,9 @@ Copiar `deploy/ntfy/compose.yaml`, `server.yml` y `.env.example` del repo y desp
 ```sh
 cd /volume1/docker/ntfy
 cp .env.example .env && chmod 600 .env       # y rellenar (ver abajo)
-mkdir -p cache lib && chown 10001:10001 cache lib
+mkdir -p cache lib
+synoacltool -del cache; synoacltool -del lib  # sección «ACL de DSM»
+chown 10001:10001 cache lib && chmod 0750 cache lib
 # certs/: sección «Certificado de Tailscale»
 docker compose up -d
 docker compose ps                             # cita-ntfy «healthy»
@@ -162,8 +184,9 @@ Después:
 cp .env.example .env && chmod 600 .env       # y rellenar (ver abajo)
 chmod +x cita
 mkdir -p pgdata copias citas capturas
+synoacltool -del citas; synoacltool -del capturas   # sección «ACL de DSM»
 chown 10001:10001 citas capturas
-chmod 0700 citas                             # justificantes con datos personales
+chmod 0700 citas && chmod 0750 capturas      # citas: justificantes con datos personales
 # certs/: sección «Certificado de Tailscale»
 docker compose pull
 docker compose up -d db
