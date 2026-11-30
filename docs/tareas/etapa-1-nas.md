@@ -135,6 +135,15 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    carga y `aviso-prueba` llega al ntfy.
 2. **En el NAS:** stack de ntfy, certificado, base (pregunta 1), imagen nueva, `migrar`,
    `aviso-prueba` y noVNC desde el Pixel por Tailscale.
+   Después, la fase 2 de `renew-ts-cert.sh` (repo `homelab/nas-scripts`): `deploy_ct` de
+   `cita-ntfy` y de `cita-watcher` (este con `supervisorctl … restart websockify`), sus
+   certificados en la comprobación de caducidad y `ct:cita-ntfy:8443` y
+   `ct:cita-watcher:6080` en la final.
+   **Alertas del script por ntfy** (decisión del 30/11/2026): `logger -t ts-cert` no deja
+   nada en ningún log de DSM. El script publicará sus alertas en un tema `nas` del ntfy de
+   cita, con un usuario `nas` (solo escritura en `nas`, por token), y `ricardo` también
+   podrá leer `nas`. Hay que ampliar `NTFY_AUTH_ACCESS` y `NTFY_AUTH_TOKENS` en
+   `deploy/ntfy/` y suscribir el Pixel al tema.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`
