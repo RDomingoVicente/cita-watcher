@@ -67,7 +67,8 @@ hay; por eso la primera copia es a mano (sección anterior). Después:
 - **con orden**, no lo reinicia: la ejecuta dentro (`docker exec`). Si el contenedor está
   parado no falla, porque el certificado nuevo se carga al arrancar.
 
-Los dos stacks entran en el script así (añadido el 30/11/2026):
+Los dos stacks entran en el script así, al instalarlos (paso 1e; la fase 1 del
+30/11/2026 solo añadió energia-monitor):
 
 ```sh
 deploy_ct /volume1/docker/ntfy/certs cita-ntfy
@@ -81,9 +82,12 @@ deploy_ct /volume1/docker/cita-watcher/certs cita-watcher \
   8423) usa el certificado y no lo recarga solo, así que se reinicia únicamente ese
   programa. Como mucho se corta una sesión de noVNC abierta en ese momento.
 
-El script también comprueba, al final, que ningún certificado caduca en menos de 14 días
-y que cada puerto (8422 y 8423 incluidos) sirve el certificado desplegado. Si algo falla,
-lo deja en el log del sistema con la etiqueta `ts-cert` y termina con error.
+El script está versionado en el repo `homelab/nas-scripts` (se edita allí y se copia al
+NAS). Al final comprueba que ningún certificado caduca en menos de 14 días y que cada
+servicio sirve el certificado desplegado. Los contenedores se comprueban por su IP de la
+red de Docker y su puerto interno: `cita-ntfy:8443` y `cita-watcher:6080`. Desde el propio
+NAS, el puerto publicado en la IP del tailnet no responde. Si algo falla, el script
+termina con error.
 
 Para comprobarlo a mano desde un equipo del tailnet:
 
