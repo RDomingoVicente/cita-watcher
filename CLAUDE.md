@@ -151,7 +151,7 @@ bloquea la IP de casa durante horas o días.
 - En el NAS: deploy/compose.yaml + .env en /volume1/docker/cita-watcher; ntfy en
   /volume1/docker/ntfy (deploy/ntfy/).
 - Cambiar el `.env` exige `docker compose up -d`; un `restart` no relee las variables.
-- Certificado de Tailscale en `certs/` de cada stack. Para renovarlo, en ntfy se usa
-  `deploy_ct`. En `cita-watcher` **nunca** se usa `deploy_ct`: se copian los ficheros y se
-  hace `supervisorctl restart websockify`, porque un `docker restart` corta una reserva en
-  curso. Todo en deploy/README.md.
+- Certificado de Tailscale en `certs/` de cada stack, renovado por
+  `/volume1/scripts/renew-ts-cert.sh` (`deploy_ct`). `cita-watcher` va con orden:
+  `supervisorctl … restart websockify` en lugar de `docker restart`, que cortaría una
+  reserva en curso (deploy/README.md).

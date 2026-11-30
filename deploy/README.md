@@ -33,16 +33,15 @@ ICP recibe el doble de peticiones sin que ninguno lo sepa.
 ## Certificado de Tailscale
 
 Los dos stacks usan el certificado del nombre del NAS en el tailnet, igual que
-energia-monitor. Se obtiene con `tailscale cert rdv-nas.tail1aac93.ts.net` o con
-`/volume1/scripts/renew-ts-cert.sh`. Cada stack tiene su copia en `certs/`, que está en
-`.gitignore`. Los contenedores corren como UID/GID 10001, que debe poder leer la clave.
+energia-monitor. Cada stack tiene su copia en `certs/`, que está en `.gitignore`. Los contenedores corren como UID/GID 10001, que debe poder leer la clave.
 
-Primera vez, como root en el NAS, en cada directorio (`ntfy` y `cita-watcher`):
+Primera vez, como root en el NAS, en cada directorio (`ntfy` y `cita-watcher`).
+`tailscale cert` escribe el certificado vigente:
 
 ```sh
 mkdir -p certs
-cp <origen>/rdv-nas.tail1aac93.ts.net.crt certs/server.crt
-cp <origen>/rdv-nas.tail1aac93.ts.net.key certs/server.key
+/var/packages/Tailscale/target/bin/tailscale cert \
+  --cert-file certs/server.crt --key-file certs/server.key rdv-nas.tail1aac93.ts.net
 chown -R 10001:10001 certs
 chmod 0750 certs
 chmod 0444 certs/server.crt
@@ -56,29 +55,42 @@ Si los ficheros faltan o no se pueden leer:
 
 ### Renovación
 
-El script de renovación copia los ficheros nuevos.
+tailscaled renueva el certificado por su cuenta. `/volume1/scripts/renew-ts-cert.sh` se
+lanza desde el Programador de tareas de DSM, saca el certificado vigente y lo propaga a
+cada servicio que lo usa: Gitea, Harbor y, con `deploy_ct`, los servicios en contenedor.
 
-- **ntfy:** basta con `deploy_ct`, porque reinicia el contenedor y ntfy no pierde nada:
-  ```sh
-  deploy_ct /volume1/docker/ntfy/certs cita-ntfy
-  ```
-- **Watcher: nunca `deploy_ct`.** Su `docker restart` cortaría una reserva en curso,
-  quizá con la persona escribiendo el CAPTCHA. Se copian los ficheros con el mismo dueño
-  y permisos y se reinicia solo websockify, que no recarga el certificado por sí solo.
-  `vigilar` no se toca:
-  ```sh
-  D=/volume1/docker/cita-watcher/certs
-  cp <origen>/rdv-nas.tail1aac93.ts.net.crt "$D/server.crt"
-  cp <origen>/rdv-nas.tail1aac93.ts.net.key "$D/server.key"
-  chown 10001:10001 "$D/server.crt" "$D/server.key"
-  chmod 0444 "$D/server.crt"; chmod 0400 "$D/server.key"
-  docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify
-  ```
+`deploy_ct <dir> <contenedor> [orden…]` solo actúa si el certificado ha cambiado. Copia
+`server.crt` y `server.key` conservando el dueño y los permisos de los ficheros que ya
+hay; por eso la primera copia es a mano (sección anterior). Después:
 
-Para comprobarlo, desde un equipo del tailnet:
-`curl -sI https://rdv-nas.tail1aac93.ts.net:8423/captcha.html` y
-`curl -s https://rdv-nas.tail1aac93.ts.net:8422/v1/health`. Las dos deben responder sin
-error de certificado.
+- **sin orden**, reinicia el contenedor (`docker restart`);
+- **con orden**, no lo reinicia: la ejecuta dentro (`docker exec`). Si el contenedor está
+  parado no falla, porque el certificado nuevo se carga al arrancar.
+
+Los dos stacks entran en el script así (añadido el 30/11/2026):
+
+```sh
+deploy_ct /volume1/docker/ntfy/certs cita-ntfy
+deploy_ct /volume1/docker/cita-watcher/certs cita-watcher \
+  supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify
+```
+
+- **ntfy** se reinicia sin más: tarda un segundo y la caché de mensajes se conserva.
+- **El watcher no se reinicia nunca.** Un `docker restart` pararía `vigilar` y cortaría una
+  reserva en curso, quizá con la persona escribiendo el CAPTCHA. Solo websockify (noVNC,
+  8423) usa el certificado y no lo recarga solo, así que se reinicia únicamente ese
+  programa. Como mucho se corta una sesión de noVNC abierta en ese momento.
+
+El script también comprueba, al final, que ningún certificado caduca en menos de 14 días
+y que cada puerto (8422 y 8423 incluidos) sirve el certificado desplegado. Si algo falla,
+lo deja en el log del sistema con la etiqueta `ts-cert` y termina con error.
+
+Para comprobarlo a mano desde un equipo del tailnet:
+
+```sh
+echo | openssl s_client -connect rdv-nas.tail1aac93.ts.net:8423 2>/dev/null | openssl x509 -noout -enddate
+echo | openssl s_client -connect rdv-nas.tail1aac93.ts.net:8422 2>/dev/null | openssl x509 -noout -enddate
+```
 
 ## Stack de ntfy (`/volume1/docker/ntfy`)
 

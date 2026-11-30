@@ -121,8 +121,8 @@ lanza el usuario. Sin probar con ntfy real (se ve en 1e).
 - `docs/contexto.md`: arquitectura al día. CLAUDE.md: estado y la regla de un solo motor.
 
 **Hecho (30/11/2026).** README nuevo con: los dos stacks, la regla de un solo motor, el
-certificado, la renovación del watcher sin `deploy_ct` (copia más
-`supervisorctl restart websockify`), ntfy y el Pixel, la primera instalación desde cero con
+certificado, la renovación en el script único `renew-ts-cert.sh` (`deploy_ct` con orden
+opcional: el watcher solo reinicia websockify), ntfy y el Pixel, la primera instalación desde cero con
 copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
 `tailscale0` (la tarea de energia-monitor, ampliada) y la ACL del tailnet.
 - Sin verificar: todo el README se comprueba en 1e.
@@ -160,6 +160,9 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    `/volume1/scripts/renew-ts-cert.sh` y `deploy_ct <carpeta> <contenedor>`; por eso los
    contenedores llevan nombre fijo (`cita-watcher` y `cita-ntfy`). Arranque del NAS tras
    `tailscale0`, con el remedio que ya usa energia-monitor.
+   - **Resuelto con un solo script** (30/11/2026): `deploy_ct` admite una orden opcional que
+     se ejecuta con `docker exec` en lugar del `docker restart`. Se añaden al script
+     energia-monitor (no estaba), ntfy y cita-watcher, y las comprobaciones de 8421–8423.
    - **`deploy_ct` hace `docker restart`** (30/11/2026). Vale para `cita-ntfy`; en el
      watcher cortaría una reserva en curso. Para `cita-watcher`, una variante que instala
      el certificado igual y después solo lanza
