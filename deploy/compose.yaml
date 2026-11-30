@@ -37,9 +37,9 @@ services:
     restart: unless-stopped
     # Firefox en Docker falla con los 64 MB por defecto de /dev/shm.
     shm_size: 1g
-    # El DNS de Docker no resuelve el nombre del tailnet a la IP de Tailscale (solo IPv6
-    # públicas: «Name or service not known», 30/11/2026). Se fija a mano para NTFY_URL;
-    # por esa IP el contenedor sí llega al 8422 con TLS válido.
+    # Por precaución: dentro del contenedor, el DNS solo da direcciones IPv6 que no son las
+    # del NAS para el nombre del tailnet (30/11/2026). Se fija a la IP de Tailscale, por la
+    # que el contenedor sí llega al 8422 con TLS válido.
     extra_hosts:
       - "rdv-nas.tail1aac93.ts.net:${NOVNC_BIND}"
     depends_on:
