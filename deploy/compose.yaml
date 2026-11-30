@@ -1,7 +1,8 @@
 name: cita-watcher
 
-# Paso 1a: base de datos y watcher con `vigilar` provisional. El puerto de noVNC y los
-# volúmenes perfil-firefox, citas, capturas y certs se añaden en los pasos 1b–1d.
+# Motor en el NAS (docs/tareas/etapa-1-nas.md): base de datos y watcher con `vigilar`,
+# Xvfb y noVNC para el relevo en el CAPTCHA. ntfy va en su propio stack (deploy/ntfy/).
+# Sin volumen de perfil de Firefox: cada recorrido parte de la plantilla de la imagen.
 
 services:
   db:
@@ -30,7 +31,12 @@ services:
 
   watcher:
     image: ${HARBOR_REGISTRY:?definir HARBOR_REGISTRY en .env}/${HARBOR_PROJECT:-cita}/watcher:${WATCHER_TAG:-latest}
+    # Nombre fijo: lo usa la renovación del certificado (deploy/README.md). Al watcher no
+    # se le aplica deploy_ct: un `docker restart` cortaría una reserva en curso.
+    container_name: cita-watcher
     restart: unless-stopped
+    # Firefox en Docker falla con los 64 MB por defecto de /dev/shm.
+    shm_size: 1g
     depends_on:
       db:
         condition: service_healthy
@@ -43,7 +49,28 @@ services:
       CITA_CLAVE_DATOS: ${CITA_CLAVE_DATOS:?definir CITA_CLAVE_DATOS en .env}
       # Solo la usa `migrar` para dar login al rol cita_ro.
       CITA_RO_PASSWORD: ${CITA_RO_PASSWORD:-}
+      # Rutas absolutas: /app es de root y el contenedor corre como 10001.
+      CITA_CITAS_DIR: /citas
+      CITA_CAPTURAS_DIR: /capturas
+      CITA_PANTALLA: ${CITA_PANTALLA:-1920x1080}
+      ASN_ESPERADO: ${ASN_ESPERADO:-3352}
+      NTFY_URL: ${NTFY_URL:-}
+      NTFY_TEMA: ${NTFY_TEMA:-}
+      NTFY_TOKEN: ${NTFY_TOKEN:-}
+      NOVNC_URL: ${NOVNC_URL:-}
+      # Sin ella no se arranca noVNC (docker/arranque.sh).
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
       TZ: Europe/Madrid
+    volumes:
+      # Justificantes con datos personales: dueño 10001, 0700, fuera de copias que salgan
+      # del NAS.
+      - ./citas:/citas
+      - ./capturas:/capturas
+      # Certificado de Tailscale para noVNC (si falta, noVNC va sin TLS y lo dice el log).
+      - ./certs:/certs:ro
+    ports:
+      # noVNC y captcha.html, solo en la IP del NAS en el tailnet (nunca 0.0.0.0).
+      - "${NOVNC_BIND:?definir NOVNC_BIND (IP del NAS en el tailnet) en .env}:8423:6080"
     healthcheck:
       test: ["CMD", "python", "-m", "cita_watcher", "salud"]
       interval: 60s

@@ -125,10 +125,14 @@ CLAUDE.md.
    `/volume1/scripts/renew-ts-cert.sh` y `deploy_ct <carpeta> <contenedor>`; por eso los
    contenedores llevan nombre fijo (`cita-watcher` y `cita-ntfy`). Arranque del NAS tras
    `tailscale0`, con el remedio que ya usa energia-monitor.
-   - **Pendiente de saber:** si `deploy_ct` reinicia el contenedor. En el watcher, un
-     reinicio en plena reserva cortaría la sesión; websockify no recarga el certificado
-     solo. Propuesta: para el watcher, que la renovación lance solo
-     `supervisorctl restart websockify` (no toca `vigilar`).
+   - **`deploy_ct` hace `docker restart`** (30/11/2026). Vale para `cita-ntfy`; en el
+     watcher cortaría una reserva en curso. Para `cita-watcher`, una variante que instala
+     el certificado igual y después solo lanza
+     `docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify`
+     (websockify no recarga el certificado solo; `vigilar` no se toca). Va en el README.
+   - **DNS:** desde los contenedores del NAS el nombre del tailnet resuelve (en
+     energia-monitor, `vigilancia` entra a `https://${FORMULARIO_HOST}`). El watcher usa
+     `NTFY_URL` con ese nombre, sin `extra_hosts`; se confirma con `aviso-prueba` en 1e.
 3. **Deduplicación de avisos ahora; resumen diario más adelante.**
 4. **`reserva.automatica = false` en el NAS** hasta probar desde allí el relevo completo
    con una cita real.
