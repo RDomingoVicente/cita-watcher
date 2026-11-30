@@ -8,6 +8,7 @@ citas/
 certs/
 pgdata/
 deploy/.env
+deploy/.env.local
 !docker/certs/
 capturas-prueba/
 Dockerfile.back

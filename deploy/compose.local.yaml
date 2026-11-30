@@ -19,6 +19,11 @@ services:
     build:
       context: ..
       target: runtime
+    # SELinux niega al contenedor los bind mounts ./citas, ./capturas y ./certs (hasta el
+    # chown), igual que en la PoC (herramientas/vigilar.sh): se desactiva la etiqueta
+    # solo en el HP (30/11/2026).
+    security_opt:
+      - label=disable
 
 volumes:
   pgdata-local:

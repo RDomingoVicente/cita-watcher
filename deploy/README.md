@@ -311,20 +311,28 @@ Tailscale)». Comprobación de aceptación: desde fuera del tailnet, los dos pue
 
 - sustituye el bind mount `./pgdata` por un volumen con nombre, porque SELinux lo bloquea
   con «Permission denied»;
-- construye el watcher desde el repo.
+- construye el watcher desde el repo;
+- desactiva la etiqueta de SELinux en el watcher (`label=disable`, como la PoC). Sin eso,
+  el contenedor no puede ni escribir ni hacer `chown` en `citas/`, `capturas/` y `certs/`.
+
+Con un `.env.local` aparte, para no tocar el `.env` de la PoC: `HARBOR_REGISTRY=localhost`,
+claves nuevas, `NOVNC_BIND` con la IP de Tailscale del HP y `PG_PORT=5436`.
 
 ```sh
 cd deploy
-cp .env.example .env        # HARBOR_REGISTRY=localhost basta; claves de prueba
-docker compose -f compose.yaml -f compose.local.yaml up -d --build
-docker compose -f compose.yaml -f compose.local.yaml run --rm watcher python -m cita_watcher migrar
-docker compose -f compose.yaml -f compose.local.yaml restart watcher
+C="docker compose --env-file .env.local -f compose.yaml -f compose.local.yaml"
+mkdir -p citas capturas
+$C build watcher
+$C up -d db
+$C run --rm watcher python -m cita_watcher migrar
+$C up -d watcher
+# Docker rootless: tu usuario es root dentro, y 10001 no puede escribir en los volúmenes
+docker exec -u 0 cita-watcher sh -c 'chown 10001:10001 /citas /capturas && chmod 0700 /citas'
+$C down            # al terminar (la base queda en el volumen pgdata-local)
 ```
 
 Cuidados en el HP:
-- Sin búsquedas activas, para no tocar ICP, y con el motor de la PoC parado
-  (`herramientas/vigilar.sh parar`).
-- `./cita` no añade el override. En local, usar `docker compose -f compose.yaml -f
-  compose.local.yaml exec watcher python -m cita_watcher <orden>`.
-- Sin verificar todavía (paso 1e): los bind mounts `citas/`, `capturas/` y `certs/` con
-  SELinux. Sin certificado, noVNC va sin TLS.
+- Sin búsquedas activas, para no tocar ICP. Nunca a la vez que la PoC si esta vigila
+  (regla de un solo motor).
+- `./cita` no añade el override. En local, usar `$C exec watcher python -m cita_watcher <orden>`.
+- Sin certificado, noVNC va sin TLS: `http://<HP en el tailnet>:8423/captcha.html`.

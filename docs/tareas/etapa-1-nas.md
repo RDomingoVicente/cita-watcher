@@ -133,6 +133,24 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
 1. **Primero en el HP**, con `compose.local.yaml` (sin ICP: `CITA_HEADLESS` sin definir y
    ninguna búsqueda activa): arranca Xvfb, noVNC responde con contraseña, `captcha.html`
    carga y `aviso-prueba` llega al ntfy.
+   **Hecho el 30/11/2026** (lo lanzó Claude, sin ICP: base nueva sin búsquedas):
+   - La imagen se construye y las 9 migraciones se aplican.
+   - El contenedor corre como 10001 y queda `healthy`; `salud` da «sano».
+   - supervisord tiene `xvfb` (1920x1080x24), `x11vnc`, `websockify` y `vigilar` en
+     `RUNNING`; `vigilar` informa de «ninguna búsqueda activa».
+   - noVNC solo responde en la IP del tailnet: `captcha.html` y `vnc.html` dan 200 y
+     127.0.0.1 no responde. VNC exige contraseña (RFB 3.8, tipo de seguridad 2).
+   - Sin `VNC_PASSWORD` no se genera ningún programa VNC, y se avisa.
+   - `aviso-prueba` se envía.
+   - x11vnc falla una vez al arrancar, antes que Xvfb, y supervisord lo relanza: sin
+     efecto.
+
+   Ajustes que salieron de la prueba:
+   - SELinux impedía escribir en los volúmenes: `label=disable` en `compose.local.yaml`.
+   - Con Docker rootless hay que hacer `chown` desde dentro.
+
+   El usuario comprobó en el Pixel que llega `aviso-prueba` y que `captcha.html` se abre
+   con la contraseña (30/11/2026).
 2. **En el NAS:** stack de ntfy, certificado, base (pregunta 1), imagen nueva, `migrar`,
    `aviso-prueba` y noVNC desde el Pixel por Tailscale.
    Después, la fase 2 de `renew-ts-cert.sh` (repo `homelab/nas-scripts`): `deploy_ct` de
