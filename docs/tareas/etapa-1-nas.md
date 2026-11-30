@@ -153,6 +153,13 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    con la contraseña (30/11/2026).
 2. **En el NAS:** stack de ntfy, certificado, base (pregunta 1), imagen nueva, `migrar`,
    `aviso-prueba` y noVNC desde el Pixel por Tailscale.
+   **ntfy en el NAS, hecho el 30/11/2026:** `cita-ntfy` sale healthy, `/v1/health`
+   responde por el tailnet, el Pixel está suscrito a `cita`, `cita-estado`, `cita-prueba` y
+   `nas` en el servidor propio y le llegan los mensajes de `watcher` y de `nas`.
+   Problemas que salieron, ya recogidos en el README:
+   - ACL de DSM en `cache/` y `lib/` (`synoacltool -del`).
+   - Primera copia del certificado por un directorio temporal.
+   - Un token repetido: `NTFY_TOKEN_WATCHER` y `NTFY_TOKEN_NAS` deben ser distintos.
    Después, la fase 2 de `renew-ts-cert.sh` (repo `homelab/nas-scripts`): `deploy_ct` de
    `cita-ntfy` y de `cita-watcher` (este con `supervisorctl … restart websockify`), sus
    certificados en la comprobación de caducidad y `ct:cita-ntfy:8443` y
