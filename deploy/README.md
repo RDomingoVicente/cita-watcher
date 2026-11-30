@@ -206,8 +206,8 @@ Cómo rellenar el `.env` del motor. La explicación de cada variable está en `.
   - No se cambia con titulares dados de alta: el alta y el listado fallan si la clave no
     descifra los existentes.
 - `NTFY_URL=https://rdv-nas.tail1aac93.ts.net:8422`, `NTFY_TEMA=cita` y `NTFY_TOKEN`, el
-  token del stack de ntfy. Desde los contenedores del NAS el nombre del tailnet resuelve,
-  así que no hace falta `extra_hosts`.
+  token de `watcher` del stack de ntfy. El DNS de Docker no resuelve el nombre del tailnet:
+  compose lo fija a `NOVNC_BIND` con `extra_hosts`.
 - `NOVNC_URL='https://rdv-nas.tail1aac93.ts.net:8423/captcha.html'`, entre comillas
   simples.
 - `NOVNC_BIND=100.102.118.77`.

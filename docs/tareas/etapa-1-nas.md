@@ -202,9 +202,11 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      el certificado igual y después solo lanza
      `docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify`
      (websockify no recarga el certificado solo; `vigilar` no se toca). Va en el README.
-   - **DNS:** desde los contenedores del NAS el nombre del tailnet resuelve (en
-     energia-monitor, `vigilancia` entra a `https://${FORMULARIO_HOST}`). El watcher usa
-     `NTFY_URL` con ese nombre, sin `extra_hosts`; se confirma con `aviso-prueba` en 1e.
+   - **DNS: la suposición era falsa** (30/11/2026). Desde el contenedor del watcher, el
+     nombre del tailnet solo resuelve a IPv6 públicas y `aviso-prueba` falla con
+     `URLError` («Name or service not known»). Arreglo: `extra_hosts` con
+     `rdv-nas.tail1aac93.ts.net:${NOVNC_BIND}` en `deploy/compose.yaml`. Por esa IP el
+     contenedor sí llega al 8422 con TLS válido.
 3. **Deduplicación de avisos ahora; resumen diario más adelante.**
 4. **`reserva.automatica = false` en el NAS** hasta probar desde allí el relevo completo
    con una cita real.
