@@ -44,6 +44,15 @@ Antes de cualquier cambio, leer:
   la escala de la huella (fallaba con escala 1,25: 27/11/2026); si ICP rechaza el
   CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO» (sin ver en real). «CITA PERDIDA» verificada en real el
   28/11/2026.
+- **Motor en el NAS** (docs/tareas/etapa-1-nas.md, 30/11/2026), con A–D en `main` y los
+  tests en verde:
+  - A: imagen con Xvfb, x11vnc, noVNC con TLS y `vigilar` bajo supervisord.
+  - B: compose del motor.
+  - C: ntfy propio (`deploy/ntfy/`).
+  - D: avisos de estado deduplicados (0009, `problemas.py`).
+  - E (documentación) escrita.
+  - Sigue **1e**: primero en el HP con `compose.local.yaml` y después en el NAS. Nada de
+    esto se ha probado aún en el NAS.
 
 ## Estructura
 
@@ -106,6 +115,10 @@ bloquea la IP de casa durante horas o días.
   clasifica y se registra. **Nunca reintentar en bucle un error** ni buscar un camino
   alternativo; el breaker (parámetros `breaker.*`) frena solo ante `WAF_RECHAZO`.
 - **Prohibido** automatizar Cl@ve o el certificado digital.
+- **Un solo motor a la vez:** el suelo entre consultas se cuenta en la base de cada motor
+  y el HP y el NAS salen por la misma IP. Nunca `vigilar`, `probar` ni el crawler del
+  catálogo en el HP mientras vigile el NAS (`herramientas/vigilar.sh parar` antes de
+  arrancarlo allí), ni al revés.
 - Comprobación previa de salida (ASN de `parametro`, `.env` como respaldo) al abrir cada
   sesión y cada `salida.revalidar_s`. Si falla o no se puede verificar, no se toca ICP.
 - Los tests nunca contactan con ICP: se sirven las fixtures con `page.route`.
@@ -138,3 +151,7 @@ bloquea la IP de casa durante horas o días.
 - En el NAS: deploy/compose.yaml + .env en /volume1/docker/cita-watcher; ntfy en
   /volume1/docker/ntfy (deploy/ntfy/).
 - Cambiar el `.env` exige `docker compose up -d`; un `restart` no relee las variables.
+- Certificado de Tailscale en `certs/` de cada stack. Para renovarlo, en ntfy se usa
+  `deploy_ct`. En `cita-watcher` **nunca** se usa `deploy_ct`: se copian los ficheros y se
+  hace `supervisorctl restart websockify`, porque un `docker restart` corta una reserva en
+  curso. Todo en deploy/README.md.

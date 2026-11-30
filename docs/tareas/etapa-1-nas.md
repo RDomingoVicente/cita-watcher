@@ -1,6 +1,7 @@
 # Etapa 1, pasos 1d (parte del NAS) y 1e: el motor completo en el NAS
 
-**Estado: plan aprobado (29/11/2026); en curso la parte A.**
+**Estado: plan aprobado (29/11/2026). A–D hechas (30/11/2026; tests en verde). E escrita
+(30/11/2026). Sigue 1e.**
 
 ## Objetivo
 
@@ -118,6 +119,14 @@ lanza el usuario. Sin probar con ntfy real (se ve en 1e).
   - migraciones con copia previa;
   - cómo parar el motor del HP.
 - `docs/contexto.md`: arquitectura al día. CLAUDE.md: estado y la regla de un solo motor.
+
+**Hecho (30/11/2026).** README nuevo con: los dos stacks, la regla de un solo motor, el
+certificado, la renovación del watcher sin `deploy_ct` (copia más
+`supervisorctl restart websockify`), ntfy y el Pixel, la primera instalación desde cero con
+copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
+`tailscale0` (la tarea de energia-monitor, ampliada) y la ACL del tailnet.
+- Sin verificar: todo el README se comprueba en 1e.
+- La sección del Pixel, en concreto, sale de la documentación de ntfy y no de una prueba.
 
 ## 1e. Despliegue y aceptación
 

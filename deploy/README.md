@@ -1,103 +1,301 @@
 # Despliegue en el NAS
 
-Estado: **paso 1a**. El stack tiene la base de datos y el watcher con `vigilar`
-**provisional** (no contacta con ICP: solo escucha los cambios de búsquedas y registra el
-plan en el log). noVNC, ntfy y los volúmenes de Firefox, citas y capturas llegan en los
-pasos 1b–1d.
+Dos stacks hermanos en el NAS (docs/tareas/etapa-1-nas.md):
 
-Directorio: `/volume1/docker/cita-watcher`, con `compose.yaml`, `cita` y `.env` copiados
-de este directorio.
+| Stack | Directorio | Contenedores | Puerto (solo IP del tailnet) |
+|---|---|---|---|
+| ntfy (avisos) | `/volume1/docker/ntfy` (de `deploy/ntfy/`) | `cita-ntfy` | 8422 (HTTPS) |
+| motor | `/volume1/docker/cita-watcher` (de `deploy/`) | `db`, `cita-watcher` | 8423 (noVNC y `captcha.html`, HTTPS); PostgreSQL en `127.0.0.1:5435` |
 
-## Primera instalación
+El watcher lleva bajo supervisord la pantalla virtual (Xvfb), x11vnc, noVNC (websockify)
+y `vigilar`. Cuando hay cita, la reserva se para en el CAPTCHA: llega un aviso con un botón
+a `captcha.html`, la persona escribe el CAPTCHA desde el móvil y el watcher termina la
+reserva.
+
+Nombre del NAS en el tailnet: `rdv-nas.tail1aac93.ts.net`; su IP es `100.102.118.77`. Es
+la misma que usa energia-monitor.
+
+## Regla: un solo motor a la vez
+
+El suelo entre consultas (`intervalo.minimo_s`) se cuenta en la base de datos. El HP y el
+NAS tienen bases distintas y salen por la misma IP de casa: si `vigilar` corre en los dos,
+ICP recibe el doble de peticiones sin que ninguno lo sepa.
+
+- Antes de arrancar el motor del NAS, se para el del HP (en el HP, desde el repo):
+  ```sh
+  herramientas/vigilar.sh parar
+  herramientas/vigilar.sh estado      # debe decir que no corre
+  ```
+- Mientras el NAS vigile, en el HP no se lanza `vigilar`, `probar` ni el crawler del
+  catálogo (`herramientas/catalogo.sh`).
+- Para volver al HP, primero `docker compose stop watcher` en el NAS.
+
+## Certificado de Tailscale
+
+Los dos stacks usan el certificado del nombre del NAS en el tailnet, igual que
+energia-monitor. Se obtiene con `tailscale cert rdv-nas.tail1aac93.ts.net` o con
+`/volume1/scripts/renew-ts-cert.sh`. Cada stack tiene su copia en `certs/`, que está en
+`.gitignore`. Los contenedores corren como UID/GID 10001, que debe poder leer la clave.
+
+Primera vez, como root en el NAS, en cada directorio (`ntfy` y `cita-watcher`):
+
+```sh
+mkdir -p certs
+cp <origen>/rdv-nas.tail1aac93.ts.net.crt certs/server.crt
+cp <origen>/rdv-nas.tail1aac93.ts.net.key certs/server.key
+chown -R 10001:10001 certs
+chmod 0750 certs
+chmod 0444 certs/server.crt
+chmod 0400 certs/server.key
+```
+
+Si los ficheros faltan o no se pueden leer:
+- **ntfy** no arranca.
+- **El watcher** arranca noVNC sin TLS y lo dice en el log («noVNC sin TLS»). El botón del
+  aviso, que es `https://`, no abrirá la página.
+
+### Renovación
+
+El script de renovación copia los ficheros nuevos.
+
+- **ntfy:** basta con `deploy_ct`, porque reinicia el contenedor y ntfy no pierde nada:
+  ```sh
+  deploy_ct /volume1/docker/ntfy/certs cita-ntfy
+  ```
+- **Watcher: nunca `deploy_ct`.** Su `docker restart` cortaría una reserva en curso,
+  quizá con la persona escribiendo el CAPTCHA. Se copian los ficheros con el mismo dueño
+  y permisos y se reinicia solo websockify, que no recarga el certificado por sí solo.
+  `vigilar` no se toca:
+  ```sh
+  D=/volume1/docker/cita-watcher/certs
+  cp <origen>/rdv-nas.tail1aac93.ts.net.crt "$D/server.crt"
+  cp <origen>/rdv-nas.tail1aac93.ts.net.key "$D/server.key"
+  chown 10001:10001 "$D/server.crt" "$D/server.key"
+  chmod 0444 "$D/server.crt"; chmod 0400 "$D/server.key"
+  docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify
+  ```
+
+Para comprobarlo, desde un equipo del tailnet:
+`curl -sI https://rdv-nas.tail1aac93.ts.net:8423/captcha.html` y
+`curl -s https://rdv-nas.tail1aac93.ts.net:8422/v1/health`. Las dos deben responder sin
+error de certificado.
+
+## Stack de ntfy (`/volume1/docker/ntfy`)
+
+Copiar `deploy/ntfy/compose.yaml`, `server.yml` y `.env.example` del repo y después:
+
+```sh
+cd /volume1/docker/ntfy
+cp .env.example .env && chmod 600 .env       # y rellenar (ver abajo)
+mkdir -p cache lib && chown 10001:10001 cache lib
+# certs/: sección «Certificado de Tailscale»
+docker compose up -d
+docker compose ps                             # cita-ntfy «healthy»
+```
+
+Cómo rellenar el `.env`. Los comandos de generación están en `.env.example`:
+
+- `NTFY_HASH_RICARDO`: hash de la contraseña que se escribirá en la app del Pixel.
+- `NTFY_HASH_WATCHER`: hash de una contraseña aleatoria que se olvida. El watcher entra
+  solo con su token.
+- `NTFY_TOKEN_WATCHER`: un `tk_…` nuevo. **El mismo valor** va en `NTFY_TOKEN` del `.env`
+  del motor.
+- **Los hashes van entre comillas simples.** Si no, compose toma los `$` por variables y
+  ntfy no arranca («password hash invalid»).
+
+Los usuarios, los permisos y el token se declaran en el `.env` y se vuelven a aplicar en
+cada arranque. Para cambiar una contraseña, se cambia el hash y se lanza
+`docker compose up -d`.
+
+### Suscribir el Pixel
+
+1. App ntfy → Ajustes → Usuarios → añadir el servidor
+   `https://rdv-nas.tail1aac93.ts.net:8422`, con el usuario `ricardo` y su contraseña.
+2. Suscribirse en ese servidor (no en ntfy.sh) a `cita` (citas y reservas) y a
+   `cita-estado` (avisos de estado). `cita-prueba` es opcional y solo lo usa
+   `aviso-prueba`.
+3. En `cita`: notificaciones de prioridad máxima insistentes. En los ajustes de Android de
+   la app, permitir que esas notificaciones salten el «No molestar».
+4. Tailscale siempre activo en el Pixel: el servidor solo se alcanza por el tailnet.
+
+## Stack del motor (`/volume1/docker/cita-watcher`)
+
+Copiar `deploy/compose.yaml`, `deploy/cita` y `deploy/.env.example` del repo.
+
+### Primera instalación (o empezar de cero)
+
+Decisión del 29/11/2026: la base de la v0.1.0 solo tenía datos de prueba del paso 1a, así
+que se borra. Antes se hace una copia por si acaso:
 
 ```sh
 cd /volume1/docker/cita-watcher
-cp .env.example .env        # y rellenar; chmod 600 .env
-chmod +x cita
-mkdir -p pgdata copias
-docker compose pull
-docker compose up -d
+mkdir -p copias
+docker compose exec -T db pg_dump -U cita -Fc cita > copias/cita-v0.1.0-$(date +%F).dump
+docker compose down
+mv pgdata pgdata-v0.1.0            # borrar cuando todo funcione
 ```
 
-La primera vez el watcher arranca sin esquema: `vigilar` termina con error y
-`salud` da «no sano» (ver la siguiente sección). Se migra y se reinicia:
+Después:
 
 ```sh
+cp .env.example .env && chmod 600 .env       # y rellenar (ver abajo)
+chmod +x cita
+mkdir -p pgdata copias citas capturas
+chown 10001:10001 citas capturas
+chmod 0700 citas                             # justificantes con datos personales
+# certs/: sección «Certificado de Tailscale»
+docker compose pull
+docker compose up -d db
 docker compose run --rm watcher python -m cita_watcher migrar
-docker compose restart watcher
+docker compose up -d
+./cita parametro fijar reserva.automatica false   # ver abajo
+./cita aviso-prueba                               # debe llegar a cita-prueba en el Pixel
 ```
 
-`CITA_CLAVE_DATOS` (mínimo 16 caracteres; `openssl rand -base64 32`) cifra el NIE y el
-nombre de los titulares. Si se pierde, los titulares no se pueden descifrar: guardarla
-fuera del NAS. No se cambia con titulares dados de alta; el alta y el listado fallan si la
-clave no descifra los existentes.
+Cómo rellenar el `.env` del motor. La explicación de cada variable está en `.env.example`:
 
-## Migraciones: siempre a mano, tras la copia de seguridad
+- `WATCHER_TAG`: la versión publicada en Harbor.
+- `POSTGRES_PASSWORD`, `CITA_RO_PASSWORD` y `CITA_CLAVE_DATOS`.
+  - `CITA_CLAVE_DATOS` cifra el NIE y el nombre de los titulares: mínimo 16 caracteres,
+    generada con `openssl rand -base64 32`.
+  - Si se pierde, los titulares no se pueden descifrar: guardarla fuera del NAS.
+  - No se cambia con titulares dados de alta: el alta y el listado fallan si la clave no
+    descifra los existentes.
+- `NTFY_URL=https://rdv-nas.tail1aac93.ts.net:8422`, `NTFY_TEMA=cita` y `NTFY_TOKEN`, el
+  token del stack de ntfy. Desde los contenedores del NAS el nombre del tailnet resuelve,
+  así que no hace falta `extra_hosts`.
+- `NOVNC_URL='https://rdv-nas.tail1aac93.ts.net:8423/captcha.html'`, entre comillas
+  simples.
+- `NOVNC_BIND=100.102.118.77`.
+- `VNC_PASSWORD`: solo cuentan los 8 primeros caracteres. Sin ella no se arranca noVNC y
+  no hay relevo en el CAPTCHA.
 
-El contenedor **no migra al arrancar**. Al actualizar la imagen:
+**Reserva automática apagada al principio** (decisión del 29/11/2026). La migración la deja
+encendida (`reserva.automatica = true`). En el NAS se apaga hasta probar desde allí el
+relevo completo con una cita real; mientras tanto, ante `HAY_CITA` llega el aviso y la
+sesión queda para la persona. Para encenderla: `./cita parametro fijar reserva.automatica true`.
+
+### Comprobaciones
+
+```sh
+docker compose ps                                   # cita-watcher «healthy»
+./cita salud                                        # también lista los problemas de estado abiertos
+docker compose logs -f watcher
+docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf status
+```
+
+El `status` de supervisorctl debe mostrar `xvfb`, `x11vnc`, `websockify` y `vigilar` en
+`RUNNING`. Para ver la pantalla del navegador:
+- desde el móvil: `https://rdv-nas.tail1aac93.ts.net:8423/captcha.html`;
+- desde el PC: `.../vnc.html?autoconnect=1&resize=scale`.
+
+En los dos casos pide la contraseña de VNC.
+
+### Actualizar la imagen; migraciones siempre a mano
+
+El contenedor **no migra al arrancar**. Recrearlo corta una reserva en curso: antes de
+actualizar, comprobar que no hay un aviso «HAY CITA» o de CAPTCHA pendiente.
 
 1. Copia de seguridad de la base:
    ```sh
    docker compose exec -T db pg_dump -U cita -Fc cita > copias/cita-$(date +%F).dump
    ```
-2. Cambiar `WATCHER_TAG` en `.env` y `docker compose pull`.
+2. Cambiar `WATCHER_TAG` en `.env` y lanzar `docker compose pull`.
 3. Migrar con la imagen nueva:
    ```sh
    docker compose run --rm watcher python -m cita_watcher migrar
    ```
-4. `docker compose up -d` (el `.env` ha cambiado: un `restart` no relee las variables).
+4. `docker compose up -d`. Hace falta porque el `.env` ha cambiado y un `restart` no
+   relee las variables.
 
-Si la versión del esquema (`schema_migrations`) no es exactamente la que espera la imagen
-(migraciones pendientes, una migración aplicada que ha cambiado o una migración en la base
-que la imagen no conoce):
+Si la versión del esquema (`schema_migrations`) no es la que espera la imagen:
 
-- `vigilar` termina al momento con un error que dice qué falta y qué orden lanzar.
-  supervisord lo reintenta 3 veces y lo deja en `FATAL`; el contenedor sigue arriba.
-- `python -m cita_watcher salud` (el healthcheck) da «no sano»: el contenedor aparece
-  como `unhealthy`.
-- Las órdenes de `./cita` terminan con el mismo error, salvo `migrar`.
+- `vigilar` termina con un error que dice qué orden lanzar. supervisord lo reintenta 3
+  veces y lo deja en `FATAL`, pero el contenedor sigue arriba.
+- `salud` da «no sano» y el contenedor aparece como `unhealthy`.
+- Las órdenes de `./cita` fallan igual, salvo `migrar`.
 
-Tras migrar, `docker compose restart watcher` vuelve a lanzar `vigilar`.
+Tras migrar, se relanza `vigilar` sin reiniciar el contenedor:
+`docker exec cita-watcher supervisorctl -c /etc/supervisor/cita-watcher.conf restart vigilar`.
 
-`migrar` también da login al rol de solo lectura `cita_ro` con `CITA_RO_PASSWORD` (si está
-vacía, `cita_ro` queda sin login).
+`migrar` también da login al rol de solo lectura `cita_ro` con `CITA_RO_PASSWORD`. Si está
+vacía, `cita_ro` queda sin login.
 
-## Uso diario: `./cita`
+### Uso diario: `./cita`
 
 `./cita <orden>` equivale a `docker compose exec watcher python -m cita_watcher <orden>`.
 Las órdenes escriben en PostgreSQL y `vigilar` recibe el cambio al momento (`NOTIFY
 cita_busquedas`), sin reiniciar nada.
 
 ```sh
-./cita titular alta                 # pide alias, NIE, nombre y nacionalidad por consola
-./cita busqueda alta --nombre huella-burgos-db --perfil burgos-huella-tie --titular db-huella
-./cita busqueda horario huella-burgos-db --dias 1-7 --desde 07:00 --hasta 23:00 --intervalo 20 --jitter 5
-./cita busqueda activar huella-burgos-db
+./cita titular alta                 # interactivo: necesita terminal (sin -T ni redirecciones)
+./cita busqueda alta --nombre huella-burgos --perfil burgos-huella-tie --titular <alias>
+./cita busqueda horario huella-burgos --dias 1-7 --desde 00:00 --hasta 23:59 --intervalo 20 --jitter 5
+./cita busqueda activar huella-burgos
 ./cita busqueda listar
-./cita busqueda horarios huella-burgos-db
-./cita busqueda desactivar --titular db-huella
+./cita parametro listar             # frecuencias, breaker, reserva…
+./cita aviso-prueba
 ```
 
-Referencia completa: `docs/tareas/etapa-1-monitor.md` (E1.1). `./cita titular alta` es
-interactivo: necesita un terminal (no usar `-T` ni redirigir la entrada).
+La referencia completa está en `docs/tareas/etapa-1-monitor.md` (E1.1 y E1.8).
 
 `titular baja` borra la fila con un `DELETE` real y ejecuta `VACUUM titular`. Eso **no es
 un borrado seguro**: puede quedar rastro en el WAL, en el disco o en las copias de
 seguridad. La protección de los datos es el cifrado.
 
-## PostgreSQL y los logs
+### Datos personales en disco
 
-La base de datos usa la configuración de logs por defecto. **No activar `log_statement`**
-(ni `log_min_duration_statement` ni `auto_explain` con parámetros): los parámetros de las
-consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro.
+- `citas/`: los justificantes, que son los únicos ficheros con datos personales. Dueño
+  10001 y permisos 0700. Fuera de cualquier copia que salga del NAS.
+- `capturas/`: el HTML ofuscado de las páginas inesperadas (sin NIE ni nombre).
+- `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados**. La clave
+  (`CITA_CLAVE_DATOS`) no debe viajar con ellos.
 
-El puerto 5435 solo escucha en `127.0.0.1` del NAS (psql, copias).
+### PostgreSQL y los logs
 
-## Desarrollo en local (Fedora)
+La base usa la configuración de logs por defecto. **No activar `log_statement`**, ni
+`log_min_duration_statement`, ni `auto_explain` con parámetros: los parámetros de las
+consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo escucha en
+`127.0.0.1` del NAS (psql, copias).
 
-`compose.local.yaml` es un override solo para desarrollo: sustituye el bind mount
-`./pgdata` por un volumen con nombre (SELinux lo bloquea con «Permission denied») y
-construye el watcher desde el repo. En el NAS no se usa: allí solo `compose.yaml`.
+## Arranque del NAS: Docker antes que Tailscale
+
+Los puertos 8422 y 8423 se publican en la IP del tailnet. Si al arrancar el NAS Docker
+levanta un contenedor antes de que exista la interfaz `tailscale0`, la publicación falla
+(«cannot assign requested address») y Docker **no lo reintenta**.
+
+El remedio es el de energia-monitor: añadir los dos stacks a su tarea de arranque de DSM
+(Panel de control → Programador de tareas; evento: arranque; usuario: root). Queda así:
+
+```sh
+#!/bin/sh
+# Espera a que Tailscale tenga su IP y levanta los stacks que publican en ella.
+for i in $(seq 1 60); do
+    ip -4 addr show tailscale0 2>/dev/null | grep -q '100.102.118.77' && break
+    sleep 5
+done
+cd /volume1/docker/energia-monitor && docker compose up -d
+cd /volume1/docker/ntfy && docker compose up -d
+cd /volume1/docker/cita-watcher && docker compose up -d
+```
+
+Tras reiniciar el NAS, `docker compose ps` debe mostrar `cita-ntfy` y `cita-watcher` como
+`healthy`.
+
+## Acceso: solo por el tailnet
+
+Nada se publica en `0.0.0.0`: compose exige `NOVNC_BIND` y `NTFY_BIND`. En la ACL de
+Tailscale conviene limitar los puertos 8422 y 8423 a tus dispositivos (el PC y el Pixel),
+como el 8421 de energia-monitor; ver su `deploy/README.md`, «Limitar el puerto… (ACL de
+Tailscale)». Comprobación de aceptación: desde fuera del tailnet, los dos puertos cerrados.
+
+## Desarrollo en local (HP, Fedora)
+
+`compose.local.yaml` es un override solo para desarrollo y en el NAS no se usa:
+
+- sustituye el bind mount `./pgdata` por un volumen con nombre, porque SELinux lo bloquea
+  con «Permission denied»;
+- construye el watcher desde el repo.
 
 ```sh
 cd deploy
@@ -107,14 +305,10 @@ docker compose -f compose.yaml -f compose.local.yaml run --rm watcher python -m 
 docker compose -f compose.yaml -f compose.local.yaml restart watcher
 ```
 
-`./cita` no añade el override: en local, usar `docker compose -f compose.yaml -f
-compose.local.yaml exec watcher python -m cita_watcher <orden>`.
-
-## Comprobaciones
-
-```sh
-docker compose ps                                 # watcher «healthy»
-docker compose exec watcher python -m cita_watcher salud
-docker compose logs -f watcher                    # «aviso cita_busquedas recibido; plan: …»
-docker compose exec watcher supervisorctl -c /etc/supervisor/cita-watcher.conf status
-```
+Cuidados en el HP:
+- Sin búsquedas activas, para no tocar ICP, y con el motor de la PoC parado
+  (`herramientas/vigilar.sh parar`).
+- `./cita` no añade el override. En local, usar `docker compose -f compose.yaml -f
+  compose.local.yaml exec watcher python -m cita_watcher <orden>`.
+- Sin verificar todavía (paso 1e): los bind mounts `citas/`, `capturas/` y `certs/` con
+  SELinux. Sin certificado, noVNC va sin TLS.

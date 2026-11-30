@@ -26,6 +26,9 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Relevo humano en el CAPTCHA del paso 3** (decisión del usuario, 27/11/2026) | La prueba real del 25/11 mostró un CAPTCHA de imagen en `acOfertarCita`. El watcher no lo resuelve nunca: marca el primer hueco, avisa por ntfy (prioridad 5, botón a la página del móvil `captcha.html`) y espera `reserva.espera_persona_s` (5 min desde la migración 0007) sin tocar el CAPTCHA; la persona lo escribe y el watcher pulsa «Siguiente» y «Sí»; el watcher sigue con los pasos 4 y 5. |
 | PoC: ntfy.sh y noVNC en el HP por Tailscale (27/11/2026) | Para probar el relevo antes del NAS. Tema secreto y aleatorio (`NTFY_TEMA`); los avisos no llevan datos personales. noVNC publicado solo en la IP de Tailscale del HP, con contraseña. En el NAS, ntfy propio (fila siguiente). |
 | ntfy autoalojado en el NAS, por el tailnet | Gratuito, sin terceros; en Android, prioridad 5 insistente salta el «No molestar». |
+| **Un solo motor a la vez** (30/11/2026) | El suelo entre consultas se cuenta en la base de cada motor y el HP y el NAS salen por la misma IP: con los dos activos, ICP recibe el doble de peticiones. Antes de vigilar en el NAS se para el HP (`herramientas/vigilar.sh parar`); el crawler del catálogo, igual. |
+| **Avisos de estado deduplicados** (30/11/2026, migración 0009) | Un aviso al aparecer un problema (salida, WAF, página inesperada, racha de errores), otro al resolverse y un recordatorio al día si sigue (`aviso_problema`, `problemas.py`). Sin ruido en el móvil cuando el breaker escala. |
+| **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
 | Búsquedas y perfiles parametrizados | Reutilizable para otras provincias y trámites. |
@@ -38,20 +41,26 @@ NAS Synology (casa, LAN → router Movistar)
 │   └─ ntfy :8422 (TLS con el certificado de Tailscale, solo IP del tailnet)
 └─ stack cita-watcher (/volume1/docker/cita-watcher)
     ├─ db: PostgreSQL 17 (127.0.0.1:5435)
-    └─ watcher (supervisord)
-        ├─ Xvfb :99
-        ├─ x11vnc (localhost:5900)
-        ├─ websockify + noVNC :8423 (TLS, solo IP del tailnet)
+    └─ watcher «cita-watcher» (supervisord, UID 10001; docker/arranque.sh)
+        ├─ Xvfb :99 (CITA_PANTALLA, 1920x1080)
+        ├─ x11vnc (localhost:5900, con VNC_PASSWORD)
+        ├─ websockify + noVNC :8423 (TLS, solo IP del tailnet) + captcha.html (móvil)
         └─ python -m cita_watcher vigilar
               ├─ comprobación previa (ipify + RIPEstat → AS3352)
-              ├─ Playwright → Firefox → ICP
-              ├─ PostgreSQL: consulta, cita_ofertada, sesion_reserva...
-              └─ ntfy: topics cita (alertas), cita-estado (estado), cita-prueba (pruebas)
+              ├─ Playwright → Firefox → ICP (reserva hasta el CAPTCHA; relevo por noVNC)
+              ├─ PostgreSQL: consulta, cita_ofertada, sesion_reserva, aviso_problema...
+              ├─ volúmenes: citas/ (justificantes, 0700), capturas/ (HTML ofuscado)
+              └─ ntfy: topics cita (citas y reservas), cita-estado (estado,
+                 deduplicado), cita-prueba (aviso-prueba)
 
 Pixel 10 (Tailscale siempre activo)
-├─ app ntfy suscrita a cita y cita-estado
-└─ navegador → noVNC al tocar «Abrir sesión»
+├─ app ntfy suscrita a cita y cita-estado (usuario ricardo, solo lectura)
+└─ navegador → captcha.html al tocar «Abrir»
+
+HP (Fedora): desarrollo y PoC (herramientas/vigilar.sh). Parado mientras vigile el NAS.
 ```
+
+Instalación, certificado, renovación y arranque tras `tailscale0`: `deploy/README.md`.
 
 Puertos ya usados en el NAS: Gitea 8418, Miniflux 8420, formulario de energía 8421,
 Harbor 9443, PostgreSQL de energía 5434. 8422, 8423 y 5435 confirmados libres
