@@ -35,20 +35,19 @@ ICP recibe el doble de peticiones sin que ninguno lo sepa.
 Los dos stacks usan el certificado del nombre del NAS en el tailnet, igual que
 energia-monitor. Cada stack tiene su copia en `certs/`, que está en `.gitignore`. Los contenedores corren como UID/GID 10001, que debe poder leer la clave.
 
-Primera vez, como root en el NAS, en cada directorio (`ntfy` y `cita-watcher`).
-`tailscale cert` escribe el certificado vigente. Las rutas tienen que ser **absolutas**: en
-DSM, `tailscale cert` no resuelve bien las relativas («open certs/server.crt.tmp…: no such
-file or directory», 30/11/2026).
+Primera vez, como root en el NAS, en cada directorio (`ntfy` y `cita-watcher`). Como en
+`renew-ts-cert.sh`, `tailscale cert` escribe el certificado vigente en un directorio
+temporal y de ahí se instala con su dueño y sus permisos:
 
 ```sh
-D=/volume1/docker/ntfy        # o /volume1/docker/cita-watcher
-mkdir -p $D/certs && cd $D
-/var/packages/Tailscale/target/bin/tailscale cert \
-  --cert-file $D/certs/server.crt --key-file $D/certs/server.key rdv-nas.tail1aac93.ts.net
-chown -R 10001:10001 certs
-chmod 0750 certs
-chmod 0444 certs/server.crt
-chmod 0400 certs/server.key
+cd /volume1/docker/ntfy        # o /volume1/docker/cita-watcher
+mkdir -p certs
+T=$(mktemp -d)
+/var/packages/Tailscale/target/bin/tailscale cert --cert-file $T/c.crt --key-file $T/c.key rdv-nas.tail1aac93.ts.net
+install -m 0444 -o 10001 -g 10001 $T/c.crt certs/server.crt
+install -m 0400 -o 10001 -g 10001 $T/c.key certs/server.key
+rm -rf $T
+chown 10001:10001 certs && chmod 0750 certs
 ```
 
 Si los ficheros faltan o no se pueden leer:
