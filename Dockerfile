@@ -7,8 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Pantalla virtual, VNC y noVNC para la sesión de reserva (se configuran en el paso
-# 1d) y supervisord como proceso principal.
+# Pantalla virtual, VNC y noVNC para el relevo en el CAPTCHA (docker/arranque.sh y
+# docker/supervisord.conf) y supervisord como proceso principal.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         xvfb x11vnc novnc websockify supervisor libnss3-tools \
@@ -46,6 +46,8 @@ RUN pip install --no-cache-dir invisible-playwright \
 
 COPY db ./db
 COPY perfiles ./perfiles
+# Página del móvil para el relevo del CAPTCHA; arranque.sh la copia a la carpeta de noVNC.
+COPY herramientas/novnc-captcha.html /app/novnc/captcha.html
 ENV MIGRATIONS_DIR=/app/db/migrations \
     CITA_PERFILES_DIR=/app/perfiles
 
@@ -54,6 +56,7 @@ ENV MIGRATIONS_DIR=/app/db/migrations \
 FROM base AS test
 COPY tests ./tests
 COPY herramientas ./herramientas
+COPY docker ./docker
 RUN pip install --no-cache-dir pytest && pytest -q -rs
 
 # Etapa de ejecución (por defecto)

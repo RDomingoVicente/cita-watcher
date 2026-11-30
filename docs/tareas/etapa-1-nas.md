@@ -1,6 +1,6 @@
 # Etapa 1, pasos 1d (parte del NAS) y 1e: el motor completo en el NAS
 
-**Estado: plan, pendiente de aprobación (29/11/2026).**
+**Estado: plan aprobado (29/11/2026); en curso la parte A.**
 
 ## Objetivo
 
@@ -115,16 +115,20 @@ CLAUDE.md.
 - Deduplicación y resumen diario (si entra): unitarios y de integración.
 - Los escribe Claude y los lanzas tú. El CI sigue sin llamar a servicios externos.
 
-## Preguntas abiertas (para aprobar el plan)
+## Decisiones (29/11/2026, respuestas del usuario)
 
-1. **Base del NAS:** la de la v0.1.0 solo tiene datos de prueba del paso 1a. ¿La borro y
-   empiezo de cero (propuesta, coherente con no migrar datos de la PoC) o aplico las
-   migraciones 0002–0008 sobre ella?
-2. **Certificado de Tailscale:** ¿cómo lo gestionas en energia-monitor (`tailscale cert` y
-   una tarea de renovación en DSM)? Reutilizo ese mismo patrón para ntfy y noVNC.
-3. **Deduplicación y resumen diario:** ¿entran ahora (propuesta: la deduplicación sí, para
-   no recibir un aviso por cada ciclo de un problema que sigue; el resumen diario después)
-   o los dejamos para más adelante?
-4. **Reserva automática en el NAS:** propuesta, `reserva.automatica = false` hasta probar
-   el relevo completo desde el NAS con una cita real (en el HP ya funcionó el 27 y el
-   28/11).
+1. **Base del NAS: se borra y se empieza de cero** (la de la v0.1.0 solo tenía datos de
+   prueba del paso 1a). Antes, una copia con `pg_dump` por si acaso.
+2. **Certificado: el patrón de energia-monitor.** `certs/server.crt` y `certs/server.key`
+   del nombre del NAS en el tailnet (`tailscale cert`), dueño 10001, `certs` 0750, el
+   certificado 0444 y la clave 0400, montados en solo lectura en `/certs`. Renovación con
+   `/volume1/scripts/renew-ts-cert.sh` y `deploy_ct <carpeta> <contenedor>`; por eso los
+   contenedores llevan nombre fijo (`cita-watcher` y `cita-ntfy`). Arranque del NAS tras
+   `tailscale0`, con el remedio que ya usa energia-monitor.
+   - **Pendiente de saber:** si `deploy_ct` reinicia el contenedor. En el watcher, un
+     reinicio en plena reserva cortaría la sesión; websockify no recarga el certificado
+     solo. Propuesta: para el watcher, que la renovación lance solo
+     `supervisorctl restart websockify` (no toca `vigilar`).
+3. **Deduplicación de avisos ahora; resumen diario más adelante.**
+4. **`reserva.automatica = false` en el NAS** hasta probar desde allí el relevo completo
+   con una cita real.
