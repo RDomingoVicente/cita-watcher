@@ -169,6 +169,19 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    cita, con un usuario `nas` (solo escritura en `nas`, por token), y `ricardo` también
    podrá leer `nas`. Hay que ampliar `NTFY_AUTH_ACCESS` y `NTFY_AUTH_TOKENS` en
    `deploy/ntfy/` y suscribir el Pixel al tema.
+   **Motor en el NAS, hecho el 30/11/2026** (v0.3.0):
+   - El contenedor sale healthy, los 4 programas en RUNNING y noVNC con TLS.
+   - `reserva.automatica = false`.
+   - `aviso-prueba` llega por el ntfy del NAS y «Abrir» lleva a `captcha.html` (8423)
+     desde el Pixel.
+   - Problemas: valores de ejemplo en el `.env`, ahora con los reales en `.env.example`;
+     `extra_hosts` por precaución; claves rotadas tras quedar a la vista en la sesión.
+   - Pendiente para la v0.3.1: icono propio en `captcha.html` (Chrome enseña un instante
+     el de energía).
+
+   **Fase 2 de `renew-ts-cert.sh`, aplicada el 30/11/2026** (`nas-scripts` ff6b203):
+   ntfy y cita-watcher dentro; avisos al tema `nas`; `--prueba-aviso` llega y la ejecución
+   normal sale con 0.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`
