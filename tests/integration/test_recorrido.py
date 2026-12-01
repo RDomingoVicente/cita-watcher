@@ -119,6 +119,38 @@ def test_sin_cita_sin_aceptar_cierra_la_sesion_sin_aviso(conn: psycopg.Connectio
     assert avisos.enviados == []
 
 
+@pytest.mark.parametrize("encendido", [False, True])
+def test_repetir_sin_aceptar_llega_a_la_sesion(
+    conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, encendido: bool
+) -> None:
+    """sesion.repetir_sin_aceptar (0012) pasa de la tabla `parametro` a la Sesion que abre
+    recorrido; encendido, la variante sin «Aceptar» ya no cierra la sesión (v0.3.5)."""
+    b = Banco(conn, [resultado(cl.SIN_CITA, detalle={"repetible": False})])
+    if encendido:
+        parametros.fijar(conn, "sesion.repetir_sin_aceptar", "true")
+        b.params = parametros.cargar(conn)
+    opciones: dict[str, object] = {}
+
+    def sesion(*_: object, **kw: object) -> SesionFalsa:
+        opciones.update(kw)
+        b.sesion.repetible = True
+        return b.sesion
+
+    def consultar(permiso: object, hasta: str = "acCitar") -> Resultado:
+        b.sesion.abierta = True
+        r = b.sesion.resultados.pop(0)
+        b.sesion.repetible = encendido  # como Sesion con y sin el parámetro
+        return r
+
+    monkeypatch.setattr(recorrido.sesion_icp, "Sesion", sesion)
+    monkeypatch.setattr(b.sesion, "consultar", consultar)
+    conn.execute("DELETE FROM icp_recorrido")
+    recorrido.ejecutar(conn, b.objetivo, b.estado, b.params, comprobar=b.comprobar,
+                       abrir_contexto=lambda: None)  # type: ignore[arg-type]
+    assert opciones["repetir_sin_aceptar"] is encendido
+    assert (b.estado.sesion is not None) is encendido and b.sesion.cierres == (0 if encendido else 1)
+
+
 def test_waf_rechazo_abre_el_breaker_y_cierra_la_sesion(conn: psycopg.Connection) -> None:
     b = Banco(conn, [resultado(cl.WAF_RECHAZO, support_id="123456789")])
     assert b.consulta().estado == cl.WAF_RECHAZO

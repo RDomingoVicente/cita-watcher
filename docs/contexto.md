@@ -29,6 +29,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Un solo motor a la vez** (30/11/2026) | El suelo entre consultas se cuenta en la base de cada motor y el HP y el NAS salen por la misma IP: con los dos activos, ICP recibe el doble de peticiones. Antes de vigilar en el NAS se para el HP (`herramientas/vigilar.sh parar`); el crawler del catálogo, igual. |
 | **Avisos de estado deduplicados** (30/11/2026, migración 0009) | Un aviso al aparecer un problema (salida, WAF, página inesperada, racha de errores), otro al resolverse y un recordatorio al día si sigue (`aviso_problema`, `problemas.py`). Sin ruido en el móvil cuando el breaker escala. |
 | **Breaker con memoria y ritmo ≥ 5 min** (01/12/2026, migración 0011) | F5 limita las **sesiones nuevas** por IP: a una cada ~3 min aguantó ~20 min y bloqueó; tras la pausa de 15 min, dos sesiones bastaron para otro rechazo. Grados vistos: frenar la conexión (`ERROR_RED`), challenge que no se resuelve y rechazo con support ID. Una consulta buena reabre el paso pero no borra la escalada durante `breaker.memoria_s` (6 h): 15 → 30 → 60 → 120 min. Franjas rápidas subidas a 5–8 min (templada 5–10) por el usuario. |
+| **Reutilizar el navegador antes que abrir otro** (01/12/2026, v0.3.5, migración 0012) | En el NAS, el challenge de F5 se resolvió en 1,4 s en las consultas repetidas dentro de una sesión (15:07 y 15:18) y quedó SIN resolver en la primera de un navegador nuevo (15:31, al llegar a `sesion.max_s`). F5 castiga los navegadores nuevos por IP, no las consultas de uno abierto. `sesion.max_s` subido a 7200 por el usuario; en la variante de `acCitar` sin «Aceptar», `sesion.repetir_sin_aceptar` vuelve a `index.html` en la misma pestaña (nace en `false`, **no verificado**). |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
@@ -127,7 +128,11 @@ Además:
   cierra; la siguiente abre otra con el recorrido completo (v0.3.3). Burgos **alterna**
   las dos (01/12, v0.3.4 en el NAS: 14:44 y 14:50 sin «Aceptar», 14:56 con él y 15:07
   repetida en la misma sesión, con un challenge de F5 de 1,4 s también en la repetición).
-  Por eso `sesion.max_consultas` sigue en 50.
+  Por eso `sesion.max_consultas` sigue en 50. Desde la v0.3.5, con
+  `sesion.repetir_sin_aceptar = true`, la variante sin «Aceptar» tampoco cierra la
+  sesión: la siguiente consulta hace `GET index.html` en la misma pestaña
+  (`detalle.vuelta = "index"`; con «Aceptar», `"aceptar"`). **No verificado** contra ICP
+  real.
 
 ### Reserva (tras `HAY_CITA`)
 

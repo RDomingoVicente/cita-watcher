@@ -206,7 +206,8 @@ def test_challenge_en_dos_fases_como_en_icp_real(banco: Banco) -> None:
 def test_cargador_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
     servidor = Servidor(challenge="persiste", variantes=("challenge_f5_cargador",))
     r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
-    assert (r.estado, r.paso_alcanzado, r.detalle["tipo"]) == (cl.WAF_RECHAZO, None, "challenge_f5")
+    # paso_alcanzado: index.html, no None («WAF_RECHAZO en None» en el log, v0.3.5)
+    assert (r.estado, r.paso_alcanzado, r.detalle["tipo"]) == (cl.WAF_RECHAZO, "index.html", "challenge_f5")
     assert r.detalle["challenge_f5_resuelto"] is False
     assert servidor.documentos() == [("GET", "/icpplus/index.html")]
 
@@ -215,6 +216,8 @@ def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco, caplog: 
     caplog.set_level(logging.INFO, logger="cita_watcher.icp.flujo")
     servidor = Servidor(challenge="persiste")
     r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
+    assert r.paso_alcanzado == "index.html"
+    assert "WAF_RECHAZO en index.html" in caplog.text  # antes «en None» (v0.3.5)
     assert "challenge de F5 SIN resolver" in caplog.text  # v0.3.4: y el tipo, claro
     assert "challenge que no se resuelve" in caplog.text
     assert (r.estado, r.detalle["tipo"], r.support_id) == (cl.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
@@ -309,6 +312,7 @@ def test_repetir_en_la_misma_sesion(banco: Banco) -> None:
     assert r2.estado == cl.SIN_CITA, r2.detalle
     assert r2.paso_alcanzado == "acCitar"
     assert r2.detalle["repetible"] is True
+    assert r2.detalle["vuelta"] == "aceptar" and "vuelta" not in r1.detalle
     # «Aceptar» → POST index.html y el recorrido otra vez, en la misma pestaña.
     assert servidor.documentos() == SECUENCIA + REPETICION
     assert not c.violaciones
@@ -333,6 +337,72 @@ def test_repetir_en_accitar_sin_boton_aceptar_es_desconocido(banco: Banco) -> No
     assert (r.estado, r.detalle["motivo"]) == (cl.DESCONOCIDO, "acCitar sin botón Aceptar")
     assert r.paso_alcanzado == "acCitar"  # antes quedaba vacío
     assert servidor.documentos() == SECUENCIA
+
+
+VUELTA_POR_INDEX = [("GET", "/icpplus/index.html"), *SECUENCIA[1:]]
+
+
+def test_repetir_sin_aceptar_vuelve_a_index_en_la_misma_pestana(banco: Banco) -> None:
+    """v0.3.5 (sesion.repetir_sin_aceptar): en la variante 06 («sin cl@ve», solo
+    «Salir») se carga index.html en la misma pestaña, sin navegador nuevo."""
+    servidor = Servidor()  # 06: sin «Aceptar»
+    r1, c = banco.recorrer(servidor)
+    assert r1.estado == cl.SIN_CITA and r1.detalle["repetible"] is False
+    pestana = c.pagina
+    c.renovar(permiso_nuevo())
+    r2 = repetir(c, PERFIL, DATOS, volver_por_index=True)
+    assert (r2.estado, r2.paso_alcanzado) == (cl.SIN_CITA, "acCitar"), r2.detalle
+    assert r2.detalle["vuelta"] == "index"
+    assert c.pagina is pestana and not c.violaciones
+    assert servidor.documentos() == SECUENCIA + VUELTA_POR_INDEX
+
+
+def test_repetir_sin_aceptar_con_challenge_que_se_resuelve(banco: Banco) -> None:
+    """Como en el NAS el 01/12/2026: F5 sirve un challenge también dentro de la sesión
+    (resuelto en 1,4 s). Volviendo por index se espera igual que al abrir."""
+    servidor = Servidor()
+    r1, c = banco.recorrer(servidor)
+    assert r1.estado == cl.SIN_CITA
+    servidor.challenge = "resuelve"  # la vuelta a index.html encuentra un challenge
+    c.renovar(permiso_nuevo())
+    r2 = repetir(c, PERFIL, DATOS, volver_por_index=True)
+    assert r2.estado == cl.SIN_CITA, r2.detalle
+    assert r2.detalle["vuelta"] == "index" and r2.detalle["challenge_f5_resuelto"] is True
+    assert r2.detalle["tiempos"]["challenge_paginas"] >= 1
+
+
+def test_repetir_sin_aceptar_si_index_no_vuelve_para_sin_reintentar(banco: Banco) -> None:
+    """Si al volver por index ICP sirve otra cosa (aquí, el rechazo de F5), se clasifica y
+    se para: ni otro intento ni otro camino."""
+    servidor = Servidor()
+    r1, c = banco.recorrer(servidor)
+    assert r1.estado == cl.SIN_CITA
+    servidor.paginas["index.html"] = lambda: RECHAZO_F5
+    c.renovar(permiso_nuevo())
+    r2 = repetir(c, PERFIL, DATOS, volver_por_index=True)
+    assert (r2.estado, r2.detalle["tipo"], r2.paso_alcanzado) == (cl.WAF_RECHAZO, "rechazo", "acCitar")
+    assert r2.detalle["vuelta"] == "index"
+    assert servidor.documentos() == SECUENCIA + [("GET", "/icpplus/index.html")]
+
+
+def test_sesion_con_repetir_sin_aceptar_no_se_agota_en_la_variante_06(navegador: sync_api.Browser) -> None:
+    servidor = Servidor()  # 06: sin «Aceptar»
+
+    @contextmanager
+    def abrir() -> Iterator[sync_api.BrowserContext]:
+        with contexto_aislado(navegador) as ctx:
+            ctx.route("**/*", servidor)
+            yield ctx
+
+    s = Sesion(abrir, PERFIL, DATOS, max_consultas=50, max_s=3600, pausa_s=(0, 0), repetir_sin_aceptar=True)
+    r = s.consultar(permiso_nuevo())
+    assert r.estado == cl.SIN_CITA and r.detalle["repetible"] is False
+    assert s.abierta and s.repetible and not s.agotada()
+    r = s.consultar(permiso_nuevo())  # misma sesión: vuelta por index.html
+    assert r.estado == cl.SIN_CITA and r.detalle["vuelta"] == "index"
+    assert s.consultas == 2 and not s.agotada()
+    assert servidor.documentos() == SECUENCIA + VUELTA_POR_INDEX
+    s.cerrar()
 
 
 def test_sin_cita_sin_aceptar_cierra_y_abre_otra_sesion(navegador: sync_api.Browser) -> None:

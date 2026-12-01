@@ -29,6 +29,7 @@ def test_valores_sembrados(conn: psycopg.Connection) -> None:
     assert p.error_icp_umbral == 3
     assert p.icp_espera_challenge_s == 30  # 0010
     assert p.breaker_memoria_s == 21600  # 0011
+    assert p.sesion_repetir_sin_aceptar is False  # 0012: nace apagado (no verificado)
     lunes = datetime(2026, 11, 23, 8, 0, tzinfo=MADRID)
     assert planificador.franja_actual(lunes, p.franjas, p.por_defecto).nombre == "caliente"
     assert intervalo.minimo(conn) == timedelta(seconds=20)
@@ -70,6 +71,7 @@ def test_fijar_franjas(conn: psycopg.Connection) -> None:
         ("error_icp.umbral", "2.5", "no válido"),
         ("breaker.max_s", "60", "no válido"),  # menor que breaker.espera_s
         ("breaker.memoria_s", "-1", "no válido"),
+        ("sesion.repetir_sin_aceptar", "1", "no válido"),  # booleano, no número
         ("frecuencia.franjas", '[{"nombre": "x"}]', "no válido"),
         ("frecuencia.por_defecto", '{"nombre": "x", "min_s": 10, "max_s": 5}', "no válido"),
     ],
@@ -89,3 +91,9 @@ def test_asn_del_env_si_no_hay_parametro(conn: psycopg.Connection, monkeypatch: 
         assert parametros.asn_esperado(conn) == 1234
         assert parametros.cargar(conn).asn_esperado == 1234
     assert parametros.asn_esperado(None) == 1234
+
+
+def test_repetir_sin_aceptar_se_enciende(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        assert parametros.fijar(conn, "sesion.repetir_sin_aceptar", "true") is True
+        assert parametros.cargar(conn).sesion_repetir_sin_aceptar is True

@@ -237,8 +237,18 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      11 en la valle). `repetible`: `false` en las dos primeras (sesión cerrada) y `true` en
      las otras dos; la de las 15:07 se hizo en la misma sesión (sin navegador ni
      `index_s`, challenge de 1,4 s). Burgos alterna las dos variantes de `acCitar`.
-   - Opcional: reutilizar también la sesión en la variante «sin cl@ve» de `acCitar`
-     (prueba real antes de programarlo). Menos urgente al ver que Burgos alterna.
+   - 15:31, `WAF_RECHAZO` (challenge sin resolver, breaker de 30 min por la memoria): la
+     sesión de las 14:56 llegó a `sesion.max_s` (1800) tras 3 consultas buenas (las dos
+     repeticiones, con challenge de 1,4 s) y el navegador nuevo cayó. F5 castiga los
+     navegadores nuevos, no las consultas de uno abierto. El usuario subió
+     `sesion.max_s` a 7200.
+   - v0.3.5: `sesion.repetir_sin_aceptar` (0012, nace en `false`): en la variante «sin
+     cl@ve», `GET index.html` en la misma pestaña en vez de un navegador nuevo
+     (`detalle.vuelta`); `paso_alcanzado = index.html` si F5 para en la primera página
+     (antes «en None»); `tini` como PID 1 (fuera los «reaped unknown pid» del log).
+     Prueba: con el breaker cerrado, `./cita parametro fijar sesion.repetir_sin_aceptar
+     true` y mirar que tras una variante «sin cl@ve» la siguiente consulta no diga «sesión
+     nueva en ICP» y termine en `SIN_CITA`.
    **Criterios cumplidos el 01/12:** 0 y 1 (arriba); 3 (aviso de prioridad 5 suena con
    «No molestar»: en el Pixel, Ajustes → Modos → No molestar → Apps → ntfy, solo el canal
    de prioridad máxima); 4 (8422/8423 publicados solo en la IP del tailnet; sin respuesta

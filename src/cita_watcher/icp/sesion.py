@@ -8,9 +8,12 @@ ICP real el 24/11/2026 (3 repeticiones seguidas sin sesión caducada).
 
 Quien la usa decide cuándo cerrarla (recorrido.py): ante cualquier error, al llegar a
 `sesion.max_consultas` o `sesion.max_s` (tabla `parametro`), o al salir de la ventana de
-actividad. Tras HAY_CITA no se vuelve a consultar: se deja a la persona. Tampoco tras un
-SIN_CITA en la variante de acCitar sin «Aceptar» (`repetible`, 01/12/2026): la sesión
-queda agotada y la siguiente consulta abre otra.
+actividad. Tras HAY_CITA no se vuelve a consultar: se deja a la persona. En la variante
+de acCitar sin «Aceptar» (01/12/2026): con `repetir_sin_aceptar` (parámetro
+sesion.repetir_sin_aceptar, 0012; v0.3.5, NO VERIFICADO) la siguiente consulta vuelve a
+index.html en la misma pestaña; sin él, la sesión queda agotada (`repetible`) y la
+siguiente abre otra. F5 limita los navegadores nuevos por IP, no las consultas de uno ya
+abierto (01/12/2026): reutilizar la sesión es lo que lo evita.
 
 Junto con el resto de icp/, es lo único que toca el navegador; vigilar y probar la usan
 a través de `Motor` sin importarlo (regla de tests/test_reglas_icp.py).
@@ -126,11 +129,13 @@ class Sesion:
         max_s: float,
         guardar_html: bool = False,
         espera_challenge_s: float = flujo.ESPERA_CHALLENGE_S,
+        repetir_sin_aceptar: bool = False,
         pausa_s: tuple[float, float] = PAUSA_S,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         self._abrir_contexto = abrir_contexto
         self.espera_challenge_s = espera_challenge_s  # icp.espera_challenge_s (0010)
+        self.repetir_sin_aceptar = repetir_sin_aceptar  # sesion.repetir_sin_aceptar (0012)
         self._aislar_hilo = bool(getattr(abrir_contexto, "_aislar_hilo", False))
         self.perfil = perfil
         self.datos = datos
@@ -188,7 +193,8 @@ class Sesion:
         self.consultas += 1
         self.ultimo_estado = r.estado
         detalle = getattr(r, "detalle", None)
-        self.repetible = not (isinstance(detalle, dict) and detalle.get("repetible") is False)
+        sin_aceptar = isinstance(detalle, dict) and detalle.get("repetible") is False
+        self.repetible = not sin_aceptar or self.repetir_sin_aceptar
         if not self.repetible:
             log.info("acCitar sin «Aceptar»: la siguiente consulta abre sesión nueva (%s)", self.perfil.id)
         return r
@@ -229,6 +235,7 @@ class Sesion:
         return flujo.repetir(
             self._cliente, self.perfil, self.datos, hasta,
             guardar_html=self.guardar_html, espera_challenge_s=self.espera_challenge_s,
+            volver_por_index=self.repetir_sin_aceptar,
         )
 
     def reservar(

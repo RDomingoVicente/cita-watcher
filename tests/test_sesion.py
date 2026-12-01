@@ -191,3 +191,42 @@ def test_la_sesion_anade_navegador_y_carga_a_los_tiempos(monkeypatch: pytest.Mon
     t = r.detalle["tiempos"]
     assert t["index_s"] == 3.2 and t["navegador_s"] >= 0
     assert isinstance(t["carga_1m"], float)
+
+
+@pytest.mark.parametrize("encendido", [False, True])
+def test_repetir_sin_aceptar_decide_si_la_variante_06_agota_la_sesion(
+    monkeypatch: pytest.MonkeyPatch, encendido: bool
+) -> None:
+    """sesion.repetir_sin_aceptar (0012, v0.3.5): apagado, la variante sin «Aceptar» agota
+    la sesión (v0.3.4); encendido, sigue abierta y flujo.repetir recibe volver_por_index."""
+    vistas: list[tuple[str, Any]] = []
+
+    class ClienteFalso:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
+        def renovar(self, _: Any) -> None: ...
+        def cerrar(self) -> None: ...
+
+    def recorrer(*_: Any, **__: Any) -> Any:
+        return SimpleNamespace(estado=cl.SIN_CITA, detalle={"repetible": False})
+
+    def repetir(*_: Any, **opciones: Any) -> Any:
+        vistas.append(("repetir", opciones.get("volver_por_index")))
+        return SimpleNamespace(estado=cl.SIN_CITA, detalle={"repetible": False, "vuelta": "index"})
+
+    monkeypatch.setattr(sesion_mod, "ClienteICP", ClienteFalso)
+    monkeypatch.setattr(sesion_mod.flujo, "recorrer", recorrer)
+    monkeypatch.setattr(sesion_mod.flujo, "repetir", repetir)
+
+    @contextmanager
+    def abrir() -> Iterator[object]:
+        yield object()
+
+    s = Sesion(abrir, PERFIL, None, max_consultas=10, max_s=3600, pausa_s=(0, 0),  # type: ignore[arg-type]
+               repetir_sin_aceptar=encendido)
+    s.consultar(permiso=None)  # type: ignore[arg-type]
+    assert s.repetible is encendido and s.agotada() is not encendido
+    if encendido:
+        s.consultar(permiso=None)  # type: ignore[arg-type]
+        assert vistas == [("repetir", True)] and not s.agotada()
+    s.cerrar()
+    assert nueva(abrir).repetir_sin_aceptar is False  # por defecto, apagado

@@ -222,6 +222,7 @@ def ejecutar(
                 abrir_contexto, perfil, datos,
                 max_consultas=params.sesion_max_consultas, max_s=params.sesion_max_s,
                 guardar_html=dir_html is not None, espera_challenge_s=params.icp_espera_challenge_s,
+                repetir_sin_aceptar=params.sesion_repetir_sin_aceptar,
             )
 
     # 3. Turno (suelo global). Si no toca, sube IntervaloNoCumplido sin tocar ICP.
@@ -293,7 +294,8 @@ def ejecutar(
             )
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":
         # Se mantiene para la siguiente consulta, salvo que no se pueda repetir en ella
-        # (acCitar sin «Aceptar»): entonces se cierra ya, sin dejar Firefox parado.
+        # (acCitar sin «Aceptar» y sesion.repetir_sin_aceptar apagado): entonces se cierra
+        # ya, sin dejar Firefox parado.
         if not getattr(estado.sesion, "repetible", True):
             cerrar(estado)
     else:

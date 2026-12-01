@@ -112,3 +112,11 @@ def test_supervisord_incluye_lo_que_genera_arranque() -> None:
     assert "/tmp/cita-supervisor.d" in ARRANQUE.read_text(encoding="utf-8")  # valor por defecto
     # VNC nunca en el fichero fijo: solo lo genera arranque.sh si hay VNC_PASSWORD.
     assert "program:x11vnc" not in c.sections() and "program:websockify" not in c.sections()
+
+
+def test_tini_es_el_pid_1_del_contenedor() -> None:
+    """v0.3.5: con supervisord como PID 1, cada cierre de Firefox dejaba «reaped unknown
+    pid» en el log. tini recoge los huérfanos y supervisord queda detrás."""
+    dockerfile = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
+    assert 'ENTRYPOINT ["/usr/bin/tini", "--"]' in dockerfile
+    assert " tini " in dockerfile.split("apt-get install", 1)[1].split("rm -rf", 1)[0] + " "

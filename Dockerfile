@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # docker/supervisord.conf) y supervisord como proceso principal.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        xvfb x11vnc novnc websockify supervisor libnss3-tools \
+        xvfb x11vnc novnc websockify supervisor libnss3-tools tini \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -61,6 +61,7 @@ FROM base AS test
 COPY tests ./tests
 COPY herramientas ./herramientas
 COPY docker ./docker
+COPY Dockerfile ./Dockerfile
 RUN pip install --no-cache-dir pytest && pytest -q -rs
 
 # Etapa de ejecución (por defecto)
@@ -73,4 +74,9 @@ RUN groupadd --system --gid 10001 app \
 COPY docker/supervisord.conf /etc/supervisor/cita-watcher.conf
 COPY docker/arranque.sh /usr/local/bin/arranque.sh
 USER app
+# tini como PID 1 (v0.3.5): recoge sin ruido los procesos huérfanos de Firefox al cerrar
+# cada sesión, que supervisord, como PID 1, anotaba como «reaped unknown pid» en el log, y
+# pasa SIGTERM a supervisord. `docker compose run … python -m cita_watcher migrar` va
+# igual, detrás de tini.
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/usr/local/bin/arranque.sh"]

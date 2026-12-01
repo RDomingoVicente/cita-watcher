@@ -46,6 +46,7 @@ NOMBRES = (
     "catalogo.pausa_rechazo_s",
     "avisos.recordatorio_s",
     "icp.espera_challenge_s",
+    "sesion.repetir_sin_aceptar",
 )
 
 
@@ -73,6 +74,7 @@ class Parametros:
     avisos_recordatorio_s: float  # un problema que sigue activo se recuerda cada tanto (0009)
     icp_espera_challenge_s: float  # máximo que se espera a que pase el challenge de F5 (0010)
     breaker_memoria_s: float  # un WAF_RECHAZO en esta ventana escala el siguiente (0011)
+    sesion_repetir_sin_aceptar: bool  # acCitar sin «Aceptar»: volver a index en la sesión (0012)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -127,6 +129,7 @@ class Parametros:
             avisos_recordatorio_s=numero("avisos.recordatorio_s", 3600),
             icp_espera_challenge_s=numero("icp.espera_challenge_s", 5),
             breaker_memoria_s=numero("breaker.memoria_s", 0),
+            sesion_repetir_sin_aceptar=booleano("sesion.repetir_sin_aceptar"),
         )
 
 

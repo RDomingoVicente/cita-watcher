@@ -4,8 +4,10 @@ Reglas (CLAUDE.md y E1.4):
 
 - Una pestaña nueva en index.html por sesión (el cliente la abre). `repetir` hace otra
   consulta en la misma pestaña: desde acCitar (sin cita) pulsa «Aceptar» (POST
-  salirInicio, NO VERIFICADO contra ICP real) y vuelve a recorrer desde index. Nunca hacia
-  atrás ni recargar.
+  index.html, verificado el 24/11 y el 01/12/2026) y vuelve a recorrer desde index. En la
+  variante de acCitar sin «Aceptar», solo con `volver_por_index` (parámetro
+  sesion.repetir_sin_aceptar, 0012): carga index.html en la misma pestaña, con las mismas
+  cookies de F5 (v0.3.5, NO VERIFICADO contra ICP real). Nunca hacia atrás ni recargar.
 - Antes de cada acción se comprueba la página: la identifica el clasificador y se
   verifica lo esperado (provincia, oficina, grupo, trámite, nacionalidad). Si algo no
   cuadra: se clasifica y se para. **Sin reintentos** ni caminos alternativos.
@@ -105,6 +107,7 @@ class Recorrido:
         *,
         espera_challenge_s: float = ESPERA_CHALLENGE_S,
         guardar_html: bool = False,
+        volver_por_index: bool = False,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         if hasta not in urls.PAGINAS:
@@ -114,6 +117,8 @@ class Recorrido:
         self.cliente, self.perfil, self.datos, self.hasta = cliente, perfil, datos, hasta
         self.espera_challenge_s = espera_challenge_s
         self.guardar_html = guardar_html
+        self.volver_por_index = volver_por_index
+        self.vuelta: str | None = None  # repetir: "aceptar" o "index" (detalle.vuelta)
         self.reloj = reloj
         self.ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
         self.html: dict[str, str] = {}
@@ -171,6 +176,8 @@ class Recorrido:
             detalle["tiempos"] = dict(self.tiempos)
         if estado == cl.SIN_CITA and self.repetible is not None:
             detalle["repetible"] = self.repetible
+        if self.vuelta is not None:
+            detalle["vuelta"] = self.vuelta
         if self.cliente.violaciones:
             detalle["violaciones"] = list(self.cliente.violaciones)
         resultado = Resultado(
@@ -196,6 +203,9 @@ class Recorrido:
             self.tiempos["index_s"] = round(self.reloj() - t0, 1)
             raise self._error_navegacion(exc, "index.html") from None
         self.tiempos["index_s"] = round(self.reloj() - t0, 1)
+        # Si F5 para aquí (challenge que no se resuelve, rechazo), paso_alcanzado dice dónde
+        # y no queda vacío («WAF_RECHAZO en None» en el log, 01/12/2026).
+        self.paso = "index.html"
         log.info("index.html cargado en %.1f s", self.tiempos["index_s"])
         p = self._esperar(pagina, "index.html")
         return self._desde_index(pagina, p)
@@ -209,13 +219,21 @@ class Recorrido:
         if actual is None or cl.identificar(actual) != "acCitar":
             raise _Parada(cl.DESCONOCIDO, self.paso, motivo="repetir sin estar en acCitar")
         self.paso = "acCitar"
-        # Sesion no repite sin «Aceptar» (`repetible`); si llega aquí, se para igual.
-        if "btnSubmit" not in actual.elementos:
+        aceptar = "btnSubmit" in actual.elementos
+        if not aceptar and not self.volver_por_index:
+            # Sesion no repite sin «Aceptar» (`repetible`); si llega aquí, se para igual.
             raise _Parada(cl.DESCONOCIDO, "acCitar", motivo="acCitar sin botón Aceptar")
         self.cliente.pausa()
-        # Aceptar → POST salirInicio → se espera index.html; si sale otra cosa, se clasifica
-        # y se para. NO VERIFICADO contra ICP real.
-        p = self._navegar(pagina, lambda: pagina.click("#btnSubmit"), "index.html")
+        if aceptar:
+            # «Aceptar» → POST index.html; si sale otra cosa, se clasifica y se para.
+            self.vuelta = "aceptar"
+            p = self._navegar(pagina, lambda: pagina.click("#btnSubmit"), "index.html")
+        else:
+            # Variante «sin cl@ve» (solo «Salir», fuera de la lista cerrada): index.html en
+            # la misma pestaña, con las cookies de F5 de esta sesión. NO VERIFICADO contra
+            # ICP real (v0.3.5); si sale otra cosa, se clasifica y se para, sin reintentos.
+            self.vuelta = "index"
+            p = self._navegar(pagina, lambda: pagina.goto(urls.URL_INDEX, wait_until="load"), "index.html")
         return self._desde_index(pagina, p)
 
     def _desde_index(self, pagina: Page, p: Pagina) -> cl.Resultado:
@@ -409,6 +427,7 @@ def repetir(
     hasta: str = "acCitar",
     **opciones: Any,
 ) -> Resultado:
-    """Otra consulta en la misma sesión: desde acCitar (sin cita), «Aceptar» y de nuevo
-    hasta `hasta`. El turno (cliente.renovar) lo pide quien llama, antes."""
+    """Otra consulta en la misma sesión: desde acCitar (sin cita), «Aceptar» (o index.html
+    con `volver_por_index=True` si no lo hay) y de nuevo hasta `hasta`. El turno
+    (cliente.renovar) lo pide quien llama, antes."""
     return Recorrido(cliente, perfil, datos, hasta, **opciones).ejecutar(repetir=True)
