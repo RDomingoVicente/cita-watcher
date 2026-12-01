@@ -447,4 +447,4 @@ python -m cita_watcher probar ... --guardar-html               # HTML ofuscado d
 - ~~Confirmar que 8422, 8423 y 5435 están libres en el NAS.~~ Confirmado (21/11/2026).
 - ~~Crear el proyecto `cita` en Harbor y las variables y secretos del repo en Gitea.~~ Hecho
   (robot `robot$cita+ci`).
-- Consentimiento de la titular para el tratamiento de su NIE y su nombre.
+- ~~Consentimiento de la titular para el tratamiento de su NIE y su nombre.~~ Hecho (01/12/2026).

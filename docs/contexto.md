@@ -121,10 +121,13 @@ Además:
 - **Dos variantes de `acCitar` sin cita** (01/12/2026, NAS): «En este momento no hay
   citas disponibles» (fixture 06b) trae «Aceptar» (`#btnSubmit`, `POST salirInicio` →
   `index.html`), que permite repetir en la misma sesión; la de «…para la reserva sin
-  cl@ve… SÍ TIENEN… MEDIANTE CL@VE» (fixture 06, la que sirve Burgos ahora) solo trae
+  cl@ve… SÍ TIENEN… MEDIANTE CL@VE» (fixture 06) solo trae
   «Salir» (`goAc_opc_direct()`, a una página fuera de la lista cerrada). En esta no se
   repite: la consulta queda `SIN_CITA` con `detalle.repetible = false` y la sesión se
-  cierra; la siguiente abre otra con el recorrido completo (v0.3.3).
+  cierra; la siguiente abre otra con el recorrido completo (v0.3.3). Burgos **alterna**
+  las dos (01/12, v0.3.4 en el NAS: 14:44 y 14:50 sin «Aceptar», 14:56 con él y 15:07
+  repetida en la misma sesión, con un challenge de F5 de 1,4 s también en la repetición).
+  Por eso `sesion.max_consultas` sigue en 50.
 
 ### Reserva (tras `HAY_CITA`)
 

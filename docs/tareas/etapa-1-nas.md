@@ -232,15 +232,23 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      templada y por defecto 300–600 s, valle igual (600–900 s).
    - v0.3.4: breaker con memoria (`breaker.memoria_s = 21600`, 0011: un éxito ya no borra
      la escalada) y log con el tipo de rechazo. La búsqueda se reactiva con ella.
-   - Pendiente: reutilizar la sesión con la variante «sin cl@ve» de `acCitar` (prueba
-     real antes de programarlo), para que F5 vea pocas sesiones nuevas.
+   - **v0.3.4 en el NAS (14:44)**, con `sesion.max_consultas` de nuevo en 50: 14:44, 14:50,
+     14:56 y 15:07 en `SIN_CITA`, sin WAF, al ritmo de las franjas (6 min en la templada,
+     11 en la valle). `repetible`: `false` en las dos primeras (sesión cerrada) y `true` en
+     las otras dos; la de las 15:07 se hizo en la misma sesión (sin navegador ni
+     `index_s`, challenge de 1,4 s). Burgos alterna las dos variantes de `acCitar`.
+   - Opcional: reutilizar también la sesión en la variante «sin cl@ve» de `acCitar`
+     (prueba real antes de programarlo). Menos urgente al ver que Burgos alterna.
    **Criterios cumplidos el 01/12:** 0 y 1 (arriba); 3 (aviso de prioridad 5 suena con
    «No molestar»: en el Pixel, Ajustes → Modos → No molestar → Apps → ntfy, solo el canal
    de prioridad máxima); 4 (8422/8423 publicados solo en la IP del tailnet; sin respuesta
    desde la LAN ni desde internet); 5 (NIE y nombre: ningún fichero en `cita-watcher/`
    sin `citas/` ni en `ntfy/`, `pgdata` y copias incluidas, y 0 en los logs).
-   Quedan: 2 (7 días de `vigilar`, desde el 01/12), 6 (reinicio del NAS, aplazado) y el
-   relevo del CAPTCHA desde el NAS antes de `reserva.automatica = true`.
+   Quedan: 2 (7 días de `vigilar`, desde el 01/12 a las 14:44, ≈ 08/12), 6 (reinicio del
+   NAS, aplazado) y el relevo del CAPTCHA desde el NAS antes de `reserva.automatica =
+   true`. Limpieza: borrar en el NAS `pgdata-v0.1.0`, `compose.yaml.v0.1.0` y
+   `.env.v0.1.0`; las suscripciones a ntfy.sh del Pixel se quedan hasta pasar a otros
+   procedimientos.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`

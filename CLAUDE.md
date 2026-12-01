@@ -15,11 +15,8 @@ Antes de cualquier cambio, leer:
 ## Estado
 
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
-  que se revisan uno a uno. **1a hecho y desplegado en el NAS (v0.1.0)**; **1b hecho**
-  (flujo honesto verificado contra ICP real hasta `acCitar`, `SIN_CITA` y `ERROR_ICP`);
-  **1c en curso**: fase A (parámetros, planificador, breaker, registro) hecha y probada;
-  fase B (sesión reutilizada `icp/sesion.py`, `recorrido.py`, `vigilar` real, `probar`,
-  `salud`) escrita, pendiente de tests y de la primera prueba real del usuario.
+  que se revisan uno a uno. 1a, 1b, 1c, 1c-bis y 1d hechos; **1e (motor en el NAS) en
+  aceptación** desde el 01/12/2026 (ver abajo).
 - `vigilar` ya contacta con ICP (fase B del 1c). `probar` sustituye a
   `herramientas/prueba_icp_real.py`; verificado contra ICP real el 25/11/2026.
 - **1c-bis, reserva automática** (25/11/2026): pasos 1–5 verificados con ICP real; la
@@ -51,8 +48,15 @@ Antes de cualquier cambio, leer:
   - C: ntfy propio (`deploy/ntfy/`).
   - D: avisos de estado deduplicados (0009, `problemas.py`).
   - E (documentación) escrita.
-  - Sigue **1e**: primero en el HP con `compose.local.yaml` y después en el NAS. Nada de
-    esto se ha probado aún en el NAS.
+  - **1e:** probado en el HP (`compose.local.yaml`) y desplegado en el NAS (v0.3.0 el
+    30/11). Desde el 01/12/2026, `vigilar` corre en el NAS sobre `burgos-huella` (v0.3.4:
+    breaker con memoria, sesión que se reutiliza solo en la variante de `acCitar` con
+    «Aceptar»; ritmo ≥ 5 min porque F5 limita las sesiones nuevas por IP).
+  - Criterios de aceptación cumplidos: 0, 1, 1b (en la PoC), 3, 4 y 5. Quedan: 2 (7 días
+    de `vigilar`, ≈ 08/12), 6 (reinicio del NAS, aplazado) y el relevo del CAPTCHA desde
+    el NAS antes de `reserva.automatica = true`.
+  - Después, etapa 2: CMS (docs/tareas/etapa-2-cms.md), con el catálogo de trámites en la
+    base (2e).
 
 ## Estructura
 
