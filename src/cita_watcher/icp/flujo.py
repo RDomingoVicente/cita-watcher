@@ -144,10 +144,25 @@ class Recorrido:
             resuelto = detalle.setdefault("challenge_f5_resuelto", estado != cl.WAF_RECHAZO)
             if self.challenge_s is not None:
                 detalle["challenge_f5_s"] = self.challenge_s
-                log.info(
-                    "challenge de F5 %s en %.1f s (máximo %.0f s)",
-                    "resuelto" if resuelto else "SIN resolver", self.challenge_s, self.espera_challenge_s,
-                )
+                tipo = detalle.get("tipo")
+                if resuelto or tipo == "challenge_f5":
+                    log.info(
+                        "challenge de F5 %s en %.1f s (máximo %.0f s)",
+                        "resuelto" if resuelto else "SIN resolver", self.challenge_s, self.espera_challenge_s,
+                    )
+                else:
+                    # F5 contestó con otra cosa durante el challenge (01/12/2026: «SIN
+                    # resolver en 1.4 s» era en realidad la página de rechazo).
+                    log.info("challenge de F5 cortado a los %.1f s por WAF_RECHAZO (%s)", self.challenge_s, tipo)
+        if estado == cl.WAF_RECHAZO:
+            tipo = detalle.get("tipo")
+            sid = r.support_id if r else None
+            if tipo == "rechazo":
+                log.warning("F5 rechazó la petición (support ID %s)", sid or "sin support ID")
+            elif tipo == "limite_peticiones":
+                log.warning("F5: límite de peticiones (support ID %s)", sid or "sin support ID")
+            elif tipo == "challenge_f5":
+                log.warning("F5 sirvió un challenge que no se resuelve: IP probablemente marcada")
         if self.challenge_visto:
             self.tiempos["challenge_paginas"] = self.challenge_paginas
             if self.challenge_s is not None:

@@ -266,6 +266,16 @@ def test_waf_escalado_no_repite_y_avisa_al_volver(conn: psycopg.Connection) -> N
     assert breaker.abierto_hasta(conn) is None
 
 
+def test_waf_tras_un_exito_reciente_escala_la_pausa(conn: psycopg.Connection) -> None:
+    """NAS, 01/12/2026: WAF 13:21, SIN_CITA 13:36, WAF 13:39. Con breaker.memoria_s (0011),
+    la segunda pausa es de 30 min y no de 15."""
+    b = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.SIN_CITA), resultado(cl.WAF_RECHAZO)])
+    for _ in range(3):
+        b.consulta(notificar=Avisos())
+    esperas = [f[0].total_seconds() for f in conn.execute("SELECT espera FROM breaker_evento ORDER BY id")]
+    assert esperas == [900, 1800]
+
+
 def test_waf_recordatorio_al_dia(conn: psycopg.Connection) -> None:
     b, avisos = Banco(conn, [resultado(cl.WAF_RECHAZO), resultado(cl.WAF_RECHAZO)]), Avisos()
     b.consulta(notificar=avisos)

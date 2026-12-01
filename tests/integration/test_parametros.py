@@ -28,6 +28,7 @@ def test_valores_sembrados(conn: psycopg.Connection) -> None:
     assert (p.breaker_espera_s, p.breaker_factor, p.breaker_max_s, p.breaker_desconocido_s) == (900, 2, 7200, 600)
     assert p.error_icp_umbral == 3
     assert p.icp_espera_challenge_s == 30  # 0010
+    assert p.breaker_memoria_s == 21600  # 0011
     lunes = datetime(2026, 11, 23, 8, 0, tzinfo=MADRID)
     assert planificador.franja_actual(lunes, p.franjas, p.por_defecto).nombre == "caliente"
     assert intervalo.minimo(conn) == timedelta(seconds=20)
@@ -68,6 +69,7 @@ def test_fijar_franjas(conn: psycopg.Connection) -> None:
         ("intervalo.minimo_s", "true", "no válido"),
         ("error_icp.umbral", "2.5", "no válido"),
         ("breaker.max_s", "60", "no válido"),  # menor que breaker.espera_s
+        ("breaker.memoria_s", "-1", "no válido"),
         ("frecuencia.franjas", '[{"nombre": "x"}]', "no válido"),
         ("frecuencia.por_defecto", '{"nombre": "x", "min_s": 10, "max_s": 5}', "no válido"),
     ],

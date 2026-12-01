@@ -211,9 +211,12 @@ def test_cargador_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
     assert servidor.documentos() == [("GET", "/icpplus/index.html")]
 
 
-def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
+def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="cita_watcher.icp.flujo")
     servidor = Servidor(challenge="persiste")
     r, _ = banco.recorrer(servidor, espera_challenge_s=1.0)
+    assert "challenge de F5 SIN resolver" in caplog.text  # v0.3.4: y el tipo, claro
+    assert "challenge que no se resuelve" in caplog.text
     assert (r.estado, r.detalle["tipo"], r.support_id) == (cl.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
     assert r.detalle["challenge_f5_resuelto"] is False
     assert 1.0 <= r.detalle["challenge_f5_s"] < 5  # esperó hasta el máximo y paró
@@ -250,15 +253,36 @@ def test_vuelta_a_index_es_sesion_caducada(banco: Banco) -> None:
     assert servidor.documentos() == SECUENCIA[:4]
 
 
-def test_rechazo_del_waf_a_mitad_para_el_recorrido(banco: Banco) -> None:
+RECHAZO_F5 = (
+    "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. "
+    "Please consult with your administrator.<br><br>Your support ID is: 9876543210987654321</body></html>"
+)
+
+
+def test_rechazo_del_waf_a_mitad_para_el_recorrido(banco: Banco, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="cita_watcher.icp.flujo")
     servidor = Servidor()
-    servidor.paginas["acValidarEntrada"] = lambda: (
-        "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. "
-        "Please consult with your administrator.<br><br>Your support ID is: 9876543210987654321</body></html>"
-    )
+    servidor.paginas["acValidarEntrada"] = lambda: RECHAZO_F5
     r, _ = banco.recorrer(servidor)
     assert (r.estado, r.support_id, r.detalle["tipo"]) == (cl.WAF_RECHAZO, "9876543210987654321", "rechazo")
     assert servidor.documentos() == SECUENCIA[:5]
+    assert "F5 rechazó la petición (support ID 9876543210987654321)" in caplog.text
+
+
+def test_rechazo_durante_el_challenge_no_se_anota_como_challenge_lento(
+    banco: Banco, caplog: pytest.LogCaptureFixture
+) -> None:
+    """NAS, 01/12/2026 13:21: tras el challenge, F5 devolvió la página de rechazo y el log
+    decía «challenge de F5 SIN resolver en 1.4 s (máximo 30 s)»."""
+    caplog.set_level(logging.INFO, logger="cita_watcher.icp.flujo")
+    servidor = Servidor(challenge="resuelve")
+    servidor.paginas["index.html"] = lambda: RECHAZO_F5  # lo que llega tras el challenge
+    r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
+    assert (r.estado, r.detalle["tipo"]) == (cl.WAF_RECHAZO, "rechazo")
+    assert r.detalle["challenge_f5_resuelto"] is False
+    assert "SIN resolver" not in caplog.text
+    assert "challenge de F5 cortado" in caplog.text
+    assert "F5 rechazó la petición (support ID 9876543210987654321)" in caplog.text
 
 
 def test_sin_datos_no_se_pasa_de_acinfo() -> None:

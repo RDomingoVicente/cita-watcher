@@ -104,6 +104,7 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "catalogo.pausa_rechazo_s": 43200,
         "avisos.recordatorio_s": 86400,
         "icp.espera_challenge_s": 30,
+        "breaker.memoria_s": 21600,
     }
     base.update(cambios)
     return base

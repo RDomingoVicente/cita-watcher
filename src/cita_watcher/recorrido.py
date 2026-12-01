@@ -300,7 +300,8 @@ def ejecutar(
         cerrar(estado)
         if r.estado == cl.WAF_RECHAZO:
             hasta_b = breaker.abrir(
-                conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s
+                conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s,
+                memoria_s=params.breaker_memoria_s,
             )
             # Una reapertura escalada del breaker no vuelve a avisar (decisión del 30/11/2026).
             _problema(

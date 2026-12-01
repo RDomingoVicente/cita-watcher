@@ -35,6 +35,7 @@ NOMBRES = (
     "breaker.factor",
     "breaker.max_s",
     "breaker.desconocido_s",
+    "breaker.memoria_s",
     "error_icp.umbral",
     "reserva.automatica",
     "reserva.max_s",
@@ -71,6 +72,7 @@ class Parametros:
     catalogo_pausa_rechazo_s: float  # sin tocar ICP tras un WAF_RECHAZO del crawler (0008)
     avisos_recordatorio_s: float  # un problema que sigue activo se recuerda cada tanto (0009)
     icp_espera_challenge_s: float  # máximo que se espera a que pase el challenge de F5 (0010)
+    breaker_memoria_s: float  # un WAF_RECHAZO en esta ventana escala el siguiente (0011)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -124,6 +126,7 @@ class Parametros:
             catalogo_pausa_rechazo_s=numero("catalogo.pausa_rechazo_s", 3600),
             avisos_recordatorio_s=numero("avisos.recordatorio_s", 3600),
             icp_espera_challenge_s=numero("icp.espera_challenge_s", 5),
+            breaker_memoria_s=numero("breaker.memoria_s", 0),
         )
 
 

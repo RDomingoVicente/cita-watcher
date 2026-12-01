@@ -1,10 +1,12 @@
 """Breaker: pausa sin tocar ICP tras un rechazo (tabla `breaker_evento`, 0001).
 
-- `abrir` registra una pausa. Si la anterior **de la misma causa** no se cerró con un
-  éxito (es decir, se vuelve a fallar al reanudar), la espera se multiplica por
-  `breaker.factor` hasta `breaker.max_s`; si no, empieza en la espera base.
-- `cerrar` (tras una consulta con éxito: SIN_CITA o HAY_CITA) cierra el abierto y la
-  siguiente apertura vuelve a la espera base.
+- `abrir` registra una pausa. Escala (la espera de la anterior por `breaker.factor`,
+  hasta `breaker.max_s`) si la anterior **de la misma causa** sigue abierta (se vuelve a
+  fallar al reanudar) o se abrió hace menos de `memoria_s` (`breaker.memoria_s`, 0011),
+  aunque entre medias se cerrara con un éxito: F5 recuerda la IP más que la pausa
+  (01/12/2026). Si no, empieza en la espera base.
+- `cerrar` (tras una consulta con éxito: SIN_CITA o HAY_CITA) cierra el abierto: se puede
+  volver a consultar, pero la escalada se conserva durante `memoria_s`.
 - `abierto_hasta` dice hasta cuándo no se puede tocar ICP (None = se puede).
 
 Las esperas (WAF_RECHAZO, CAPTCHA/DESCONOCIDO) salen de la tabla `parametro`.
@@ -27,6 +29,7 @@ def abrir(
     espera_base_s: float,
     factor: float = 1.0,
     maximo_s: float | None = None,
+    memoria_s: float = 0.0,
 ) -> datetime:
     """Abre (o reabre escalando) el breaker. Devuelve el instante hasta el que dura."""
     with conn.transaction():
@@ -36,11 +39,24 @@ def abrir(
             "SELECT id, causa, espera FROM breaker_evento WHERE cerrado IS NULL ORDER BY abierto DESC LIMIT 1"
         ).fetchone()
         espera_s = espera_base_s
+        escalado = False
         if previo is not None:
             pid, pcausa, pespera = previo
             if pcausa == causa:
-                espera_s = pespera.total_seconds() * factor
+                espera_s, escalado = pespera.total_seconds() * factor, True
             conn.execute("UPDATE breaker_evento SET cerrado = %s WHERE id = %s", (ahora, pid))
+        if not escalado and memoria_s > 0:
+            # Ya cerrado (por un éxito u otra causa), pero reciente: se escala desde él.
+            reciente = conn.execute(
+                """
+                SELECT espera FROM breaker_evento
+                WHERE causa = %s AND abierto > %s - make_interval(secs => %s)
+                ORDER BY abierto DESC LIMIT 1
+                """,
+                (causa, ahora, memoria_s),
+            ).fetchone()
+            if reciente is not None:
+                espera_s = reciente[0].total_seconds() * factor
         if maximo_s is not None:
             espera_s = min(espera_s, maximo_s)
         espera = timedelta(seconds=espera_s)

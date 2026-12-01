@@ -28,6 +28,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | ntfy autoalojado en el NAS, por el tailnet | Gratuito, sin terceros; en Android, prioridad 5 insistente salta el «No molestar». |
 | **Un solo motor a la vez** (30/11/2026) | El suelo entre consultas se cuenta en la base de cada motor y el HP y el NAS salen por la misma IP: con los dos activos, ICP recibe el doble de peticiones. Antes de vigilar en el NAS se para el HP (`herramientas/vigilar.sh parar`); el crawler del catálogo, igual. |
 | **Avisos de estado deduplicados** (30/11/2026, migración 0009) | Un aviso al aparecer un problema (salida, WAF, página inesperada, racha de errores), otro al resolverse y un recordatorio al día si sigue (`aviso_problema`, `problemas.py`). Sin ruido en el móvil cuando el breaker escala. |
+| **Breaker con memoria y ritmo ≥ 5 min** (01/12/2026, migración 0011) | F5 limita las **sesiones nuevas** por IP: a una cada ~3 min aguantó ~20 min y bloqueó; tras la pausa de 15 min, dos sesiones bastaron para otro rechazo. Grados vistos: frenar la conexión (`ERROR_RED`), challenge que no se resuelve y rechazo con support ID. Una consulta buena reabre el paso pero no borra la escalada durante `breaker.memoria_s` (6 h): 15 → 30 → 60 → 120 min. Franjas rápidas subidas a 5–8 min (templada 5–10) por el usuario. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
@@ -239,7 +240,7 @@ intermedio que lo firma.
 |---|---|---|
 | `SIN_CITA` | Texto «En este momento no hay citas disponibles» en el bloque «Información» (variantes: «…para la reserva sin cl@ve», con o sin la línea de Cl@ve) | Fixture |
 | `HAY_CITA` | `acCitar` «Paso 1 de 5» con `select#idSede` (una oficina) y `#btnSiguiente` | Real (24–25/11/2026, fixtures 06c y 06d) |
-| `WAF_RECHAZO` | «The requested URL was rejected» + `support ID`; o challenge de F5 que sigue presente tras ~15 s (`detalle.tipo = 'challenge_f5'`) | Challenge: fixture. Rechazo: no |
+| `WAF_RECHAZO` | «The requested URL was rejected» + `support ID` (`detalle.tipo = 'rechazo'`); o challenge de F5 que sigue presente tras `icp.espera_challenge_s` (`'challenge_f5'`) | Real (30/11 y 01/12/2026, NAS): los dos |
 | `CAPTCHA` | Widget visible (imagen, campo o `g-recaptcha`); el campo oculto `alert_captcha` de todas las páginas no cuenta | No |
 | `SESION_CADUCADA` | Aviso explícito de sesión caducada o vuelta a `index` (nunca «caducad» suelto: está en `acInfo`) | No |
 | `ERROR_ICP` | Error del propio ICP: «Se ha producido un error en el sistema» (`mf-msg__error`) o «Internal Server Error» (500). Transitorio; en `vigilar` no abre el breaker | Real (24/11/2026) |

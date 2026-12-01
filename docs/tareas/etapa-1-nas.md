@@ -221,6 +221,19 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      el navegador baja a 3,5–5,8 s (los 18 s solo con la caché fría tras arrancar).
      Sin nada más saliendo por la IP de casa, el challenge pasa con margen: refuerza que
      los fallos del 30/11 venían del crawler del catálogo en paralelo.
+   **01/12 tarde, WAF por ritmo de sesiones nuevas.** Con una sesión por consulta y la
+   franja templada (120–300 s): seis `SIN_CITA` de 12:57 a 13:14 (una sesión nueva cada
+   ~3 min), `ERROR_RED` a las 13:17 (F5 frenando), `WAF_RECHAZO` a las 13:21 (rechazo),
+   pausa de 15 min, `SIN_CITA` a las 13:36 y `WAF_RECHAZO` a las 13:39 (challenge que no se
+   resuelve en 30 s, support ID). Lo mismo que el crawler del 30/11 (una cada ~3,5 min,
+   rechazo a los ~50 min). Conclusión: F5 limita las sesiones nuevas por IP, y el
+   «challenge SIN resolver» del 30/11 era la IP marcada, no la lentitud del NAS.
+   - El usuario desactivó la búsqueda y subió las franjas: caliente y medianoche 300–480 s,
+     templada y por defecto 300–600 s, valle igual (600–900 s).
+   - v0.3.4: breaker con memoria (`breaker.memoria_s = 21600`, 0011: un éxito ya no borra
+     la escalada) y log con el tipo de rechazo. La búsqueda se reactiva con ella.
+   - Pendiente: reutilizar la sesión con la variante «sin cl@ve» de `acCitar` (prueba
+     real antes de programarlo), para que F5 vea pocas sesiones nuevas.
    **Criterios cumplidos el 01/12:** 0 y 1 (arriba); 3 (aviso de prioridad 5 suena con
    «No molestar»: en el Pixel, Ajustes → Modos → No molestar → Apps → ntfy, solo el canal
    de prioridad máxima); 4 (8422/8423 publicados solo en la IP del tailnet; sin respuesta
