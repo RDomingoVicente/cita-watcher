@@ -165,3 +165,29 @@ def test_la_espera_del_challenge_llega_al_flujo(monkeypatch: pytest.MonkeyPatch)
     s.cerrar()
     assert vistas == [("recorrer", 42.0), ("repetir", 42.0)]
     assert nueva(abrir).espera_challenge_s == sesion_mod.flujo.ESPERA_CHALLENGE_S  # por defecto, 15 s
+
+
+def test_la_sesion_anade_navegador_y_carga_a_los_tiempos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """v0.3.2: lo que tarda en arrancar el navegador y la carga del equipo, junto a los
+    tiempos del flujo (detalle.tiempos)."""
+
+    class ClienteFalso:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
+        def cerrar(self) -> None: ...
+
+    def recorrer(*_: Any, **__: Any) -> Any:
+        return SimpleNamespace(estado=cl.SIN_CITA, detalle={"tiempos": {"index_s": 3.2}})
+
+    monkeypatch.setattr(sesion_mod, "ClienteICP", ClienteFalso)
+    monkeypatch.setattr(sesion_mod.flujo, "recorrer", recorrer)
+
+    @contextmanager
+    def abrir() -> Iterator[object]:
+        yield object()
+
+    s = nueva(abrir)
+    r = s.consultar(permiso=None)  # type: ignore[arg-type]
+    s.cerrar()
+    t = r.detalle["tiempos"]
+    assert t["index_s"] == 3.2 and t["navegador_s"] >= 0
+    assert isinstance(t["carga_1m"], float)

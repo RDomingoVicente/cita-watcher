@@ -196,6 +196,16 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      `consulta.detalle` y en el log, para confirmarlo.
    - Lección: invisible-playwright queda fijada en la 0.61.0 en el Dockerfile; cada build
      cogía la última.
+   **v0.3.1 en el NAS (19:05):** el challenge siguió SIN resolver con 30 s de espera
+   (`challenge_f5_s: 30.1`), así que la espera no era el problema.
+   - En el intento fallido, antes de empezar a esperar el challenge ya habían pasado 14 s
+     (pestaña nueva más carga de `index.html`). El que pasó a las 18:56 tardó 16 s en
+     total.
+   - Hipótesis del usuario, más precisa: el NAS va lento en esos momentos y el challenge
+     de F5 (TSPD), que mide su propio tiempo, ya no se resuelve por mucho que se espere.
+   - v0.3.2: `detalle.tiempos` con `navegador_s`, `carga_1m`, `index_s`, `challenge_s` y
+     `challenge_paginas`, para ver dónde se va el tiempo (¿CPU, x11vnc con un visor,
+     red?).
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`

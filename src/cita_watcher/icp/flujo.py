@@ -18,6 +18,9 @@ Reglas (CLAUDE.md y E1.4):
   sigue presente tras `espera_challenge_s` (parámetro icp.espera_challenge_s, 0010; la
   constante ESPERA_CHALLENGE_S es solo el valor por defecto), WAF_RECHAZO con
   detalle.tipo = 'challenge_f5'. Lo que tarda va en detalle.challenge_f5_s (30/11/2026).
+- detalle.tiempos (v0.3.2, para el challenge en el NAS): `index_s` (pestaña nueva y carga
+  de index.html), `challenge_s` y `challenge_paginas` (documentos de challenge cargados: el normal
+  son 1 o 2, el clásico y el cargador; muchos más, F5 lo repite). La sesión añade `navegador_s` y `carga_1m`.
 - Todo lo que devuelve (mensaje, ofertas, HTML) sale ofuscado y comprobado.
 """
 
@@ -117,6 +120,9 @@ class Recorrido:
         self.paso: str | None = None
         self.challenge_visto = False
         self.challenge_s: float | None = None  # lo que tardó (o se esperó) el challenge
+        self.challenge_paginas = 0  # documentos de challenge cargados (ver la cabecera)
+        self._en_challenge_antes = False
+        self.tiempos: dict[str, float | int] = {}
 
     # -- API -------------------------------------------------------------------
     def ejecutar(self, repetir: bool = False) -> Resultado:
@@ -137,6 +143,12 @@ class Recorrido:
                     "challenge de F5 %s en %.1f s (máximo %.0f s)",
                     "resuelto" if resuelto else "SIN resolver", self.challenge_s, self.espera_challenge_s,
                 )
+        if self.challenge_visto:
+            self.tiempos["challenge_paginas"] = self.challenge_paginas
+            if self.challenge_s is not None:
+                self.tiempos["challenge_s"] = self.challenge_s
+        if self.tiempos:
+            detalle["tiempos"] = dict(self.tiempos)
         if self.cliente.violaciones:
             detalle["violaciones"] = list(self.cliente.violaciones)
         resultado = Resultado(
@@ -155,10 +167,14 @@ class Recorrido:
 
     # -- pasos -----------------------------------------------------------------
     def _recorrer(self) -> cl.Resultado:
+        t0 = self.reloj()
         try:
             pagina = self.cliente.abrir()
         except ErrorPlaywright as exc:
+            self.tiempos["index_s"] = round(self.reloj() - t0, 1)
             raise self._error_navegacion(exc, "index.html") from None
+        self.tiempos["index_s"] = round(self.reloj() - t0, 1)
+        log.info("index.html cargado en %.1f s", self.tiempos["index_s"])
         p = self._esperar(pagina, "index.html")
         return self._desde_index(pagina, p)
 
@@ -299,7 +315,11 @@ class Recorrido:
                 pass
             p = self._contenido(pagina)
             en_challenge = p is None or (p.challenge_f5 and cl.identificar(p) is None)
-            if p is not None and en_challenge:
+            con_challenge = p is not None and en_challenge
+            if con_challenge and not self._en_challenge_antes:
+                self.challenge_paginas += 1  # un documento de challenge nuevo
+            self._en_challenge_antes = con_challenge
+            if con_challenge:
                 self.challenge_visto = True
             # Si ya vimos un challenge y estamos en un documento vacío/transitorio de reload(),
             # seguimos esperando dentro del límite a que cargue la página real.

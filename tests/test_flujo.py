@@ -180,7 +180,10 @@ def test_challenge_que_se_resuelve_solo_no_es_un_estado(banco: Banco) -> None:
     #assert (r.estado, r.paso_alcanzado) == (None, "citar")
     assert (r.estado, r.paso_alcanzado) == (None, "citar"), f"detalle={r.detalle!r} docs={servidor.documentos()!r}"
     assert r.detalle["challenge_f5_resuelto"] is True
-    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s"}
+    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s", "tiempos"}
+    t = r.detalle["tiempos"]  # v0.3.2: dónde se va el tiempo
+    assert set(t) == {"index_s", "challenge_s", "challenge_paginas"}
+    assert t["index_s"] >= 0 and t["challenge_s"] == r.detalle["challenge_f5_s"] and t["challenge_paginas"] >= 1
     assert 0 <= r.detalle["challenge_f5_s"] < 15  # lo que tardó, en segundos (30/11/2026)
     assert servidor.documentos()[:2] == [("GET", "/icpplus/index.html"), ("GET", "/icpplus/index.html")]
 
@@ -192,7 +195,10 @@ def test_challenge_en_dos_fases_como_en_icp_real(banco: Banco) -> None:
     r, _ = banco.recorrer(servidor, datos=None, hasta="citar")
     assert (r.estado, r.paso_alcanzado) == (None, "citar")
     assert r.detalle["challenge_f5_resuelto"] is True
-    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s"}
+    assert set(r.detalle) == {"challenge_f5_resuelto", "challenge_f5_s", "tiempos"}
+    t = r.detalle["tiempos"]  # v0.3.2: dónde se va el tiempo
+    assert set(t) == {"index_s", "challenge_s", "challenge_paginas"}
+    assert t["index_s"] >= 0 and t["challenge_s"] == r.detalle["challenge_f5_s"] and t["challenge_paginas"] >= 1
     assert 0 <= r.detalle["challenge_f5_s"] < 15  # lo que tardó, en segundos (30/11/2026)
     assert servidor.documentos()[:3] == [("GET", "/icpplus/index.html")] * 3
 
@@ -211,6 +217,7 @@ def test_challenge_que_persiste_es_waf_rechazo_sin_seguir(banco: Banco) -> None:
     assert (r.estado, r.detalle["tipo"], r.support_id) == (cl.WAF_RECHAZO, "challenge_f5", "14541277773678967931")
     assert r.detalle["challenge_f5_resuelto"] is False
     assert 1.0 <= r.detalle["challenge_f5_s"] < 5  # esperó hasta el máximo y paró
+    assert r.detalle["tiempos"]["challenge_paginas"] >= 1 and r.detalle["tiempos"]["index_s"] >= 0
     assert servidor.documentos() == [("GET", "/icpplus/index.html")]
     assert "index.html" in r.html
 

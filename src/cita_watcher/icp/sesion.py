@@ -19,6 +19,7 @@ from __future__ import annotations
 import functools
 import itertools
 import logging
+import os
 import queue
 import threading
 import time
@@ -183,6 +184,7 @@ class Sesion:
 
     def _abrir_y_recorrer(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
         pila = ExitStack()
+        t0 = self.reloj()
         try:
             contexto = pila.enter_context(self._abrir_contexto())
             cliente = ClienteICP(contexto, permiso, pausa_s=self.pausa_s)
@@ -190,11 +192,24 @@ class Sesion:
             pila.close()
             raise
         self._pila, self._cliente, self._desde, self.consultas = pila, cliente, self.reloj(), 0
-        log.info("sesión nueva en ICP (%s)", self.perfil.id)
-        return flujo.recorrer(
+        # Para el challenge de F5 en el NAS (v0.3.2): cuánto tarda en arrancar el navegador
+        # y la carga del equipo (media de 1 min de /proc/loadavg, la del host).
+        tiempos: dict[str, float] = {"navegador_s": round(self._desde - t0, 1)}
+        try:
+            tiempos["carga_1m"] = round(os.getloadavg()[0], 2)
+        except OSError:
+            pass
+        log.info(
+            "sesión nueva en ICP (%s): navegador en %.1f s, carga %s",
+            self.perfil.id, tiempos["navegador_s"], tiempos.get("carga_1m", "?"),
+        )
+        r = flujo.recorrer(
             cliente, self.perfil, self.datos, hasta,
             guardar_html=self.guardar_html, espera_challenge_s=self.espera_challenge_s,
         )
+        if isinstance(getattr(r, "detalle", None), dict):
+            r.detalle["tiempos"] = {**tiempos, **r.detalle.get("tiempos", {})}
+        return r
 
     def _repetir_consulta(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
         assert self._cliente is not None
