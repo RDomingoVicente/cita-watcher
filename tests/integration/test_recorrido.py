@@ -26,11 +26,14 @@ class SesionFalsa:
         self.consultas = 0
         self.cierres = 0
         self.datos = None
+        self.repetible = True
 
     def consultar(self, permiso: object, hasta: str = "acCitar") -> Resultado:
         self.abierta = True
         self.consultas += 1
-        return self.resultados.pop(0)
+        r = self.resultados.pop(0)
+        self.repetible = r.detalle.get("repetible", True) is not False  # como Sesion
+        return r
 
     def agotada(self) -> bool:
         return False
@@ -96,6 +99,24 @@ def test_sin_cita_registra_y_mantiene_la_sesion(conn: psycopg.Connection) -> Non
     assert b.salidas == 1  # la comprobación de salida se reutiliza dentro de salida.revalidar_s
     assert b.estados() == ["SIN_CITA", "SIN_CITA"]
     assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (1,)  # un turno por consulta
+
+
+def test_sin_cita_sin_aceptar_cierra_la_sesion_sin_aviso(conn: psycopg.Connection) -> None:
+    """acCitar sin «Aceptar» (01/12/2026): SIN_CITA normal, sesión cerrada al momento y la
+    siguiente consulta abre otra; sin DESCONOCIDO, breaker ni aviso."""
+    avisos = Avisos()
+    b = Banco(conn, [resultado(cl.SIN_CITA, detalle={"repetible": False}),
+                     resultado(cl.SIN_CITA, detalle={"repetible": False})])
+    assert b.consulta(notificar=avisos).estado == cl.SIN_CITA
+    assert b.estado.sesion is None and b.sesion.cierres == 1
+    b.consulta(notificar=avisos)
+    assert (b.creadas, b.sesion.cierres) == (2, 2)
+    assert b.estados() == ["SIN_CITA", "SIN_CITA"]
+    assert conn.execute("SELECT detalle->>'repetible' FROM consulta ORDER BY id").fetchall() == [
+        ("false",), ("false",),
+    ]
+    assert breaker.abierto_hasta(conn) is None
+    assert avisos.enviados == []
 
 
 def test_waf_rechazo_abre_el_breaker_y_cierra_la_sesion(conn: psycopg.Connection) -> None:

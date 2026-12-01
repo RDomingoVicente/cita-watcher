@@ -8,7 +8,9 @@ ICP real el 24/11/2026 (3 repeticiones seguidas sin sesión caducada).
 
 Quien la usa decide cuándo cerrarla (recorrido.py): ante cualquier error, al llegar a
 `sesion.max_consultas` o `sesion.max_s` (tabla `parametro`), o al salir de la ventana de
-actividad. Tras HAY_CITA no se vuelve a consultar: se deja a la persona.
+actividad. Tras HAY_CITA no se vuelve a consultar: se deja a la persona. Tampoco tras un
+SIN_CITA en la variante de acCitar sin «Aceptar» (`repetible`, 01/12/2026): la sesión
+queda agotada y la siguiente consulta abre otra.
 
 Junto con el resto de icp/, es lo único que toca el navegador; vigilar y probar la usan
 a través de `Motor` sin importarlo (regla de tests/test_reglas_icp.py).
@@ -139,6 +141,7 @@ class Sesion:
         self.reloj = reloj
         self.consultas = 0
         self.ultimo_estado: str | None = None
+        self.repetible = True  # False: la última acCitar no tenía «Aceptar» (flujo.py)
         self._pila: ExitStack | None = None
         self._cliente: ClienteICP | None = None
         self._desde: float | None = None
@@ -157,7 +160,11 @@ class Sesion:
         """Ha llegado a su máximo de consultas o de duración: conviene abrir otra."""
         if not self.abierta or self._desde is None:
             return False
-        return self.consultas >= self.max_consultas or self.reloj() - self._desde >= self.max_s
+        return (
+            not self.repetible
+            or self.consultas >= self.max_consultas
+            or self.reloj() - self._desde >= self.max_s
+        )
 
     def consultar(self, permiso: PermisoRecorrido, hasta: str = "acCitar") -> Resultado:
         """Una consulta: abre la sesión (recorrido completo) o repite dentro de ella."""
@@ -180,6 +187,10 @@ class Sesion:
                 r = self._repetir_consulta(permiso, hasta)
         self.consultas += 1
         self.ultimo_estado = r.estado
+        detalle = getattr(r, "detalle", None)
+        self.repetible = not (isinstance(detalle, dict) and detalle.get("repetible") is False)
+        if not self.repetible:
+            log.info("acCitar sin «Aceptar»: la siguiente consulta abre sesión nueva (%s)", self.perfil.id)
         return r
 
     def _abrir_y_recorrer(self, permiso: PermisoRecorrido, hasta: str) -> Resultado:
@@ -192,6 +203,7 @@ class Sesion:
             pila.close()
             raise
         self._pila, self._cliente, self._desde, self.consultas = pila, cliente, self.reloj(), 0
+        self.repetible = True
         # Para el challenge de F5 en el NAS (v0.3.2): cuánto tarda en arrancar el navegador
         # y la carga del equipo (media de 1 min de /proc/loadavg, la del host).
         tiempos: dict[str, float] = {"navegador_s": round(self._desde - t0, 1)}

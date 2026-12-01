@@ -292,7 +292,10 @@ def ejecutar(
                 5, avisos.CITA, abrir=True,
             )
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":
-        pass  # se mantiene la sesión para la siguiente consulta
+        # Se mantiene para la siguiente consulta, salvo que no se pueda repetir en ella
+        # (acCitar sin «Aceptar»): entonces se cierra ya, sin dejar Firefox parado.
+        if not getattr(estado.sesion, "repetible", True):
+            cerrar(estado)
     else:
         cerrar(estado)
         if r.estado == cl.WAF_RECHAZO:

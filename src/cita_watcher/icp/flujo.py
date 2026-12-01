@@ -123,6 +123,11 @@ class Recorrido:
         self.challenge_paginas = 0  # documentos de challenge cargados (ver la cabecera)
         self._en_challenge_antes = False
         self.tiempos: dict[str, float | int] = {}
+        # SIN_CITA en acCitar: ¿tiene «Aceptar» para repetir en la misma sesión? ICP sirve
+        # dos variantes (01/12/2026): la de «no hay citas disponibles» (06b) trae
+        # #btnSubmit; la de «sin cl@ve… SÍ TIENEN… MEDIANTE CL@VE» (06) solo «Salir»
+        # (goAc_opc_direct, a una página fuera de la lista cerrada). Sin él, no se repite.
+        self.repetible: bool | None = None
 
     # -- API -------------------------------------------------------------------
     def ejecutar(self, repetir: bool = False) -> Resultado:
@@ -149,6 +154,8 @@ class Recorrido:
                 self.tiempos["challenge_s"] = self.challenge_s
         if self.tiempos:
             detalle["tiempos"] = dict(self.tiempos)
+        if estado == cl.SIN_CITA and self.repetible is not None:
+            detalle["repetible"] = self.repetible
         if self.cliente.violaciones:
             detalle["violaciones"] = list(self.cliente.violaciones)
         resultado = Resultado(
@@ -186,9 +193,10 @@ class Recorrido:
         actual = self._contenido(pagina)
         if actual is None or cl.identificar(actual) != "acCitar":
             raise _Parada(cl.DESCONOCIDO, self.paso, motivo="repetir sin estar en acCitar")
+        self.paso = "acCitar"
+        # Sesion no repite sin «Aceptar» (`repetible`); si llega aquí, se para igual.
         if "btnSubmit" not in actual.elementos:
             raise _Parada(cl.DESCONOCIDO, "acCitar", motivo="acCitar sin botón Aceptar")
-        self.paso = "acCitar"
         self.cliente.pausa()
         # Aceptar → POST salirInicio → se espera index.html; si sale otra cosa, se clasifica
         # y se para. NO VERIFICADO contra ICP real.
@@ -268,6 +276,8 @@ class Recorrido:
         p = self._navegar(pagina, accion, "acCitar", clasificar_final=True)
         r = cl.clasificar(p, "acCitar")
         self.paso = r.pagina or self.paso
+        if r.estado == cl.SIN_CITA:
+            self.repetible = "btnSubmit" in p.elementos
         return r
 
     # -- auxiliares --------------------------------------------------------------

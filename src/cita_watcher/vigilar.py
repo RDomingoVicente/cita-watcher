@@ -47,10 +47,10 @@ def describir_plan(conn: psycopg.Connection) -> str:
     partes = []
     for b in activas:
         if b.vigente:
-            partes.append(f"{b.nombre} ({b.vigente.describir()})")
+            partes.append(f"{b.nombre} ({b.vigente.ventana()})")
         else:
             partes.append(f"{b.nombre} (sin horario vigente; programado desde {local(b.programado_desde)})")
-    return f"{len(activas)} activa(s): " + "; ".join(partes)
+    return f"{len(activas)} activa(s): " + "; ".join(partes) + " (ritmo: frecuencia.franjas)"
 
 
 def _headless() -> bool:

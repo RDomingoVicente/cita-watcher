@@ -55,11 +55,12 @@ class Horario:
     def avisos(self) -> list[str]:
         return [AVISO_CADENCIA]
 
+    def ventana(self) -> str:
+        """Días y horas de actividad (lo único que cuenta del horario: AVISO_CADENCIA)."""
+        return f"días {formatear_dias(self.dias)}, {self.desde:%H:%M}–{self.hasta:%H:%M}"
+
     def describir(self) -> str:
-        return (
-            f"días {formatear_dias(self.dias)}, {self.desde:%H:%M}–{self.hasta:%H:%M}, "
-            f"cada {self.intervalo_min}±{self.jitter_min} min"
-        )
+        return f"{self.ventana()}, cada {self.intervalo_min}±{self.jitter_min} min"
 
 
 def analizar_dias(texto: str) -> tuple[int, ...]:

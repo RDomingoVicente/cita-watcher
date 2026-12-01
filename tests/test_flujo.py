@@ -280,9 +280,11 @@ def test_repetir_en_la_misma_sesion(banco: Banco) -> None:
     r1, c = banco.recorrer(servidor)
     assert r1.estado == cl.SIN_CITA, r1.detalle
     c.renovar(permiso_nuevo())
+    assert r1.detalle["repetible"] is True  # variante con «Aceptar» (06b)
     r2 = repetir(c, PERFIL, DATOS)
     assert r2.estado == cl.SIN_CITA, r2.detalle
     assert r2.paso_alcanzado == "acCitar"
+    assert r2.detalle["repetible"] is True
     # «Aceptar» → POST index.html y el recorrido otra vez, en la misma pestaña.
     assert servidor.documentos() == SECUENCIA + REPETICION
     assert not c.violaciones
@@ -298,13 +300,37 @@ def test_repetir_sin_estar_en_accitar_es_desconocido(banco: Banco) -> None:
 
 
 def test_repetir_en_accitar_sin_boton_aceptar_es_desconocido(banco: Banco) -> None:
-    servidor = Servidor()  # acCitar sintético (06): sin #btnSubmit
+    servidor = Servidor()  # acCitar (06, «sin cl@ve»): solo «Salir», sin #btnSubmit
     r1, c = banco.recorrer(servidor)
     assert r1.estado == cl.SIN_CITA
+    assert r1.detalle["repetible"] is False  # Sesion no repite: abre otra (01/12/2026)
     c.renovar(permiso_nuevo())
     r = repetir(c, PERFIL, DATOS)
     assert (r.estado, r.detalle["motivo"]) == (cl.DESCONOCIDO, "acCitar sin botón Aceptar")
+    assert r.paso_alcanzado == "acCitar"  # antes quedaba vacío
     assert servidor.documentos() == SECUENCIA
+
+
+def test_sin_cita_sin_aceptar_cierra_y_abre_otra_sesion(navegador: sync_api.Browser) -> None:
+    """NAS, 01/12/2026: Burgos sirvió la variante 06 y la segunda consulta acabó en
+    DESCONOCIDO. Ahora la sesión queda agotada y la siguiente hace el recorrido completo."""
+    servidor = Servidor()  # 06: sin «Aceptar»
+
+    @contextmanager
+    def abrir() -> Iterator[sync_api.BrowserContext]:
+        with contexto_aislado(navegador) as ctx:
+            ctx.route("**/*", servidor)
+            yield ctx
+
+    s = Sesion(abrir, PERFIL, DATOS, max_consultas=50, max_s=3600, pausa_s=(0, 0))
+    r = s.consultar(permiso_nuevo())
+    assert r.estado == cl.SIN_CITA and r.detalle["repetible"] is False
+    assert s.abierta and not s.repetible and s.agotada()  # pese a max_consultas = 50
+    s.cerrar()
+    r = s.consultar(permiso_nuevo())  # sesión nueva: recorrido completo, no repetir
+    assert r.estado == cl.SIN_CITA and s.agotada()
+    assert servidor.documentos() == SECUENCIA + SECUENCIA
+    s.cerrar()
 
 
 def test_sesion_abre_repite_y_se_agota(navegador: sync_api.Browser) -> None:
@@ -319,7 +345,7 @@ def test_sesion_abre_repite_y_se_agota(navegador: sync_api.Browser) -> None:
     s = Sesion(abrir, PERFIL, DATOS, max_consultas=2, max_s=3600, pausa_s=(0, 0))
     assert not s.abierta and not s.agotada()
     assert s.consultar(permiso_nuevo()).estado == cl.SIN_CITA  # abre: recorrido completo
-    assert s.abierta and not s.agotada()
+    assert s.abierta and s.repetible and not s.agotada()
     assert s.consultar(permiso_nuevo()).estado == cl.SIN_CITA  # repite en la misma pestaña
     assert s.agotada()  # max_consultas = 2
     assert servidor.documentos() == SECUENCIA + REPETICION

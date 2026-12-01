@@ -206,6 +206,28 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    - v0.3.2: `detalle.tiempos` con `navegador_s`, `carga_1m`, `index_s`, `challenge_s` y
      `challenge_paginas`, para ver dónde se va el tiempo (¿CPU, x11vnc con un visor,
      red?).
+   **01/12, v0.3.2 con `vigilar` en el NAS:** primera consulta completa en `SIN_CITA`
+   (12:42; navegador 18,2 s, `index.html` 10,4 s, challenge 2,4 s; carga 2,26). Se
+   resolvió solo el problema `waf` con aviso: criterios 0 y 1 cumplidos y la parte D
+   comprobada en real.
+   - La segunda consulta (12:47, misma sesión) dio `DESCONOCIDO` «acCitar sin botón
+     Aceptar»: Burgos sirve la variante de `acCitar` sin «Aceptar» (contexto.md). Apaño:
+     `sesion.max_consultas = 1`.
+   - v0.3.3: esa variante deja la sesión agotada y se cierra; sin `DESCONOCIDO`, breaker
+     ni aviso. Además, `paso_alcanzado` ya no queda vacío en ese caso y el plan de
+     `vigilar` ya no muestra el intervalo del horario, que no se usa (el ritmo lo marcan
+     las franjas). Tras desplegarla, `sesion.max_consultas` puede volver a 50.
+   - Con la sesión de una consulta: 12:57 y 12:59, `SIN_CITA`, challenge en 2,4–2,5 s;
+     el navegador baja a 3,5–5,8 s (los 18 s solo con la caché fría tras arrancar).
+     Sin nada más saliendo por la IP de casa, el challenge pasa con margen: refuerza que
+     los fallos del 30/11 venían del crawler del catálogo en paralelo.
+   **Criterios cumplidos el 01/12:** 0 y 1 (arriba); 3 (aviso de prioridad 5 suena con
+   «No molestar»: en el Pixel, Ajustes → Modos → No molestar → Apps → ntfy, solo el canal
+   de prioridad máxima); 4 (8422/8423 publicados solo en la IP del tailnet; sin respuesta
+   desde la LAN ni desde internet); 5 (NIE y nombre: ningún fichero en `cita-watcher/`
+   sin `citas/` ni en `ntfy/`, `pgdata` y copias incluidas, y 0 en los logs).
+   Quedan: 2 (7 días de `vigilar`, desde el 01/12), 6 (reinicio del NAS, aplazado) y el
+   relevo del CAPTCHA desde el NAS antes de `reserva.automatica = true`.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`

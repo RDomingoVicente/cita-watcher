@@ -117,6 +117,13 @@ Además:
 - `acValidarEntrada` y `acCitar` muestran la línea «Identidad del usuario de cita» con el
   nombre y el NIE del titular: el clasificador la excluye y la ofuscación la sustituye.
 - Las páginas hacen `history.forward(1)`: nunca se navega hacia atrás.
+- **Dos variantes de `acCitar` sin cita** (01/12/2026, NAS): «En este momento no hay
+  citas disponibles» (fixture 06b) trae «Aceptar» (`#btnSubmit`, `POST salirInicio` →
+  `index.html`), que permite repetir en la misma sesión; la de «…para la reserva sin
+  cl@ve… SÍ TIENEN… MEDIANTE CL@VE» (fixture 06, la que sirve Burgos ahora) solo trae
+  «Salir» (`goAc_opc_direct()`, a una página fuera de la lista cerrada). En esta no se
+  repite: la consulta queda `SIN_CITA` con `detalle.repetible = false` y la sesión se
+  cierra; la siguiente abre otra con el recorrido completo (v0.3.3).
 
 ### Reserva (tras `HAY_CITA`)
 
