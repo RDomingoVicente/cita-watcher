@@ -113,6 +113,9 @@ class Candidata:
     horario: Horario | None
     ultima: datetime | None  # última consulta de esta búsqueda
     u: float  # fracción de jitter sorteada tras esa consulta
+    # Si necesita navegador nuevo: no antes del mínimo entre sesiones nuevas (0015). Así no
+    # tapa a otra búsqueda que puede consultar ya con su sesión abierta.
+    no_antes: datetime | None = None
 
 
 def siguiente(
@@ -129,7 +132,7 @@ def siguiente(
     for c in candidatas:
         if not en_ventana(c.horario, ahora):
             continue
-        instante = max(proxima(c.ultima, franja, c.u) or ahora, suelo, ahora)
+        instante = max(proxima(c.ultima, franja, c.u) or ahora, suelo, ahora, c.no_antes or ahora)
         if mejor is None or instante < mejor[1]:
             mejor = (c.busqueda_id, instante)
     return mejor

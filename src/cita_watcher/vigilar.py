@@ -17,7 +17,7 @@ import logging
 import os
 import random
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -55,6 +55,12 @@ def describir_plan(conn: psycopg.Connection) -> str:
 
 def _headless() -> bool:
     return os.environ.get("CITA_HEADLESS", "").strip().lower() in ("1", "true", "si", "sí")
+
+
+def _sesion_reutilizable(est: recorrido.EstadoBusqueda) -> bool:
+    """La próxima consulta irá en el navegador ya abierto (no cuenta como sesión nueva)."""
+    s = est.sesion
+    return s is not None and getattr(s, "abierta", False) and not s.agotada()
 
 
 def _ciclo(
@@ -101,8 +107,14 @@ def _ciclo(
                 recorrido.cerrar(est)
         return min(max((hasta - ahora).total_seconds(), 1.0), LATIDO_S), False
 
+    # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
+    ultima_nueva = intervalo.ultima_sesion_nueva(conn)
+    no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
     candidatas = [
-        planificador.Candidata(bid, obj.horario, consultas.ultima(conn, bid), estados[bid].u)
+        planificador.Candidata(
+            bid, obj.horario, consultas.ultima(conn, bid), estados[bid].u,
+            no_antes=None if _sesion_reutilizable(estados[bid]) else no_antes,
+        )
         for bid, obj in objetivos.items()
         if not estados[bid].en_manos_de_persona and not estados[bid].pausada
     ]

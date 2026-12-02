@@ -94,8 +94,10 @@ def test_sin_cita_registra_y_mantiene_la_sesion(conn: psycopg.Connection) -> Non
     )
     assert b.estado.sesion is b.sesion and b.sesion.abierta
     assert b.sesion.datos is not None  # datos del titular descifrados para acEntrada
+    assert conn.execute("SELECT sesion_nueva FROM icp_recorrido").fetchone() == (True,)  # 0015
     b.consulta()
     assert (b.creadas, b.sesion.consultas, b.sesion.cierres) == (1, 2, 0)  # misma sesión
+    assert conn.execute("SELECT sesion_nueva FROM icp_recorrido").fetchone() == (False,)  # reutilizada
     assert b.salidas == 1  # la comprobación de salida se reutiliza dentro de salida.revalidar_s
     assert b.estados() == ["SIN_CITA", "SIN_CITA"]
     assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (1,)  # un turno por consulta

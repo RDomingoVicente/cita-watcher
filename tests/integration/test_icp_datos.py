@@ -60,6 +60,37 @@ def test_el_suelo_sigue_al_parametro(conn: psycopg.Connection) -> None:
         assert timedelta(seconds=55) < exc.value.restante <= timedelta(seconds=60)
 
 
+def test_sesion_nueva_espera_al_minimo_entre_sesiones_nuevas(conn: psycopg.Connection) -> None:
+    """0015: una sesión nueva hace 5 min; otra nueva espera, una consulta en la sesión
+    abierta no (solo el suelo de 20 s)."""
+    conn.execute(
+        "INSERT INTO icp_recorrido (inicio, origen, sesion_nueva) "
+        "VALUES (clock_timestamp() - interval '5 minutes', 'vigilar', true)"
+    )
+    with pytest.raises(intervalo.SesionNuevaNoCumplida) as exc:
+        intervalo.reservar(conn, "vigilar", sesion_nueva=True)
+    assert timedelta(minutes=4) < exc.value.restante <= timedelta(minutes=5)
+    assert isinstance(exc.value, intervalo.IntervaloNoCumplido)  # vigilar espera igual
+    assert "sesion.nueva_min_s" in str(exc.value)
+    assert conn.execute("SELECT count(*) FROM icp_recorrido").fetchone() == (1,)  # no registra nada
+    permiso = intervalo.reservar(conn, "vigilar", sesion_nueva=False)
+    assert conn.execute("SELECT sesion_nueva FROM icp_recorrido WHERE id = %s", (permiso.id,)).fetchone() == (False,)
+
+
+def test_sesion_nueva_permitida_al_cumplirse_y_sigue_al_parametro(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            "INSERT INTO icp_recorrido (inicio, origen, sesion_nueva) "
+            "VALUES (clock_timestamp() - interval '2 minutes', 'probar', true)"
+        )
+        with pytest.raises(intervalo.SesionNuevaNoCumplida):
+            intervalo.reservar(conn, "probar", sesion_nueva=True)
+        parametros.fijar(conn, "sesion.nueva_min_s", "90")
+        permiso = intervalo.reservar(conn, "probar", sesion_nueva=True)
+        assert conn.execute("SELECT sesion_nueva FROM icp_recorrido WHERE id = %s", (permiso.id,)).fetchone() == (True,)
+        assert intervalo.ultima_sesion_nueva(conn) == permiso.inicio
+
+
 def test_registro_con_fecha_futura_tambien_bloquea(conn: psycopg.Connection) -> None:
     conn.execute("INSERT INTO icp_recorrido (inicio, origen) VALUES (clock_timestamp() + interval '1 hour', 'vigilar')")
     with pytest.raises(intervalo.IntervaloNoCumplido):

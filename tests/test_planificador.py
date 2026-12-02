@@ -131,6 +131,20 @@ def test_siguiente_respeta_el_suelo_global() -> None:
     assert siguiente(candidatas, caliente, ahora, ultima_global, 20) == (1, ultima_global + timedelta(seconds=20))
 
 
+def test_la_que_espera_para_abrir_navegador_no_tapa_a_la_de_sesion_abierta() -> None:
+    """0015: la 1 necesita sesión nueva y no puede hasta +8 min; la 2, con su navegador
+    abierto, consulta antes aunque le toque más tarde por su cadencia."""
+    ahora = madrid(23, 8, 0)
+    caliente = franja_actual(ahora, FRANJAS, POR_DEFECTO)
+    candidatas = [
+        Candidata(1, HORARIO_LV, None, 0.0, no_antes=ahora + timedelta(minutes=8)),
+        Candidata(2, HORARIO_LV, ahora - timedelta(seconds=10), 0.0),  # toca a los +12 s
+    ]
+    assert siguiente(candidatas, caliente, ahora, None, 20) == (2, ahora + timedelta(seconds=12))
+    # Sola, la 1 espera a su «no antes de».
+    assert siguiente(candidatas[:1], caliente, ahora, None, 20) == (1, ahora + timedelta(minutes=8))
+
+
 def test_al_entrar_en_franja_caliente_no_se_espera_la_cadencia_de_valle() -> None:
     # Última consulta a las 07:50 (templada, 2–5 min); a las 07:58 manda la caliente.
     ahora = madrid(23, 7, 58)

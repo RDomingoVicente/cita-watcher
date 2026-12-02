@@ -3,7 +3,7 @@
 Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada,
 ASN esperado, reserva automática (0005), espaciado del crawler del catálogo (0008) y
 plazo del recordatorio de los avisos de estado (0009), espera del challenge de F5 (0010) y
-plazo de la persona tras HAY_CITA (0014). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
+plazo de la persona tras HAY_CITA (0014) y mínimo entre sesiones nuevas (0015). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
 instante (se conserva el histórico) y avisa por NOTIFY para que `vigilar` los relea.
 
 ASN esperado: manda la tabla; si no se puede leer, ASN_ESPERADO del `.env`.
@@ -55,6 +55,7 @@ NOMBRES = (
     "icp.espera_challenge_s",
     "sesion.repetir_sin_aceptar",
     "reserva.relevo_max_s",
+    "sesion.nueva_min_s",
 )
 
 
@@ -84,6 +85,7 @@ class Parametros:
     breaker_memoria_s: float  # un WAF_RECHAZO en esta ventana escala el siguiente (0011)
     sesion_repetir_sin_aceptar: bool  # acCitar sin «Aceptar»: volver a index en la sesión (0012)
     reserva_relevo_max_s: float  # tras HAY_CITA, la sesión queda para la persona como mucho esto (0014)
+    sesion_nueva_min_s: float  # entre dos navegadores nuevos, todas las búsquedas y probar (0015)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -140,6 +142,7 @@ class Parametros:
             breaker_memoria_s=numero("breaker.memoria_s", 0),
             sesion_repetir_sin_aceptar=booleano("sesion.repetir_sin_aceptar"),
             reserva_relevo_max_s=numero("reserva.relevo_max_s", 60),
+            sesion_nueva_min_s=numero("sesion.nueva_min_s", 60),
         )
 
 

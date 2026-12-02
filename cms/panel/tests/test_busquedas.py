@@ -133,24 +133,21 @@ class ActivarYPausar(ConSesion):
         self.assertEqual(eventos(datos.ACTIVA)[-2:], [("desactivada", "cms"), ("activada", "cms")])
 
     def test_activar_sin_horario_da_error(self) -> None:
-        self.client.post(reverse("panel:pausar", args=[datos.ACTIVA]))  # si no, manda la regla de una sola
-        try:
-            r = self.client.post(reverse("panel:activar", args=[datos.SIN_HORARIO]), follow=True)
-            self.assertContains(r, "no tiene horario")
-            self.assertEqual(busqueda(datos.SIN_HORARIO)[0], False)
-        finally:
-            self.client.post(reverse("panel:activar", args=[datos.ACTIVA]))
-        self.assertEqual(busqueda(datos.ACTIVA)[0], True)
+        r = self.client.post(reverse("panel:activar", args=[datos.SIN_HORARIO]), follow=True)
+        self.assertContains(r, "no tiene horario")
+        self.assertEqual(busqueda(datos.SIN_HORARIO)[0], False)
 
-    def test_no_deja_activar_una_segunda(self) -> None:
-        """Una sola búsqueda activa hasta que exista el límite global de sesiones frente a F5."""
-        r = self.client.post(reverse("panel:activar", args=[datos.PAUSADA]), follow=True)
-        self.assertContains(r, f"ya está activa {datos.ACTIVA}")
+    def test_varias_activas_a_la_vez(self) -> None:
+        """El motor limita las sesiones nuevas entre todas (sesion.nueva_min_s, 0015)."""
+        try:
+            r = self.client.post(reverse("panel:activar", args=[datos.PAUSADA]), follow=True)
+            self.assertContains(r, "activada")
+            self.assertEqual((busqueda(datos.PAUSADA)[0], busqueda(datos.ACTIVA)[0]), (True, True))
+            r = self.client.post(reverse("panel:activar", args=[datos.ACTIVA]), follow=True)
+            self.assertContains(r, "ya estaba activa")
+        finally:
+            self.client.post(reverse("panel:pausar", args=[datos.PAUSADA]))
         self.assertEqual(busqueda(datos.PAUSADA)[0], False)
-        self.assertEqual(busqueda(datos.ACTIVA)[0], True)
-        # La que ya está activa se puede «activar» otra vez sin error.
-        r = self.client.post(reverse("panel:activar", args=[datos.ACTIVA]), follow=True)
-        self.assertContains(r, "ya estaba activa")
 
     def test_activar_una_que_no_existe(self) -> None:
         r = self.client.post(reverse("panel:activar", args=["no-existe"]), follow=True)

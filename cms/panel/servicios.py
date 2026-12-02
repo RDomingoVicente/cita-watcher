@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 
 from cita_watcher.datos import busquedas
-from cita_watcher.errores import ErrorUsuario
 
 from panel.bd import conectar
 
@@ -23,24 +22,9 @@ def alta(nombre: str, perfil: str, alias: str) -> None:
 
 
 def activar(nombre: str) -> busquedas.Resultado:
-    """Activa una búsqueda si no hay otra activa.
-
-    Una sola a la vez (CLAUDE.md): cada búsqueda abre sus propias sesiones y F5 limita las
-    sesiones nuevas por IP. Hasta que exista el límite global de sesiones nuevas (tarea
-    aparte), el CMS no deja activar una segunda; la CLI sí, para quien sabe lo que hace.
-    """
+    """Varias búsquedas activas a la vez: el motor limita las sesiones nuevas frente a F5
+    entre todas ellas (sesion.nueva_min_s, 0015)."""
     with conectar() as conn:
-        fila = conn.execute("SELECT activa FROM busqueda WHERE nombre = %s", (nombre,)).fetchone()
-        if fila is None or fila[0]:  # no existe o ya activa: lo dice busquedas.activar
-            return busquedas.activar(conn, nombre, origen=ORIGEN)
-        otras = [f[0] for f in conn.execute(
-            "SELECT nombre FROM busqueda WHERE activa AND nombre <> %s ORDER BY nombre", (nombre,)
-        ).fetchall()]
-        if otras:
-            raise ErrorUsuario(
-                f"no se puede activar {nombre}: ya está activa {', '.join(otras)}. De momento, una sola "
-                "búsqueda activa a la vez (F5 limita las sesiones nuevas por IP); pausa la otra antes"
-            )
         return busquedas.activar(conn, nombre, origen=ORIGEN)
 
 

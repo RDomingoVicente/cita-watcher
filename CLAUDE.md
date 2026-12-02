@@ -65,8 +65,8 @@ Antes de cualquier cambio, leer:
   revisión: `cms/` (Django + uvicorn, rol `cita_cms`, migración 0013), desarrollo en local
   con `herramientas/cms.sh`. Despliegue en el NAS después del 08/12, con la v0.4.0 del
   motor (la 0013 obliga a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
-  ≥ 20 s. Antes de activar una segunda búsqueda: límite global de sesiones nuevas
-  frente a F5 (tarea aparte).
+  ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
+  nuevas frente a F5 (`sesion.nueva_min_s`, 0015).
 
 ## Estructura
 
@@ -134,7 +134,9 @@ bloquea la IP de casa durante horas o días.
   las búsquedas y en la base de datos. Nada de esto va en constantes del código.
 - **Sesión reutilizada:** una sesión de navegador sirve para varias consultas hasta que
   caduca, falla o llega a `sesion.max_consultas`/`sesion.max_s`. Cada consulta pide su
-  propio turno (`intervalo.reservar`). Ante cualquier error la sesión se cierra, se
+  propio turno (`intervalo.reservar`). Entre dos **sesiones nuevas** (navegador nuevo, de
+  cualquier búsqueda o de `probar`) pasa al menos `sesion.nueva_min_s` (0015, 10 min): F5
+  limita los navegadores nuevos por IP. Ante cualquier error la sesión se cierra, se
   clasifica y se registra. **Nunca reintentar en bucle un error** ni buscar un camino
   alternativo; el breaker (parámetros `breaker.*`) frena solo ante `WAF_RECHAZO`.
 - **Prohibido** automatizar Cl@ve o el certificado digital.

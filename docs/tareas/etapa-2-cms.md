@@ -100,8 +100,8 @@ escritos, pendientes de lanzar por el usuario):
   `default-src 'self'`; `LoginRequiredMiddleware`; páginas de error sin detalles.
 - Pantallas: búsquedas (§6.1, con el detalle de consultas en `/?busqueda=…` y, en el
   móvil, en `/busquedas/<nombre>/consultas`), nueva búsqueda (§6.2) y activar/pausar
-  (el CMS no deja activar una segunda búsqueda mientras falte el límite global de
-  sesiones nuevas; revisión del 02/12/2026).
+  (varias activas a la vez: el motor limita las sesiones nuevas entre todas,
+  `sesion.nueva_min_s`, 0015; hasta esa migración el CMS lo impedía).
   Sin JavaScript. Las secciones de fases posteriores salen atenuadas en la barra lateral.
 - Motor: `db.configurar_rol` (y `migrar` da login a `cita_cms`), `perfiles.listar_validos`
   y suelo de 20 s en `datos/parametros` (también al cargar: el NAS tenía 20 el
@@ -197,9 +197,9 @@ escritos, pendientes de lanzar por el usuario):
   una versión nueva del motor, que reinicia `vigilar`. Opciones: aceptarlo y desplegar
   juntos (lo que se hace en la 2a, v0.4.0); que el motor admita migraciones posteriores
   marcadas como «solo CMS»; o separar el esquema del CMS. A decidir antes de la 2b.
-- **Límite global de sesiones nuevas frente a F5** (pregunta 5): tarea aparte,
-  **obligatoria antes de activar una segunda búsqueda**. Hasta entonces el CMS lo
-  impide (`panel/servicios.activar`); la CLI no.
+- **Límite global de sesiones nuevas frente a F5** (pregunta 5): hecho el 02/12/2026
+  (migración 0015, `sesion.nueva_min_s` = 600 s entre navegadores nuevos de cualquier
+  búsqueda o de `probar`). El CMS ya deja activar varias búsquedas.
 
 ## Preguntas abiertas (para aprobar el plan)
 
@@ -221,6 +221,8 @@ escritos, pendientes de lanzar por el usuario):
    ICP recibe la suma (con 3 búsquedas en caliente, 22–36 sesiones/h). Decidir si el
    ritmo se reparte entre búsquedas, si hay un límite global de sesiones nuevas por hora
    o una frecuencia por búsqueda. La pantalla de Parámetros ya muestra el cálculo.
+   **Decidido el 02/12/2026:** mínimo global entre sesiones nuevas (`sesion.nueva_min_s`,
+   0015); las consultas dentro de una sesión abierta solo tienen el suelo de 20 s.
 6. **`intervalo_min` y `jitter_min` de `busqueda_horario`** ya no se usan: quitarlos en
    una migración o dejarlos como legado (y que la CLI deje de pedirlos).
 7. **Código de trámite:** ¿único en todo ICP o depende de provincia/aplicación? Decide

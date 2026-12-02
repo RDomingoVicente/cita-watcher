@@ -267,8 +267,10 @@ def ejecutar(
                 repetir_sin_aceptar=params.sesion_repetir_sin_aceptar,
             )
 
-    # 3. Turno (suelo global). Si no toca, sube IntervaloNoCumplido sin tocar ICP.
-    permiso = intervalo.reservar(conn, origen, objetivo.busqueda_id)
+    # 3. Turno (suelo global y, si se abre navegador, mínimo entre sesiones nuevas, 0015).
+    # Si no toca, sube IntervaloNoCumplido sin tocar ICP.
+    nueva = not getattr(estado.sesion, "abierta", False)
+    permiso = intervalo.reservar(conn, origen, objetivo.busqueda_id, sesion_nueva=nueva)
 
     # 4. Consulta.
     try:
