@@ -74,7 +74,7 @@ case "${1:-}" in
 import psycopg
 from cita_watcher import db
 with psycopg.connect(autocommit=True) as c:
-    hechas = db.migrar(c)
+    hechas = db.migrar(c) + db.migrar(c, pista=db.CMS)
     db.configurar_rol(c, db.ROL_CMS, '$PASSWORD_ROL')
 print('la base $BD ya existía; migraciones aplicadas ahora:', ', '.join(hechas) or 'ninguna')
 print('(herramientas/cms.sh borrar para empezar de cero)')
@@ -87,7 +87,7 @@ import psycopg
 from cita_watcher import db
 from panel.tests import datos
 with psycopg.connect(autocommit=True) as c:
-    print('migraciones:', ', '.join(db.migrar(c)))
+    print('migraciones:', ', '.join(db.migrar(c) + db.migrar(c, pista=db.CMS)))
     db.configurar_rol(c, db.ROL_CMS, '$PASSWORD_ROL')
     datos.crear(c)
 print('base $BD con datos ficticios')

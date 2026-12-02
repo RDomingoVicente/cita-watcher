@@ -1,25 +1,30 @@
 #!/bin/sh
-# Actualiza el motor y, si está activado (COMPOSE_PROFILES=cms en el .env), el CMS
-# (deploy/README.md): copia de la base → pull → misma versión en las dos imágenes →
-# migrar → up -d → versiones que quedan corriendo.
+# Actualiza el motor y el CMS, o solo el CMS (deploy/README.md). Como root, desde
+# /volume1/docker/cita-watcher.
 #
-#   ./actualizar           con las versiones del .env (WATCHER_TAG, CMS_TAG; p. ej. latest)
-#   ./actualizar v0.4.0    fija esa versión en el .env para las dos imágenes y actualiza
-#   ./actualizar latest    igual, con latest
+#   ./actualizar v0.4.0         COMPLETO: motor y CMS a esa versión (fija WATCHER_TAG y
+#                               CMS_TAG en el .env). Recrea los dos: reinicia `vigilar`.
+#   ./actualizar                completo, con las versiones del .env
+#   ./actualizar cms v0.4.1     SOLO CMS: fija CMS_TAG y recrea solo el contenedor cms;
+#   ./actualizar cms latest     `vigilar` no se entera
+#   ./actualizar cms            solo CMS, con el CMS_TAG del .env
 #
-#   (como root, desde /volume1/docker/cita-watcher)
+# Dos listas de migraciones (02/12/2026): las del motor (db/migrations) las aplica la
+# imagen del motor; las del CMS (db/migrations-cms), la del CMS con `migrar --cms`, que
+# antes exige que el motor de la base sea exactamente el que espera ese CMS. Si no lo es
+# (el CMS nuevo necesita un cambio del motor), el modo «solo CMS» para sin recrear nada,
+# deja el .env como estaba y pide el modo completo.
 #
-# Motor y CMS van siempre en la misma versión: cada imagen comprueba que el esquema de la
-# base es exactamente el suyo. Con latest, si Harbor está a medio publicar (una imagen
-# nueva y la otra no), el script para antes de migrar y no cambia nada.
+# El motor va siempre con versión fija (nunca latest): un pull no puede traer un motor
+# nuevo por sorpresa. El CMS puede ir en latest.
 #
 # Docker Compose da prioridad a las variables del shell sobre el .env. Para que solo
 # cuente el .env (30/11/2026: un WATCHER_TAG=latest olvidado en la sesión), compose se
 # lanza con el entorno vacío (env -i), con solo PATH y HOME.
 #
-# Recrear los contenedores corta una reserva en curso: no lanzarlo con un aviso «HAY CITA»
-# o de CAPTCHA pendiente. Volver a una versión anterior solo funciona si no trae
-# migraciones de menos: el esquema no se deshace.
+# El modo completo corta una reserva en curso: no lanzarlo con un aviso «HAY CITA» o de
+# CAPTCHA pendiente. Volver a una versión anterior solo funciona si no trae migraciones de
+# menos: el esquema no se deshace.
 set -eu
 cd "$(dirname "$0")"
 
@@ -28,61 +33,103 @@ valor() { sed -n "s/^$1=//p" .env | tail -n 1; }
 fijar() {
     if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi
 }
-version() { dc run --rm --no-deps -T "$1" python -c 'import cita_watcher; print(cita_watcher.__version__)' 2>/dev/null | tail -n 1; }
-
-[ -f .env ] || { echo "falta .env en $(pwd)" >&2; exit 1; }
-
-if [ $# -gt 1 ]; then echo "uso: $0 [vX.Y.Z|latest]" >&2; exit 2; fi
-if [ $# -eq 1 ]; then
-    case "$1" in
-        latest|v[0-9]*.[0-9]*.[0-9]*) ;;
-        *) echo "uso: $0 [vX.Y.Z|latest]" >&2; exit 2 ;;
-    esac
+uso() {
+    echo "uso: $0 [vX.Y.Z]              completo: motor y CMS (reinicia vigilar)" >&2
+    echo "     $0 cms [vX.Y.Z|latest]   solo el CMS (vigilar sigue)" >&2
+    exit 2
+}
+es_version() { case "$1" in v[0-9]*.[0-9]*.[0-9]*) return 0 ;; *) return 1 ;; esac; }
+respaldo=""
+respaldar() {
     respaldo=".env.bak-$(date +%F-%H%M%S)"
     cp -p .env "$respaldo"
-    fijar WATCHER_TAG "$1"
-    fijar CMS_TAG "$1"
-    echo "WATCHER_TAG y CMS_TAG = $1 en .env (el anterior, en $respaldo)"
-fi
+}
+copia_base() {
+    mkdir -p copias
+    copia="copias/cita-$(date +%F-%H%M).dump"
+    dc exec -T db pg_dump -U cita -Fc cita > "$copia"
+    echo "copia de la base: $copia ($(wc -c < "$copia") bytes)"
+}
+# Migraciones del CMS con la imagen del CMS y el usuario dueño de la base (el único que
+# puede dar permisos); la contraseña va por el entorno, no en la línea de órdenes.
+migrar_cms() {
+    env -i PATH="$PATH" HOME="${HOME:-/root}" \
+        PGUSER="$(valor POSTGRES_USER | grep . || echo cita)" PGPASSWORD="$(valor POSTGRES_PASSWORD)" \
+        docker compose run --rm --no-deps -T -e PGUSER -e PGPASSWORD cms \
+        python -m cita_watcher migrar --cms
+}
+version_corriendo() {
+    docker exec "$1" python -c 'import cita_watcher; print(cita_watcher.__version__)' 2>/dev/null || echo "?"
+}
 
-servicios=watcher
-case ",$(valor COMPOSE_PROFILES)," in
-    *,cms,*)
-        servicios="watcher cms"
-        tw="$(valor WATCHER_TAG)"; tc="$(valor CMS_TAG)"
-        if [ "${tw:-latest}" != "${tc:-latest}" ]; then
-            echo "error: WATCHER_TAG (${tw:-latest}) y CMS_TAG (${tc:-latest}) deben ser iguales." >&2
-            echo "       Usa ./actualizar <versión> o ./actualizar latest para fijar las dos." >&2
-            exit 1
-        fi ;;
-esac
-dc config 2>/dev/null | sed -n 's/^ *image: \(.*\/\(watcher\|cms\):.*\)$/imagen: \1/p'
+[ -f .env ] || { echo "falta .env en $(pwd)" >&2; exit 1; }
+con_cms=0
+case ",$(valor COMPOSE_PROFILES)," in *,cms,*) con_cms=1 ;; esac
 
-mkdir -p copias
-copia="copias/cita-$(date +%F-%H%M).dump"
-dc exec -T db pg_dump -U cita -Fc cita > "$copia"
-echo "copia de la base: $copia ($(wc -c < "$copia") bytes)"
-
-# servicios sin comillas a propósito: una palabra por servicio.
-dc pull $servicios
-nueva="$(version watcher)"
-[ -n "$nueva" ] || { echo "error: no se pudo leer la versión de la imagen del motor" >&2; exit 1; }
-if [ "$servicios" != watcher ]; then
-    del_cms="$(version cms)"
-    if [ "$nueva" != "$del_cms" ]; then
-        echo "error: las imágenes no son de la misma versión (motor $nueva, CMS ${del_cms:-?})." >&2
-        echo "       ¿Harbor a medio publicar? No se ha migrado nada: espera al CI y repite." >&2
+# --- solo el CMS -----------------------------------------------------------------------
+if [ "${1:-}" = cms ]; then
+    [ $# -le 2 ] || uso
+    [ "$con_cms" = 1 ] || { echo "error: el CMS no está activado (COMPOSE_PROFILES=cms en el .env)" >&2; exit 1; }
+    respaldar
+    if [ $# -eq 2 ]; then
+        { [ "$2" = latest ] || es_version "$2"; } || uso
+        fijar CMS_TAG "$2"
+        echo "CMS_TAG = $2 en .env (el anterior, en $respaldo)"
+    fi
+    echo "solo el CMS: cms:$(valor CMS_TAG); el motor sigue en watcher:$(valor WATCHER_TAG)"
+    copia_base
+    dc pull cms
+    if ! migrar_cms; then
+        cp -p "$respaldo" .env
+        echo "error: no se ha cambiado nada (el .env vuelve a estar como antes). Si el mensaje" >&2
+        echo "       dice que el motor no es el que espera este CMS: ./actualizar <versión>." >&2
         exit 1
     fi
+    dc up -d --no-deps cms
+    echo "esperando al healthcheck del CMS (40 s)…"
+    sleep 40
+    dc ps
+    echo "corriendo: motor $(version_corriendo cita-watcher), CMS $(version_corriendo cita-cms)"
+    exit 0
 fi
-echo "versión nueva: $nueva"
 
+# --- completo: motor y CMS -------------------------------------------------------------
+[ $# -le 1 ] || uso
+if [ $# -eq 1 ]; then
+    if [ "$1" = latest ]; then
+        echo "error: el motor va siempre con versión fija (un pull no debe traer un motor nuevo" >&2
+        echo "       por sorpresa). Usa ./actualizar vX.Y.Z, o ./actualizar cms latest para el CMS." >&2
+        exit 2
+    fi
+    es_version "$1" || uso
+    respaldar
+    fijar WATCHER_TAG "$1"
+    [ "$con_cms" = 0 ] || fijar CMS_TAG "$1"
+    echo "WATCHER_TAG$([ "$con_cms" = 0 ] || echo ' y CMS_TAG') = $1 en .env (el anterior, en $respaldo)"
+fi
+tw="$(valor WATCHER_TAG)"
+if ! es_version "$tw"; then
+    echo "error: WATCHER_TAG=${tw:-(vacío, latest)}: el motor va con versión fija." >&2
+    echo "       Usa ./actualizar vX.Y.Z (fija la del motor y la del CMS)." >&2
+    exit 1
+fi
+servicios=watcher
+[ "$con_cms" = 0 ] || servicios="watcher cms"
+dc config 2>/dev/null | sed -n 's/^ *image: \(.*\/\(watcher\|cms\):.*\)$/imagen: \1/p'
+
+copia_base
+# servicios sin comillas a propósito: una palabra por servicio.
+dc pull $servicios
 dc run --rm watcher python -m cita_watcher migrar
+if [ "$con_cms" = 1 ]; then
+    migrar_cms || {
+        echo "error: el motor está migrado, pero el CMS no (mensaje justo encima). El motor" >&2
+        echo "       se recrea igualmente; el CMS no arrancará hasta resolverlo." >&2
+    }
+fi
 dc up -d
 echo "esperando al healthcheck (60 s)…"
 sleep 60
 dc ps
-echo "corriendo: motor $(docker exec cita-watcher python -c 'import cita_watcher; print(cita_watcher.__version__)')"
-if [ "$servicios" != watcher ]; then
-    echo "corriendo: CMS $(docker exec cita-cms python -c 'import cita_watcher; print(cita_watcher.__version__)')"
-fi
+echo "corriendo: motor $(version_corriendo cita-watcher)"
+[ "$con_cms" = 0 ] || echo "corriendo: CMS $(version_corriendo cita-cms)"

@@ -16,7 +16,7 @@ class Command(BaseCommand):
     def handle(self, *args: object, **opciones: object) -> None:
         try:
             with conectar() as conn:
-                db.comprobar_migraciones(conn)
+                db.comprobar_cms(conn)  # las dos listas: motor y CMS
         except ErrorMigracion as exc:
             raise CommandError(str(exc)) from None
         except psycopg.Error as exc:

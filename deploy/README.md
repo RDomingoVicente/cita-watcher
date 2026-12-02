@@ -262,28 +262,36 @@ actualizar, comprobar que no hay un aviso «HAY CITA» o de CAPTCHA pendiente.
 4. `docker compose up -d`. Hace falta porque el `.env` ha cambiado y un `restart` no
    relee las variables.
 
-**Todo lo anterior lo hace `./actualizar`** (copia, `pull`, `migrar`, `up -d` y la
+**Todo lo anterior lo hace `./actualizar`** (copia, `pull`, migraciones, `up -d` y la
 versión que queda corriendo), con el entorno limpio (`env -i`). Así solo cuenta el
-`.env`, haya lo que haya en el shell. Sin editar el `.env` a mano:
+`.env`, haya lo que haya en el shell. Sin editar el `.env` a mano. Dos modos (decisión
+del 02/12/2026):
 
 ```sh
-./actualizar             # con las versiones del .env (p. ej. latest)
-./actualizar v0.4.0      # fija WATCHER_TAG y CMS_TAG a v0.4.0 en el .env (copia en .env.bak-…) y actualiza
-./actualizar latest      # igual, con latest
+# Completo: motor y CMS (recrea los dos: reinicia vigilar). Para cambios del motor.
+./actualizar v0.4.0      # fija WATCHER_TAG (y CMS_TAG, si el CMS está activado) y actualiza
+./actualizar             # igual, con las versiones del .env
+
+# Solo el CMS: recrea solo el contenedor cms; vigilar no se entera.
+./actualizar cms v0.4.1  # fija CMS_TAG
+./actualizar cms latest  # el CMS sí puede ir en latest
+./actualizar cms         # con el CMS_TAG del .env
 ```
 
-Con el CMS activado (`COMPOSE_PROFILES=cms`) actualiza también el CMS: exige
-`WATCHER_TAG` = `CMS_TAG`, trae las dos imágenes y, **antes de migrar**, comprueba que
-son de la misma versión; si no (con `latest`, Harbor a medio publicar), para sin cambiar
-nada. Volver atrás (`./actualizar v0.3.5`) solo funciona si la versión anterior no
-tiene menos migraciones: el esquema no se deshace.
-
-`WATCHER_TAG=latest` también vale: el CI publica cada tag `v*` también como `latest`.
-Precauciones:
-- Antes de actualizar, comprobar en Harbor que la versión nueva ya está y que `latest`
-  apunta a ella. Si no, se baja la anterior sin avisar.
-- La versión que corre no se ve en el `.env`: `./actualizar` la muestra al final.
-- Para volver atrás, poner la versión explícita (`WATCHER_TAG=v0.3.0`).
+- **El motor va siempre con versión fija**: `./actualizar latest` y un `WATCHER_TAG=latest`
+  en el `.env` se rechazan, para que un `pull` nunca traiga un motor nuevo por sorpresa.
+- **Dos listas de migraciones**: las del motor (`db/migrations`) las aplica la imagen del
+  motor (`migrar`); las del CMS (`db/migrations-cms`: solo permisos de `cita_cms` y el
+  esquema `cms`), la del CMS (`migrar --cms`, con el usuario dueño de la base). El motor
+  no mira la lista del CMS; el CMS exige las dos exactas.
+- **Si el CMS nuevo necesita un cambio del motor** (una migración del motor que la base no
+  tiene), `./actualizar cms` para antes de recrear nada, deja el `.env` como estaba y pide
+  el modo completo.
+- Volver atrás (`./actualizar v0.3.5`) solo funciona si la versión anterior no tiene
+  menos migraciones: el esquema no se deshace.
+- Con `latest` para el CMS, comprobar antes en Harbor que `latest` ya apunta a la versión
+  nueva (el CI publica cada tag `v*` también como `latest`). La versión que corre no se ve
+  en el `.env`: `./actualizar` la muestra al final.
 
 **Ojo con las variables del shell.** Docker Compose da prioridad a las variables del shell
 sobre el `.env`. Si en la sesión se lanzó `set -a; . ./.env`, un cambio posterior en el
@@ -348,9 +356,9 @@ consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo esc
 
 **Aún no desplegado** (decisión del 01/12/2026: después del 08/12, criterio 2 del 1e,
 junto con la v0.4.0 del motor). El CMS va en el mismo stack que el motor
-(`deploy/compose.yaml`, contenedor `cita-cms`), con su propia imagen `cita/cms` y la
-**misma versión** que el motor: las dos comprueban que el esquema es exactamente el
-suyo, así que la migración 0013 (rol `cita_cms`) obliga a actualizar las dos juntas.
+(`deploy/compose.yaml`, contenedor `cita-cms`), con su propia imagen `cita/cms`. La
+primera vez van juntos (v0.4.0: las migraciones 0013–0016 son del motor); después, los
+cambios solo del CMS se despliegan con `./actualizar cms`, sin reiniciar `vigilar`.
 
 El CMS nunca habla con ICP: lee la base con el rol `cita_cms` y escribe con las mismas
 funciones que la CLI (`cita_watcher.datos`). Escucha solo en la IP del tailnet, con TLS
@@ -358,11 +366,11 @@ funciones que la CLI (`cita_watcher.datos`). Escucha solo en la IP del tailnet, 
 
 El servicio va en el perfil `cms` de compose: mientras el `.env` no tenga
 `COMPOSE_PROFILES=cms`, `docker compose` solo gestiona `db` y `watcher`, y copiar el
-`compose.yaml` nuevo no cambia nada del motor. `./actualizar` actualiza los dos juntos
-(sección «Actualizar la imagen»).
+`compose.yaml` nuevo no cambia nada del motor. `./actualizar` actualiza los dos juntos y
+`./actualizar cms`, solo el CMS (sección «Actualizar la imagen»).
 
-Variables nuevas del `.env` (explicadas en `.env.example`): `CMS_TAG` (igual que
-`WATCHER_TAG`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`,
+Variables nuevas del `.env` (explicadas en `.env.example`): `CMS_TAG` (la fija
+`./actualizar`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`,
 `CMS_USUARIO` y `CMS_PASSWORD` (el único usuario; `preparar` la fija en cada arranque).
 Opcionales: `CMS_BIND`, `CMS_PUERTO` (8424) y `CMS_HOSTS`.
 
@@ -371,7 +379,7 @@ imagen»):
 
 ```sh
 # .env (una sola vez): COMPOSE_PROFILES=cms y las variables del CMS
-./actualizar v0.4.0      # o latest: copia, pull de las dos, migrar (0013, login de cita_cms), up -d
+./actualizar v0.4.0      # copia, pull de las dos, migrar (0013–0016, login de cita_cms) y migrar --cms, up -d
 ```
 
 Después: `https://rdv-nas.tail1aac93.ts.net:8424/` desde un equipo del tailnet, y añadir

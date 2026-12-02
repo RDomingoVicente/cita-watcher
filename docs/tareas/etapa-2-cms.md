@@ -213,9 +213,12 @@ revisada por el usuario en escritorio y móvil):
   migración del CMS (0013 y las de cada fase) obliga, por tanto, a publicar y desplegar
   una versión nueva del motor, que reinicia `vigilar`. Opciones: aceptarlo y desplegar
   juntos (lo que se hace en la 2a, v0.4.0); que el motor admita migraciones posteriores
-  marcadas como «solo CMS»; o separar el esquema del CMS. **02/12/2026:** la 2b (0016)
-  entra en la misma v0.4.0 que la 2a, así que de momento se despliegan juntos; la
-  decisión de fondo se aplaza a la 2c.
+  marcadas como «solo CMS»; o separar el esquema del CMS. **Decidido el 02/12/2026:** dos
+  listas de migraciones (`db/migrations` del motor, `db/migrations-cms` del CMS, con su
+  tabla `schema_migrations_cms`); el motor solo mira la suya y el CMS exige las dos.
+  `./actualizar cms` despliega el CMS sin reiniciar `vigilar`; el motor, siempre con
+  versión fija. Las 0013–0016 se quedan en la del motor; desde la 2c, las del CMS van a
+  la suya. Todo en la v0.4.0.
 - **Límite global de sesiones nuevas frente a F5** (pregunta 5): hecho el 02/12/2026
   (migración 0015, `sesion.nueva_min_s` = 600 s entre navegadores nuevos de cualquier
   búsqueda o de `probar`). El CMS ya deja activar varias búsquedas.

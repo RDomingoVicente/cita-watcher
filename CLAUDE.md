@@ -75,7 +75,8 @@ Antes de cualquier cambio, leer:
                          imagen propia (cms/Dockerfile)
 - perfiles/              perfiles de formulario por trámite (TOML)
 - tests/                 pytest; tests/fixtures/icp/: HTML real de cada página, ofuscado
-- db/migrations/         migraciones SQL versionadas (NNNN_descripcion.sql)
+- db/migrations/         migraciones SQL del motor, versionadas (NNNN_descripcion.sql)
+- db/migrations-cms/     migraciones del CMS: solo permisos de `cita_cms` y esquema `cms` (README)
 - docker/                supervisord.conf y scripts de arranque del contenedor
 - deploy/                compose.yaml, .env.example y README.md; deploy/ntfy/: stack de ntfy
 - docs/                  contexto y tareas (docs/tareas/)
@@ -102,6 +103,10 @@ Antes de cualquier cambio, leer:
   excepción (decisión del usuario, 01/12/2026): el suelo de 20 s de `intervalo.minimo_s`
   (`datos/parametros.py` e `icp/intervalo.py`), un freno que ni la CLI ni el CMS pueden bajar.
 - **Las migraciones publicadas son inmutables**: cualquier cambio va en una migración nueva.
+- **Dos listas de migraciones** (02/12/2026): `db/migrations/` (motor: tablas, vistas,
+  parámetros; el motor solo mira esta) y `db/migrations-cms/` (solo permisos de `cita_cms`
+  y objetos del esquema `cms`; **nunca** cambian el esquema `public`, hay un test). El CMS
+  exige las dos exactas. Lo que necesite un cambio en tablas del motor va en la del motor.
 - Rol `cita_ro` de solo lectura; las vistas nuevas deben quedar legibles para él.
 - Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones; nunca
   las columnas cifradas de `titular`. Un test lista lo que lee y escribe.
@@ -172,7 +177,9 @@ bloquea la IP de casa durante horas o días.
 
 ## Despliegue
 
-- Un tag vX.Y.Z publica la imagen en Harbor (proyecto `cita`).
+- Un tag vX.Y.Z publica las dos imágenes en Harbor (proyecto `cita`: `watcher` y `cms`).
+- `./actualizar vX.Y.Z`: completo (motor y CMS; reinicia `vigilar`). `./actualizar cms
+  vX.Y.Z|latest`: solo el CMS, sin tocar el motor. El motor siempre con versión fija.
 - En el NAS: deploy/compose.yaml + .env en /volume1/docker/cita-watcher; ntfy en
   /volume1/docker/ntfy (deploy/ntfy/).
 - Cambiar el `.env` exige `docker compose up -d`; un `restart` no relee las variables.

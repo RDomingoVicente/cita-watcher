@@ -24,6 +24,7 @@ COPY db ./db
 COPY perfiles ./perfiles
 COPY cms ./cms
 ENV MIGRATIONS_DIR=/app/db/migrations \
+    MIGRATIONS_CMS_DIR=/app/db/migrations-cms \
     CITA_PERFILES_DIR=/app/perfiles
 WORKDIR /app/cms
 

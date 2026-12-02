@@ -104,6 +104,7 @@ LECTURA_CMS = {
     "schema_migrations", "busqueda", "busqueda_evento", "busqueda_horario", "consulta",
     "cita_ofertada", "breaker_evento", "parametro", "aviso_problema", "icp_recorrido",
     "pais_icp", "v_consulta", "v_consulta_dia",
+    "schema_migrations_cms",  # lista del CMS (02/12/2026), si existe en la base
 }
 ESCRITURA_CMS = {
     "busqueda": {"INSERT"}, "busqueda_evento": {"INSERT"},

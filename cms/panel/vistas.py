@@ -359,7 +359,7 @@ def salud(request: HttpRequest) -> HttpResponse:
     """Base accesible y esquema igual al de la imagen. Sin datos: solo el resultado."""
     try:
         with conectar() as conn:
-            db.comprobar_migraciones(conn)
+            db.comprobar_cms(conn)  # las dos listas: motor y CMS
     except ErrorMigracion:
         return HttpResponse("error: el esquema de la base no es el de esta imagen\n", status=503,
                             content_type="text/plain; charset=utf-8")

@@ -1,0 +1,126 @@
+"""Dos listas de migraciones (02/12/2026): la del motor y la del CMS (db/migrations-cms).
+
+El motor solo mira la suya; el CMS exige las dos exactas; las del CMS nunca cambian el
+esquema `public` (solo permisos de cita_cms y objetos del esquema `cms`).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from cita_watcher import cli, db
+from cita_watcher.errores import ErrorMigracion
+
+from .conftest import MIGRACIONES, RAIZ
+
+MIGRACIONES_CMS = RAIZ / "db" / "migrations-cms"
+
+# Esquema public: tablas, columnas, restricciones, índices, vistas y funciones. Sin la
+# tabla de registro de la lista del CMS, que crea `migrar --cms`.
+INSTANTANEA_PUBLIC = """
+SELECT 'columna', c.table_name, c.column_name, c.data_type || ' ' || c.is_nullable || ' ' || coalesce(c.column_default, '')
+FROM information_schema.columns c
+WHERE c.table_schema = 'public' AND c.table_name <> 'schema_migrations_cms'
+UNION ALL
+SELECT 'restriccion', conrelid::regclass::text, conname, pg_get_constraintdef(oid)
+FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text <> 'schema_migrations_cms'
+UNION ALL
+SELECT 'indice', tablename, indexname, indexdef
+FROM pg_indexes WHERE schemaname = 'public' AND tablename <> 'schema_migrations_cms'
+UNION ALL
+SELECT 'vista', viewname, '', definition FROM pg_views WHERE schemaname = 'public'
+UNION ALL
+SELECT 'funcion', p.proname, '', pg_get_function_identity_arguments(p.oid)
+FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+ORDER BY 1, 2, 3
+"""
+
+
+def instantanea(conn: psycopg.Connection) -> list[tuple[str, ...]]:
+    return conn.execute(INSTANTANEA_PUBLIC).fetchall()
+
+
+@pytest.fixture
+def lista_cms(tmp_path: Path, conn: psycopg.Connection):  # type: ignore[no-untyped-def]
+    """Una lista del CMS de ejemplo; al terminar, la base queda sin rastro de ella."""
+    directorio = tmp_path / "migrations-cms"
+    directorio.mkdir()
+    (directorio / "0001_prueba.sql").write_text(
+        "GRANT SELECT ON busqueda TO cita_cms;\nCREATE VIEW cms.v_prueba AS SELECT 1 AS x;\n", encoding="utf-8"
+    )
+    yield directorio
+    conn.execute("DROP VIEW IF EXISTS cms.v_prueba")
+    conn.execute("DROP TABLE IF EXISTS schema_migrations_cms")
+
+
+def test_el_motor_no_mira_la_lista_del_cms_y_el_cms_exige_las_dos(
+    conn: psycopg.Connection, lista_cms: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(ErrorMigracion, match="esquema del CMS.*pendientes: 0001_prueba.sql"):
+        db.comprobar_cms(conn, MIGRACIONES, lista_cms)
+    assert db.migrar(conn, lista_cms, pista=db.CMS, dir_motor=MIGRACIONES) == ["0001_prueba.sql"]
+    assert db.migrar(conn, lista_cms, pista=db.CMS, dir_motor=MIGRACIONES) == []  # idempotente
+    # El motor, igual que antes: su lista exacta, sin ver la del CMS.
+    db.comprobar_migraciones(conn, MIGRACIONES)
+    assert db.estado_migraciones(conn, MIGRACIONES).al_dia
+    db.comprobar_cms(conn, MIGRACIONES, lista_cms)
+    # Un CMS que no conoce la migración aplicada (más viejo que la base): no arranca.
+    vacio = tmp_path / "vacio"
+    vacio.mkdir()
+    with pytest.raises(ErrorMigracion, match="ausentes en la imagen: 0001"):
+        db.comprobar_cms(conn, MIGRACIONES, vacio)
+    # cita_cms lee su lista con su propio rol; cita_ro también (lee todo menos titular).
+    assert conn.execute(
+        "SELECT has_table_privilege('cita_cms', 'schema_migrations_cms', 'SELECT'), "
+        "has_table_privilege('cita_ro', 'schema_migrations_cms', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'schema_migrations_cms', 'INSERT')"
+    ).fetchone() == (True, True, False)
+
+
+def test_el_cms_no_arranca_ni_migra_si_el_motor_no_es_el_suyo(
+    conn: psycopg.Connection, lista_cms: Path, tmp_path: Path
+) -> None:
+    """Un CMS que necesita una migración del motor que la base no tiene: hay que actualizar
+    los dos (modo completo de ./actualizar)."""
+    motor = tmp_path / "motor"
+    motor.mkdir()
+    for f in MIGRACIONES.glob("*.sql"):
+        (motor / f.name).write_bytes(f.read_bytes())
+    (motor / "9999_futura.sql").write_text("SELECT 1;\n", encoding="utf-8")
+    with pytest.raises(ErrorMigracion, match="actualiza los dos"):
+        db.comprobar_cms(conn, motor, lista_cms)
+    with pytest.raises(ErrorMigracion, match="no se migra el CMS.*9999_futura.sql"):
+        db.migrar(conn, lista_cms, pista=db.CMS, dir_motor=motor)
+    assert conn.execute("SELECT to_regclass('public.schema_migrations_cms')").fetchone() == (None,)
+
+
+def test_las_migraciones_del_cms_no_cambian_el_esquema_public(conn: psycopg.Connection) -> None:
+    """La regla de db/migrations-cms/README.md, con las migraciones reales del CMS."""
+    antes = instantanea(conn)
+    try:
+        db.migrar(conn, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+        assert instantanea(conn) == antes
+    finally:
+        conn.execute("DROP TABLE IF EXISTS schema_migrations_cms")
+
+
+def test_la_instantanea_detecta_un_cambio_en_public(conn: psycopg.Connection) -> None:
+    """El test de la regla sirve: una columna nueva en una tabla del motor cambia la instantánea."""
+    antes = instantanea(conn)
+    with conn.transaction(force_rollback=True):
+        conn.execute("ALTER TABLE busqueda ADD COLUMN intrusa integer")
+        assert instantanea(conn) != antes
+
+
+def test_migrar_cms_desde_la_cli(
+    conn: psycopg.Connection, lista_cms: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MIGRATIONS_CMS_DIR", str(lista_cms))
+    assert cli.main(["migrar", "--cms"]) == 0
+    assert "migraciones del CMS aplicadas: 0001_prueba.sql" in capsys.readouterr().out
+    assert cli.main(["migrar", "--cms"]) == 0
+    assert "ninguna (al día)" in capsys.readouterr().out
+    db.comprobar_migraciones(conn, MIGRACIONES)  # el motor sigue al día

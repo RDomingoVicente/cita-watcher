@@ -31,3 +31,46 @@ class Preparar(TransactionTestCase):
             preparar(CMS_SECRET_KEY="clave-de-test", CMS_USUARIO="admin", CMS_PASSWORD="siete-c")
         self.assertIn("creado", preparar(CMS_SECRET_KEY="clave-de-test", CMS_USUARIO="admin", CMS_PASSWORD="ocho-car"))
         self.assertTrue(get_user_model().objects.get(username="admin").check_password("ocho-car"))
+
+
+class DosListasDeMigraciones(TransactionTestCase):
+    """El CMS exige exactas la lista del motor y la suya (db/migrations-cms, 02/12/2026)."""
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def lista(self, nombre: str, *ficheros: str) -> str:
+        directorio = self.dir / nombre
+        directorio.mkdir()
+        for f in ficheros:
+            (directorio / f).write_text("SELECT 1;\n", encoding="utf-8")
+        return str(directorio)
+
+    def test_al_dia(self) -> None:
+        self.assertEqual(self.client.get("/salud").status_code, 200)
+        call_command("salud", stdout=io.StringIO())
+
+    def test_falta_una_migracion_del_cms(self) -> None:
+        with mock.patch.dict(os.environ, {"MIGRATIONS_CMS_DIR": self.lista("cms", "0001_nueva.sql")}):
+            self.assertEqual(self.client.get("/salud").status_code, 503)
+            with self.assertRaisesMessage(CommandError, "esquema del CMS"):
+                preparar(CMS_SECRET_KEY="clave-de-test", CMS_USUARIO="admin", CMS_PASSWORD="ocho-car")
+
+    def test_el_motor_no_es_el_que_espera_este_cms(self) -> None:
+        from pathlib import Path
+
+        motor = Path(self.lista("motor"))
+        for f in Path(os.environ.get("MIGRATIONS_DIR", "/app/db/migrations")).glob("*.sql"):
+            (motor / f.name).write_bytes(f.read_bytes())
+        (motor / "9999_futura.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"MIGRATIONS_DIR": str(motor)}):
+            self.assertEqual(self.client.get("/salud").status_code, 503)
+            with self.assertRaisesMessage(CommandError, "actualiza los dos"):
+                call_command("salud", stdout=io.StringIO())

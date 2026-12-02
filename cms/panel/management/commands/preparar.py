@@ -29,7 +29,7 @@ class Command(BaseCommand):
             raise CommandError("CMS_SECRET_KEY vacía: genérala con `openssl rand -base64 48` y ponla en .env")
         try:
             with conectar() as conn:
-                db.comprobar_migraciones(conn)
+                db.comprobar_cms(conn)  # las dos listas: motor y CMS
         except ErrorMigracion as exc:
             raise CommandError(str(exc)) from None
         call_command("migrate", interactive=False, verbosity=0)

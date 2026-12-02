@@ -4,8 +4,9 @@ El runner normal de Django crea la base de test solo con sus tablas; las del mot
 existirían. Este:
 
 1. crea `test_<base>` con el usuario de libpq (PGUSER, que debe poder crear bases y roles);
-2. le aplica las migraciones SQL del motor (incluida la 0013: rol cita_cms y esquema cms),
-   da login a cita_cms y carga los datos ficticios (panel/tests/datos.py);
+2. le aplica las migraciones SQL del motor (incluida la 0013: rol cita_cms y esquema cms)
+   y las del CMS (db/migrations-cms), da login a cita_cms y carga los datos ficticios
+   (panel/tests/datos.py);
 3. conecta Django como **cita_cms**, con sus permisos reales, y migra las tablas de Django
    en `cms`. Así un permiso que falte en la 0013 rompe los tests.
 
@@ -45,6 +46,7 @@ class RunnerCita(DiscoverRunner):
             c.execute(f'CREATE DATABASE "{self.base_test}"')
         with conectar_admin(self.base_test) as c:
             db.migrar(c)
+            db.migrar(c, pista=db.CMS)
             db.configurar_rol(c, db.ROL_CMS, PASSWORD_CMS)
             datos.crear(c)
         os.environ["CMS_BASE_TEST"] = self.base_test

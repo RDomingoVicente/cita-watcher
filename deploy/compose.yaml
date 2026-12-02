@@ -93,8 +93,9 @@ services:
 
   cms:
     # CMS (etapa 2). Nunca habla con ICP: lee la base y escribe con cita_watcher.datos,
-    # con el rol cita_cms (migración 0013). Misma versión que el motor: las dos imágenes
-    # comprueban que el esquema es exactamente el suyo.
+    # con el rol cita_cms (migración 0013). Versión propia (CMS_TAG): el CMS exige que el
+    # esquema del motor y el suyo (db/migrations-cms) sean exactamente los de su imagen;
+    # el motor no mira la lista del CMS. `./actualizar cms` lo cambia sin tocar el motor.
     image: ${HARBOR_REGISTRY}/${HARBOR_PROJECT:-cita}/cms:${CMS_TAG:-latest}
     # Solo con COMPOSE_PROFILES=cms en el .env (se activa al desplegar el CMS). Sus
     # variables no son obligatorias aquí: sin ellas, el que no arranca es el CMS (preparar

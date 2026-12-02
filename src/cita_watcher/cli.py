@@ -43,7 +43,14 @@ def _conectar_al_dia() -> psycopg.Connection:
 # --- órdenes -----------------------------------------------------------------
 
 
-def orden_migrar(_: argparse.Namespace) -> int:
+def orden_migrar(args: argparse.Namespace) -> int:
+    if args.cms:
+        # Lista del CMS (db/migrations-cms), con la imagen del CMS y el usuario dueño de la
+        # base: solo permisos de cita_cms y el esquema cms. El motor no se toca.
+        with db.conectar() as conn:
+            aplicadas = db.migrar(conn, pista=db.CMS)
+        print("migraciones del CMS aplicadas: " + (", ".join(aplicadas) if aplicadas else "ninguna (al día)"))
+        return 0
     with db.conectar() as conn:
         aplicadas = db.migrar(conn)
         print("migraciones aplicadas: " + (", ".join(aplicadas) if aplicadas else "ninguna (al día)"))
@@ -309,9 +316,10 @@ def construir_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cita_watcher", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="orden", required=True, metavar="<orden>")
 
-    sub.add_parser("migrar", help="aplica las migraciones pendientes (tras la copia de seguridad)").set_defaults(
-        func=orden_migrar
-    )
+    mig = sub.add_parser("migrar", help="aplica las migraciones pendientes (tras la copia de seguridad)")
+    mig.add_argument("--cms", action="store_true",
+                     help="las del CMS (db/migrations-cms), con su imagen; exige el motor al día")
+    mig.set_defaults(func=orden_migrar)
     sub.add_parser("vigilar", help="bucle de vigilancia contra ICP (franjas de la tabla parametro)").set_defaults(
         func=orden_vigilar
     )
