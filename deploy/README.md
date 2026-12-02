@@ -264,7 +264,19 @@ actualizar, comprobar que no hay un aviso «HAY CITA» o de CAPTCHA pendiente.
 
 **Todo lo anterior lo hace `./actualizar`** (copia, `pull`, `migrar`, `up -d` y la
 versión que queda corriendo), con el entorno limpio (`env -i`). Así solo cuenta el
-`.env`, haya lo que haya en el shell.
+`.env`, haya lo que haya en el shell. Sin editar el `.env` a mano:
+
+```sh
+./actualizar             # con las versiones del .env (p. ej. latest)
+./actualizar v0.4.0      # fija WATCHER_TAG y CMS_TAG a v0.4.0 en el .env (copia en .env.bak-…) y actualiza
+./actualizar latest      # igual, con latest
+```
+
+Con el CMS activado (`COMPOSE_PROFILES=cms`) actualiza también el CMS: exige
+`WATCHER_TAG` = `CMS_TAG`, trae las dos imágenes y, **antes de migrar**, comprueba que
+son de la misma versión; si no (con `latest`, Harbor a medio publicar), para sin cambiar
+nada. Volver atrás (`./actualizar v0.3.5`) solo funciona si la versión anterior no
+tiene menos migraciones: el esquema no se deshace.
 
 `WATCHER_TAG=latest` también vale: el CI publica cada tag `v*` también como `latest`.
 Precauciones:
@@ -346,8 +358,8 @@ funciones que la CLI (`cita_watcher.datos`). Escucha solo en la IP del tailnet, 
 
 El servicio va en el perfil `cms` de compose: mientras el `.env` no tenga
 `COMPOSE_PROFILES=cms`, `docker compose` solo gestiona `db` y `watcher`, y copiar el
-`compose.yaml` nuevo no cambia nada del motor. `./actualizar` hoy solo hace `pull` del
-watcher: al desplegar el CMS hay que ampliarlo para que traiga también `cita/cms`.
+`compose.yaml` nuevo no cambia nada del motor. `./actualizar` actualiza los dos juntos
+(sección «Actualizar la imagen»).
 
 Variables nuevas del `.env` (explicadas en `.env.example`): `CMS_TAG` (igual que
 `WATCHER_TAG`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`,
@@ -358,11 +370,8 @@ Al desplegarlo (con la copia de seguridad y sin reserva en curso, como en «Actu
 imagen»):
 
 ```sh
-# .env: WATCHER_TAG y CMS_TAG a la v0.4.0, COMPOSE_PROFILES=cms y las variables del CMS
-docker compose pull
-docker compose run --rm watcher python -m cita_watcher migrar   # 0013 y login de cita_cms
-docker compose up -d
-docker compose ps                                                # cita-cms «healthy»
+# .env (una sola vez): COMPOSE_PROFILES=cms y las variables del CMS
+./actualizar v0.4.0      # o latest: copia, pull de las dos, migrar (0013, login de cita_cms), up -d
 ```
 
 Después: `https://rdv-nas.tail1aac93.ts.net:8424/` desde un equipo del tailnet, y añadir
