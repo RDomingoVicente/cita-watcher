@@ -68,6 +68,24 @@ def abrir_sesion(conn: psycopg.Connection, consulta_id: int, modo: str = "automa
         )
 
 
+def cerrar_por_plazo(conn: psycopg.Connection, consulta_id: int) -> bool:
+    """Cierra, sin resultado, una sesión de reserva que seguía abierta para la persona y
+    cuyo plazo (`reserva.relevo_max_s`, 0014) se ha agotado: no se sabe si la terminó a
+    mano. Conserva paso y detalle. True si estaba abierta."""
+    with conn.transaction():
+        fila = conn.execute(
+            """
+            UPDATE sesion_reserva
+            SET cerrada = clock_timestamp(),
+                detalle = coalesce(detalle, '{}'::jsonb) || '{"cierre": "plazo de la persona agotado"}'::jsonb
+            WHERE consulta_id = %s AND cerrada IS NULL
+            RETURNING 1
+            """,
+            (consulta_id,),
+        ).fetchone()
+    return fila is not None
+
+
 def cerrar_sesion(
     conn: psycopg.Connection,
     consulta_id: int,

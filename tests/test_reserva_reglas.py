@@ -106,6 +106,7 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "icp.espera_challenge_s": 30,
         "breaker.memoria_s": 21600,
         "sesion.repetir_sin_aceptar": False,
+        "reserva.relevo_max_s": 1800,
     }
     base.update(cambios)
     return base
@@ -115,6 +116,7 @@ def test_parametros_de_reserva() -> None:
     p = Parametros.desde(valores())
     assert p.reserva_automatica is True and p.reserva_max_s == 300
     assert p.reserva_espera_persona_s == 300
+    assert p.reserva_relevo_max_s == 1800  # 0014
     assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
     assert Parametros.desde(valores(**{"reserva.automatica": False})).reserva_automatica is False
 
@@ -130,6 +132,7 @@ def test_parametros_de_reserva() -> None:
         ("reserva.espera_persona_s", "900", "número"),
         ("reserva.captcha_quieto_s", 0, "≥ 1"),
         ("reserva.captcha_min_caracteres", 2.5, "entero"),
+        ("reserva.relevo_max_s", 30, "≥ 60"),  # 0014
         ("intervalo.minimo_s", 19, "≥ 20"),  # suelo duro, también al cargar (01/12/2026)
     ],
 )

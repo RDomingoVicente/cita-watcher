@@ -194,6 +194,16 @@ botón). Las demás paradas siguen dejando la sesión abierta para la persona (2
 tras una parada por tiempo, el Firefox de Burgos con «no hay citas» quedó encima del de
 Badajoz y Badajoz dejó de vigilarse hasta reiniciar).
 
+Esa sesión abierta para la persona tiene un plazo (`reserva.relevo_max_s`, 30 min; 0014,
+02/12/2026): antes, tras un `HAY_CITA` sin reserva automática, o con la reserva parada o
+fallida, la búsqueda dejaba de vigilarse hasta reiniciar `vigilar`. Agotado el plazo,
+`vigilar` cierra el navegador y avisa «PLAZO AGOTADO» (prioridad 4). Si no se llegó a
+reservar, la búsqueda vuelve a vigilarse. Si la reserva había empezado y seguía abierta,
+la persona pudo terminarla a mano: `sesion_reserva` se cierra sin resultado
+(`detalle.cierre`) y se pausan las búsquedas del titular para no reservar dos veces. El
+aviso de HAY CITA dice el plazo. No verificado contra ICP real cuánto aguanta una sesión
+parada.
+
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de
 Firefox más ancha: el diálogo se centra en la ventana) y la persona no pudo pulsar «Sí»;

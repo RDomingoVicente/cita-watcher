@@ -22,7 +22,7 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import breaker, db, planificador, recorrido
+from cita_watcher import avisos, breaker, db, planificador, recorrido
 from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
@@ -63,9 +63,25 @@ def _ciclo(
     estados: dict[int, recorrido.EstadoBusqueda],
     ejecutor: Ejecutor,
     ahora: datetime,
+    notificar: recorrido.Notificar = avisos.enviar,
 ) -> tuple[float, bool]:
     """Una vuelta. Devuelve (segundos hasta la siguiente, si se hizo una consulta)."""
     objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
+
+    # Tras HAY_CITA la sesión queda para la persona, pero no para siempre (0014): agotado
+    # el plazo, se cierra y se avisa. Si con ello se pausan búsquedas, se empieza de nuevo
+    # la vuelta con la lista al día.
+    liberadas = False
+    for bid, est in estados.items():
+        if not est.en_manos_de_persona:
+            est.en_manos_desde = None
+        elif est.en_manos_desde is None:
+            est.en_manos_desde = ahora
+        elif bid in objetivos and (ahora - est.en_manos_desde).total_seconds() >= params.reserva_relevo_max_s:
+            recorrido.liberar(conn, objetivos[bid], est, params.reserva_relevo_max_s, notificar)
+            liberadas = True
+    if liberadas:
+        return TRAS_CONSULTA_S, False
 
     # Sesiones de búsquedas pausadas o fuera de su ventana: se cierran.
     for bid, est in list(estados.items()):
@@ -112,6 +128,8 @@ def _ciclo(
         estados[bid].pausada = True
         log.error("%s en pausa hasta el próximo cambio: %s", objetivos[bid].nombre, exc)
         return TRAS_CONSULTA_S, False
+    if estados[bid].en_manos_de_persona and estados[bid].en_manos_desde is None:
+        estados[bid].en_manos_desde = ahora  # el plazo cuenta desde el HAY_CITA
     return TRAS_CONSULTA_S, True
 
 
@@ -122,6 +140,7 @@ def ejecutar(
     ejecutor: Ejecutor | None = None,
     max_consultas: int | None = None,
     ahora: Callable[[], datetime] = lambda: datetime.now(UTC),
+    notificar: recorrido.Notificar = avisos.enviar,
 ) -> None:
     """Bucle de vigilancia. `max_avisos`, `max_consultas` y `ejecutor`: solo para los tests
     (con un ejecutor falso no se toca ni la red ni ICP)."""
@@ -143,7 +162,7 @@ def ejecutar(
     recibidos = hechas = 0
     try:
         while (max_avisos is None or recibidos < max_avisos) and (max_consultas is None or hechas < max_consultas):
-            espera, consulto = _ciclo(conn, params, estados, ejecutor, ahora())
+            espera, consulto = _ciclo(conn, params, estados, ejecutor, ahora(), notificar)
             hechas += consulto
             if max_consultas is not None and hechas >= max_consultas:
                 break

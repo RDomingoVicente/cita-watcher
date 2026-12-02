@@ -80,6 +80,8 @@ class EstadoBusqueda:
     salida_desde: float | None = None
     u: float = 0.5  # fracción de jitter de la próxima consulta
     en_manos_de_persona: bool = False  # tras HAY_CITA
+    en_manos_desde: datetime | None = None  # lo fija vigilar; plazo: reserva.relevo_max_s (0014)
+    consulta_relevo: int | None = None  # la consulta del HAY_CITA (su sesion_reserva, si la hay)
     pausada: bool = False  # error de configuración: hasta el próximo aviso
 
 
@@ -133,6 +135,46 @@ def cerrar(estado: EstadoBusqueda) -> None:
             estado.sesion = None
     estado.salida = None
     estado.salida_desde = None
+
+
+def liberar(
+    conn: psycopg.Connection,
+    objetivo: Objetivo,
+    estado: EstadoBusqueda,
+    plazo_s: float,
+    notificar: Notificar = avisos.enviar,
+) -> str:
+    """Plazo de la persona agotado tras HAY_CITA (`reserva.relevo_max_s`, 0014).
+
+    Cierra el navegador. Si la reserva había empezado y seguía abierta, la persona pudo
+    terminarla a mano: se cierra sin resultado y se pausan las búsquedas del titular (para
+    no reservar dos veces). Si no, la búsqueda vuelve a vigilarse. Devuelve el aviso."""
+    minutos = round(plazo_s / 60)
+    cid = estado.consulta_relevo
+    if cid is not None and citas.cerrar_por_plazo(conn, cid):
+        if objetivo.titular is not None:
+            busquedas.desactivar(conn, alias=objetivo.titular, origen="reserva")
+        else:
+            busquedas.desactivar(conn, objetivo.nombre, origen="reserva")
+        titulo = f"PLAZO AGOTADO · {objetivo.nombre} · revisa"
+        aviso = (
+            f"Sesión de la reserva cerrada tras {minutos} min. Las búsquedas del titular quedan "
+            "en pausa: revisa si hay cita y reactívalas cuando lo sepas."
+        )
+    else:
+        titulo = f"PLAZO AGOTADO · {objetivo.nombre}"
+        aviso = (
+            f"Sesión del HAY_CITA cerrada tras {minutos} min; vuelvo a vigilar {objetivo.nombre}. "
+            "Si reservaste tú, pausa la búsqueda."
+        )
+    log.warning("%s: %s", objetivo.nombre, aviso)
+    # Antes de cerrar: el aviso se comprueba con el NIE y el nombre que guarda la sesión.
+    _notificar(notificar, estado, titulo, aviso, 4, avisos.CITA)
+    cerrar(estado)
+    estado.en_manos_de_persona = False
+    estado.en_manos_desde = None
+    estado.consulta_relevo = None
+    return aviso
 
 
 def directorio_capturas() -> Path:
@@ -284,12 +326,14 @@ def ejecutar(
         breaker.cerrar(conn)
     if r.estado == cl.HAY_CITA:
         estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
+        estado.consulta_relevo = cid
         log.warning("%s: HAY_CITA (%s)", objetivo.nombre, ", ".join(r.ofertas))
         aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, cid, r, dir_html, notificar)
         if resultado_reserva is None:  # no se intentó reservar: la sesión queda para la persona
             _notificar(
                 notificar, estado, f"HAY CITA · {objetivo.nombre}",
-                (aviso or "Reserva automática desactivada") + ". Sesión abierta: termina tú.",
+                (aviso or "Reserva automática desactivada")
+                + f". Sesión abierta: termina tú (tienes {round(params.reserva_relevo_max_s / 60)} min).",
                 5, avisos.CITA, abrir=True,
             )
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":

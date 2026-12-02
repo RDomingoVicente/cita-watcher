@@ -40,7 +40,9 @@ Antes de cualquier cambio, leer:
   móvil el 28/11/2026. Si nadie escribe el CAPTCHA en 5 min: sesión cerrada, reserva
   `cancelada`, aviso «CITA PERDIDA» y la búsqueda sigue vigilándose. Zona calculada con
   la escala de la huella (fallaba con escala 1,25: 27/11/2026); si ICP rechaza el
-  CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO» (sin ver en real). «CITA PERDIDA» verificada en real el
+  CAPTCHA, se mide de nuevo y se avisa «CAPTCHA INCORRECTO» (sin ver en real). Cualquier otra
+  sesión que quede para la persona se cierra a los 30 min (`reserva.relevo_max_s`, 0014) con
+  aviso «PLAZO AGOTADO». «CITA PERDIDA» verificada en real el
   28/11/2026.
 - **Motor en el NAS** (docs/tareas/etapa-1-nas.md, 30/11/2026), con A–D en `main` y los
   tests en verde:

@@ -195,6 +195,7 @@ def test_hay_cita_guarda_ofertas_y_html_y_deja_la_sesion(
     b = Banco(conn, [resultado(cl.HAY_CITA, ofertas=["CNP Burgos"], html={"acCitar": "<html>ofuscado</html>"})])
     c = b.consulta()
     assert c.estado == cl.HAY_CITA and b.estado.en_manos_de_persona
+    assert b.estado.consulta_relevo == c.consulta_id  # para cerrarla al agotarse el plazo (0014)
     assert b.sesion.abierta and b.sesion.cierres == 0  # se queda para la persona
     assert conn.execute("SELECT oficina FROM cita_ofertada").fetchall() == [("CNP Burgos",)]
     assert c.html_ref and Path(c.html_ref, "acCitar.html").read_text(encoding="utf-8") == "<html>ofuscado</html>"

@@ -317,6 +317,7 @@ Sin datos personales; la búsqueda se identifica por su nombre.
 | Topic | Cuándo | Prioridad | Título | Cuerpo y acciones |
 |---|---|---|---|---|
 | `cita` | `HAY_CITA` | 5 | `HAY CITA · <búsqueda>` | Oficinas o fechas visibles, «Sesión abierta hasta HH:MM»; captura adjunta (recortada a la zona de resultados); acción `view` «Abrir sesión» → `NOVNC_URL` |
+| `cita` | Plazo de la persona agotado tras `HAY_CITA` (`reserva.relevo_max_s`, 0014) | 4 | `PLAZO AGOTADO · <búsqueda>` (`· revisa` si la reserva había empezado) | Sesión cerrada; vuelve a vigilar, o búsquedas del titular en pausa |
 | `cita` | Confirmación detectada | 3 | `Cita confirmada · <búsqueda>` | Fecha, hora, oficina y localizador |
 | `cita-estado` | Breaker abierto o cerrado | 4 / 2 | `ICP bloqueado` / `ICP de nuevo accesible` | Causa, `support_id`, próxima consulta |
 | `cita-estado` | `PREVIA_FALLIDA` (nuevo/resuelto) | 4 / 2 | `Salida no verificada` / `Salida verificada` | IP y ASN obtenidos |

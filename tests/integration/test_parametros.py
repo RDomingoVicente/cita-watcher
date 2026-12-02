@@ -30,6 +30,7 @@ def test_valores_sembrados(conn: psycopg.Connection) -> None:
     assert p.icp_espera_challenge_s == 30  # 0010
     assert p.breaker_memoria_s == 21600  # 0011
     assert p.sesion_repetir_sin_aceptar is False  # 0012: nace apagado (no verificado)
+    assert p.reserva_relevo_max_s == 1800  # 0014: 30 min para la persona tras HAY_CITA
     lunes = datetime(2026, 11, 23, 8, 0, tzinfo=MADRID)
     assert planificador.franja_actual(lunes, p.franjas, p.por_defecto).nombre == "caliente"
     assert intervalo.minimo(conn) == timedelta(seconds=20)
