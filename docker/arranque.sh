@@ -56,7 +56,9 @@ if [ -n "${VNC_PASSWORD:-}" ]; then
   cat >"$PROGRAMAS/vnc.conf" <<EOF
 ; Generado por arranque.sh (hay VNC_PASSWORD). No editar.
 [program:x11vnc]
-command=x11vnc -display :99 -rfbauth $PASSFILE -localhost -rfbport 5900 -forever -shared -quiet
+; Espera (hasta 30 s) a que Xvfb cree el display :99: si no, x11vnc sale con error al
+; arrancar el contenedor y supervisord lo reintenta (visto en el NAS el 02/12/2026).
+command=sh -c 'for i in \$(seq 1 150); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.2; done; exec x11vnc -display :99 -rfbauth $PASSFILE -localhost -rfbport 5900 -forever -shared -quiet'
 priority=20
 autorestart=true
 startsecs=2

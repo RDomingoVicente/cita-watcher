@@ -87,6 +87,7 @@ def test_vnc_conf_es_valido_para_supervisord(tmp_path: Path) -> None:
     c.read(tmp_path / "supervisor.d" / "vnc.conf", encoding="utf-8")
     assert set(c.sections()) == {"program:x11vnc", "program:websockify"}
     assert int(c["program:x11vnc"]["priority"]) < int(c["program:websockify"]["priority"])
+    assert "/tmp/.X11-unix/X99" in c["program:x11vnc"]["command"]  # espera a Xvfb (02/12/2026)
     assert "6080 localhost:5900" in c["program:websockify"]["command"]
 
 

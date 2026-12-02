@@ -10,7 +10,7 @@ Quien la usa decide cuándo cerrarla (recorrido.py): ante cualquier error, al ll
 `sesion.max_consultas` o `sesion.max_s` (tabla `parametro`), o al salir de la ventana de
 actividad. Tras HAY_CITA no se vuelve a consultar: se deja a la persona. En la variante
 de acCitar sin «Aceptar» (01/12/2026): con `repetir_sin_aceptar` (parámetro
-sesion.repetir_sin_aceptar, 0012; v0.3.5, NO VERIFICADO) la siguiente consulta vuelve a
+sesion.repetir_sin_aceptar, 0012; v0.3.5, verificado en el NAS el 02/12/2026) la siguiente consulta vuelve a
 index.html en la misma pestaña; sin él, la sesión queda agotada (`repetible`) y la
 siguiente abre otra. F5 limita los navegadores nuevos por IP, no las consultas de uno ya
 abierto (01/12/2026): reutilizar la sesión es lo que lo evita.
