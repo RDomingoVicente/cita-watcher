@@ -39,12 +39,12 @@ class NuevaBusqueda(ConSesion):
         self.creadas.append("cms-nueva")
         r = self.client.post(URL, {"cliente": datos.ALIAS_2, "perfil": "burgos-huella-tie", "nombre": "cms-nueva"})
         self.assertEqual(r.status_code, 303)
-        self.assertEqual(r["Location"], "/?busqueda=cms-nueva")
+        self.assertEqual(r["Location"], "/busquedas/cms-nueva/horario")  # 2b: a definir su ventana
         self.assertEqual(busqueda("cms-nueva"), (False, "burgos-huella-tie"))
         self.assertEqual(eventos("cms-nueva"), [("alta", "cms")])
         r = self.client.get(r["Location"])
-        self.assertContains(r, "creada, inactiva y sin horario")
-        self.assertEqual(r.context["seleccion"].nombre, "cms-nueva")
+        self.assertContains(r, "creada, inactiva y sin horario: define su ventana")
+        self.assertContains(r, "Sin ventana")
 
     def test_alta_sin_nombre_usa_el_sugerido(self) -> None:
         sugerido = servicios.nombre_sugerido("badajoz-huella-tie", datos.ALIAS_2)

@@ -158,22 +158,22 @@ def orden_busqueda_desactivar(args: argparse.Namespace) -> int:
 
 
 def orden_busqueda_horario(args: argparse.Namespace) -> int:
-    valores = (args.dias, args.desde, args.hasta, args.intervalo, args.jitter)
+    valores = (args.dias, args.desde, args.hasta)
     if args.cancelar_programado:
-        if any(v is not None for v in valores) or args.efectivo:
+        if any(v is not None for v in (*valores, args.intervalo, args.jitter)) or args.efectivo:
             raise ErrorUsuario("--cancelar-programado no admite otras opciones")
         with _conectar_al_dia() as conn:
             desde = horarios.cancelar_programado(conn, args.nombre)
         print(f"cancelado el horario programado desde {local(desde)} de {args.nombre}")
         return 0
     if any(v is None for v in valores):
-        raise ErrorUsuario("faltan opciones: --dias, --desde, --hasta, --intervalo y --jitter")
+        raise ErrorUsuario("faltan opciones: --dias, --desde y --hasta")
     horario = horarios.Horario(
         dias=horarios.analizar_dias(args.dias),
         desde=horarios.analizar_hora(args.desde, "--desde"),
         hasta=horarios.analizar_hora(args.hasta, "--hasta"),
-        intervalo_min=args.intervalo,
-        jitter_min=args.jitter,
+        intervalo_min=horarios.INTERVALO_LEGADO if args.intervalo is None else args.intervalo,
+        jitter_min=horarios.JITTER_LEGADO if args.jitter is None else args.jitter,
     )
     efectivo = instante_local(args.efectivo) if args.efectivo else None
     for aviso in horario.avisos:
@@ -375,8 +375,8 @@ def construir_parser() -> argparse.ArgumentParser:
     hor.add_argument("--dias", help="ISO 1-7: 1-5, 1,3,5, 6-7")
     hor.add_argument("--desde", help="HH:MM, hora de Madrid")
     hor.add_argument("--hasta", help="HH:MM, hora de Madrid")
-    hor.add_argument("--intervalo", type=int, help="minutos (mínimo 5)")
-    hor.add_argument("--jitter", type=int, help="minutos (menor que el intervalo)")
+    hor.add_argument("--intervalo", type=int, help="legado, opcional: ya no se usa (minutos, mínimo 5)")
+    hor.add_argument("--jitter", type=int, help="legado, opcional: ya no se usa (menor que el intervalo)")
     hor.add_argument("--efectivo", metavar='"AAAA-MM-DD HH:MM"', help="programarlo (hora de Madrid); por defecto, ahora")
     hor.add_argument("--cancelar-programado", action="store_true", help="borra el horario futuro que no llegó a regir")
     hor.set_defaults(func=orden_busqueda_horario)

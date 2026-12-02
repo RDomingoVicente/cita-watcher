@@ -2,7 +2,7 @@
 # CMS en local (etapa 2), contra el PostgreSQL de pruebas del HP (cita-prueba-pg).
 #
 #   herramientas/cms.sh construir   imágenes cita-cms:test y cita-cms:dev (cms/Dockerfile)
-#   herramientas/cms.sh base        crea la base cita_cms_dev: migraciones + datos ficticios
+#   herramientas/cms.sh base        crea la base cita_cms_dev (migraciones + datos ficticios); si ya existe, la migra
 #   herramientas/cms.sh test        tests del CMS (base temporal test_cita_cms_dev)
 #   herramientas/cms.sh arrancar    CMS en http://127.0.0.1:8424/ (pide la contraseña)
 #   herramientas/cms.sh arrancar --tailscale
@@ -68,8 +68,19 @@ case "${1:-}" in
     docker build --load -f cms/Dockerfile -t cita-cms:dev . ;;
   base)
     servidor
-    docker exec $BD_CONTENEDOR psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$BD'" | grep -q 1 \
-      && { echo "la base $BD ya existe (herramientas/cms.sh borrar para empezar de cero)"; exit 0; }
+    if docker exec $BD_CONTENEDOR psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$BD'" | grep -q 1; then
+      # Ya existe: solo las migraciones pendientes (las de cada fase); los datos se quedan.
+      contenedor cita-cms:test python -c "
+import psycopg
+from cita_watcher import db
+with psycopg.connect(autocommit=True) as c:
+    hechas = db.migrar(c)
+    db.configurar_rol(c, db.ROL_CMS, '$PASSWORD_ROL')
+print('la base $BD ya existía; migraciones aplicadas ahora:', ', '.join(hechas) or 'ninguna')
+print('(herramientas/cms.sh borrar para empezar de cero)')
+"
+      exit 0
+    fi
     docker exec $BD_CONTENEDOR psql -U postgres -c "CREATE DATABASE $BD" >/dev/null
     contenedor cita-cms:test python -c "
 import psycopg

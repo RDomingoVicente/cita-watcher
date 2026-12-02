@@ -7,8 +7,9 @@ cita_busquedas que escucha `vigilar`). El CMS no escribe SQL propio ni habla con
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
-from cita_watcher.datos import busquedas
+from cita_watcher.datos import busquedas, horarios
 
 from panel.bd import conectar
 
@@ -31,6 +32,18 @@ def activar(nombre: str) -> busquedas.Resultado:
 def pausar(nombre: str) -> busquedas.Resultado:
     with conectar() as conn:
         return busquedas.desactivar(conn, nombre, origen=ORIGEN)
+
+
+def establecer_horario(nombre: str, horario: horarios.Horario, efectivo: datetime | None) -> datetime:
+    """Ventana nueva desde ahora o programada (fase 2b). Devuelve el instante efectivo."""
+    with conectar() as conn:
+        return horarios.establecer(conn, nombre, horario, efectivo)
+
+
+def cancelar_programado(nombre: str) -> datetime:
+    """Borra la ventana programada que no llegó a regir. Devuelve desde cuándo iba a regir."""
+    with conectar() as conn:
+        return horarios.cancelar_programado(conn, nombre)
 
 
 def nombre_sugerido(perfil: str, alias: str) -> str:

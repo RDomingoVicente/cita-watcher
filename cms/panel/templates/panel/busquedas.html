@@ -47,11 +47,7 @@
           {% elif f.estado == "pausada" %}
             <form method="post" action="{% url 'panel:activar' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Activar</button></form>
           {% endif %}
-          {% if f.estado == "sin_horario" %}
-            <button type="button" class="mod" disabled aria-describedby="nota-horario">Definir horario</button>
-          {% else %}
-            <button type="button" class="mod" disabled aria-describedby="nota-horario">Horario</button>
-          {% endif %}
+          <a class="mod" href="{% url 'panel:horario' f.nombre %}">{% if f.estado == "sin_horario" %}Definir horario{% else %}Horario{% endif %}</a>
           </div>
         </td>
       </tr>
@@ -63,7 +59,6 @@
   <p class="vacio">{% if filtros.0.n %}Ninguna búsqueda con este estado.{% else %}Todavía no hay búsquedas: crea la primera con «Nueva búsqueda».{% endif %}</p>
   {% endif %}
   <div class="pie-tabla pie-busquedas">
-    <p id="nota-horario" class="k">El horario de cada búsqueda se define por ahora con la CLI (<span class="m">busqueda horario &lt;nombre&gt;</span>); su pantalla llega en la fase 2b.</p>
     {% include "panel/_paginacion.html" with p=paginacion %}
   </div>
 </section>

@@ -1,0 +1,168 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Horario de {{ p.nombre }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{{ url_volver }}">‹ Búsquedas</a></p>
+
+<div class="resumen indicadores tres">
+  <div class="pn indicador">
+    <p class="k">Ventana vigente</p>
+    {% if p.vigente %}
+      <p class="big m">{{ p.vigente.ventana }}</p>
+      <p class="sub m">desde {{ p.vigente.desde|fecha_corta }}</p>
+    {% else %}
+      <p class="big m aviso">Sin ventana</p>
+      <p class="sub">{% if p.programado %}rige la programada a partir de su fecha{% else %}no se consulta; no se puede activar{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="pn indicador">
+    <p class="k">Consultas con esta ventana</p>
+    <p class="big m">{% if p.vigente %}{{ p.vigente.consultas|miles }}{% else %}—{% endif %}</p>
+    <p class="sub m">{% if p.vigente %}{{ p.vigente.hay_cita }} HAY_CITA{% else %}&nbsp;{% endif %}</p>
+  </div>
+  <div class="pn indicador">
+    <p class="k">Cambio programado</p>
+    {% if p.programado %}
+      <p class="big m">{{ p.programado.ventana }}</p>
+      <p class="sub m">desde {{ p.programado.desde|fecha_corta }}</p>
+      <form method="post" action="{% url 'panel:cancelar_programado' p.nombre %}" class="accion-indicador">{% csrf_token %}
+        <button type="submit" class="del">Cancelar programado</button>
+      </form>
+    {% else %}
+      <p class="big m tenue">Ninguno</p>
+      <p class="sub">&nbsp;</p>
+    {% endif %}
+  </div>
+</div>
+
+<section class="pn" aria-labelledby="titulo-franjas">
+  <div class="ph"><h2 id="titulo-franjas" class="pt">La ventana sobre las franjas globales</h2></div>
+  <div class="relleno">
+    {% if not p.franjas_ok %}
+    <div class="banner aviso">{% icono "aviso" 16 %}<p>No se pueden leer las franjas (parámetro <span class="m">frecuencia.franjas</span>): solo se marca la ventana.</p></div>
+    {% endif %}
+    <div class="grupos-ventana">
+      {% for g in p.grupos %}
+      <div class="grupo-ventana">
+        <p class="m dias-grupo">{{ g.dias }}</p>
+        <svg class="barra-franjas" width="100%" height="52" role="img" aria-label="{{ g.resumen }}">
+          {% for t in g.tramos %}<rect class="{{ t.clase }}" x="{{ t.x }}" y="0" width="{{ t.w }}" height="28"><title>{{ t.nombre }} · {{ t.horas }}{% if t.cadencia %} · {{ t.cadencia }}{% endif %}</title></rect>{% endfor %}
+          {% for t in g.tramos %}{% if t.con_nombre %}<text class="nombre-tramo {{ t.clase }}" x="{{ t.centro }}" y="18" text-anchor="middle">{{ t.nombre_corto }}</text>{% endif %}{% endfor %}
+          {% for x, texto, ancla, tipo in g.marcas %}<line x1="{{ x }}" x2="{{ x }}" y1="28" y2="34"/><text class="hora {{ tipo }}" x="{{ x }}" y="48" text-anchor="{{ ancla }}">{{ texto }}</text>{% endfor %}
+        </svg>
+      </div>
+      {% endfor %}
+    </div>
+    <ul class="leyenda">
+      {% for clase, nombre in p.leyenda %}<li><span class="muestra {{ clase }}"></span>{{ nombre }}</li>{% endfor %}
+      <li><span class="muestra fuera"></span>fuera de la ventana: no se consulta</li>
+    </ul>
+    {% if p.vigente %}
+    <div class="tabla-desplazable">
+    <table class="tramos tarjetas">
+      <thead><tr><th scope="col">Días</th><th scope="col">Desde–hasta</th><th scope="col">Franja</th><th scope="col">Cadencia</th></tr></thead>
+      <tbody>
+        {% for g in p.grupos %}{% for t in g.tramos %}{% if t.clase != "fuera" %}
+        <tr>
+          <td data-etiqueta="Días" class="m">{{ g.dias }}</td>
+          <td data-etiqueta="Desde–hasta" class="m">{{ t.horas }}</td>
+          <td data-etiqueta="Franja"><span class="muestra {{ t.clase }}"></span> {{ t.nombre }}</td>
+          <td data-etiqueta="Cadencia" class="m">{{ t.cadencia|default:"—" }}</td>
+        </tr>
+        {% endif %}{% endfor %}{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+    <p class="k">La cadencia de cada tramo la marcan las franjas (parámetro <span class="m">frecuencia.franjas</span>, que es global); la ventana solo dice cuándo se vigila esta búsqueda. Hora de Madrid; fuera de la ventana no se consulta.</p>
+  </div>
+</section>
+
+<div class="formulario-ancho">
+<form method="post" class="pn" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h2 class="pt">Nueva ventana</h2></div>
+  <div class="relleno">
+    {% if errores or general %}
+    <div class="banner error" role="alert" id="errores">{% icono "error" 16 %}
+      <div>
+        <p>{% if general %}{{ general }}{% else %}Revisa estos campos:{% endif %}</p>
+        {% if errores %}<ul class="lista-errores">
+          {% if errores.dias %}<li><a href="#dias">Días: {{ errores.dias }}</a></li>{% endif %}
+          {% if errores.desde %}<li><a href="#desde">Desde: {{ errores.desde }}</a></li>{% endif %}
+          {% if errores.hasta %}<li><a href="#hasta">Hasta: {{ errores.hasta }}</a></li>{% endif %}
+          {% if errores.cuando %}<li><a href="#cuando">Programar: {{ errores.cuando }}</a></li>{% endif %}
+        </ul>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <fieldset id="dias" class="grupo"{% if errores.dias %} aria-describedby="error-dias"{% endif %}>
+      <legend class="k">Días</legend>
+      <div class="dias-semana">
+        {% for valor, letra, nombre_dia in dias_formulario %}
+        <label class="opcion dia" title="{{ nombre_dia }}"><input type="checkbox" name="dias" value="{{ valor }}"{% if valor|stringformat:"d" in valores.dias %} checked{% endif %}><span class="m">{{ letra }}</span><span class="solo-lector">{{ nombre_dia }}</span></label>
+        {% endfor %}
+      </div>
+      {% if errores.dias %}<p class="error-campo" id="error-dias">{{ errores.dias }}</p>{% endif %}
+    </fieldset>
+
+    <div class="horas">
+      <div class="campo">
+        <label for="desde" class="k">Desde</label>
+        <input id="desde" name="desde" type="time" step="60" class="inp corto" value="{{ valores.desde }}"{% if errores.desde %} aria-invalid="true" aria-describedby="error-desde"{% endif %}>
+        {% if errores.desde %}<p class="error-campo" id="error-desde">{{ errores.desde }}</p>{% endif %}
+      </div>
+      <div class="campo">
+        <label for="hasta" class="k">Hasta</label>
+        <input id="hasta" name="hasta" type="time" step="60" class="inp corto" value="{{ valores.hasta }}"{% if errores.hasta %} aria-invalid="true" aria-describedby="error-hasta"{% endif %}>
+        {% if errores.hasta %}<p class="error-campo" id="error-hasta">{{ errores.hasta }}</p>{% endif %}
+      </div>
+    </div>
+    <p class="k">Hora de Madrid. La ventana no cruza la medianoche: como mucho, 00:00–23:59.</p>
+
+    <fieldset class="grupo">
+      <legend class="k">Efectiva</legend>
+      <div class="opciones">
+        <label class="opcion"><input type="radio" name="efectiva" value="ahora"{% if valores.efectiva != "programar" %} checked{% endif %}><span>Ahora</span></label>
+        <label class="opcion"><input type="radio" name="efectiva" value="programar"{% if valores.efectiva == "programar" %} checked{% endif %}><span>Programar</span></label>
+      </div>
+      <div class="campo">
+        <label for="cuando" class="k">Fecha y hora (si programas)</label>
+        <input id="cuando" name="cuando" type="datetime-local" class="inp medio" min="{{ minimo_cuando }}" value="{{ valores.cuando }}"{% if errores.cuando %} aria-invalid="true" aria-describedby="error-cuando"{% endif %}>
+        {% if errores.cuando %}<p class="error-campo" id="error-cuando">{{ errores.cuando }}</p>{% endif %}
+      </div>
+    </fieldset>
+    <p class="k">{% if p.vigente %}La ventana vigente ({{ p.vigente.ventana }}) se cierra en el instante efectivo y la nueva rige desde entonces; queda en el historial.{% else %}La búsqueda no tiene ventana vigente: la nueva rige desde el instante efectivo.{% endif %} Solo puede haber un cambio programado a la vez.</p>
+  </div>
+  <div class="ph pie-formulario">
+    <a class="lk" href="{{ url_volver }}">Cancelar</a>
+    <button type="submit" class="btn boton-corto"{% if p.programado %} disabled aria-describedby="nota-programado"{% endif %}>Guardar ventana</button>
+  </div>
+  {% if p.programado %}<p class="k relleno-pie" id="nota-programado">Hay un cambio programado: cancélalo antes de guardar otra ventana.</p>{% endif %}
+</form>
+</div>
+
+<section class="pn" aria-labelledby="titulo-historial">
+  <div class="ph"><h2 id="titulo-historial" class="pt">Historial</h2></div>
+  {% if p.historial %}
+  <div class="tabla-desplazable">
+  <table class="horarios tarjetas">
+    <thead><tr><th scope="col">Vigencia</th><th scope="col">Días</th><th scope="col">Ventana</th><th scope="col" class="r">Consultas</th></tr></thead>
+    <tbody>
+      {% for v in p.historial %}
+      <tr{% if v.estado == "vigente" %} class="sel"{% endif %}>
+        <td data-etiqueta="Vigencia" class="m">{{ v.desde|fecha_corta }} → {% if v.estado == "vigente" %}<span class="tag activa">VIGENTE</span>{% elif v.estado == "programado" %}<span class="tag sin-horario">PROGRAMADA</span>{% else %}{{ v.hasta|fecha_corta }}{% endif %}</td>
+        <td data-etiqueta="Días" class="m">{{ v.dias }}</td>
+        <td data-etiqueta="Ventana" class="m">{{ v.horas }}</td>
+        <td data-etiqueta="Consultas" class="m r">{{ v.consultas|miles }}{% if v.hay_cita %} <span class="verde">· {{ v.hay_cita }} HAY_CITA</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Todavía no tiene ninguna ventana.</p>
+  {% endif %}
+</section>
+{% endblock %}

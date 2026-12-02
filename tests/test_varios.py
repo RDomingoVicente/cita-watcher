@@ -41,6 +41,7 @@ def test_repr_de_datos_titular_no_muestra_datos() -> None:
     [
         ["busqueda", "horario", "b", "--dias", "1-5", "--desde", "08:00"],
         ["busqueda", "horario", "b", "--cancelar-programado", "--dias", "1-5"],
+        ["busqueda", "horario", "b", "--cancelar-programado", "--intervalo", "10"],
         ["busqueda", "horario", "b", "--dias", "9", "--desde", "08:00", "--hasta", "14:00",
          "--intervalo", "10", "--jitter", "2"],
         ["busqueda", "horario", "b", "--dias", "1", "--desde", "08:00", "--hasta", "14:00",

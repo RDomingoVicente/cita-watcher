@@ -105,7 +105,10 @@ LECTURA_CMS = {
     "cita_ofertada", "breaker_evento", "parametro", "aviso_problema", "icp_recorrido",
     "pais_icp", "v_consulta", "v_consulta_dia",
 }
-ESCRITURA_CMS = {"busqueda": {"INSERT"}, "busqueda_evento": {"INSERT"}}
+ESCRITURA_CMS = {
+    "busqueda": {"INSERT"}, "busqueda_evento": {"INSERT"},
+    "busqueda_horario": {"INSERT", "DELETE"},  # 0016 (2b)
+}
 
 
 def test_cita_cms_permisos_justos(conn: psycopg.Connection) -> None:
@@ -147,6 +150,15 @@ def test_cita_cms_permisos_justos(conn: psycopg.Connection) -> None:
         )
     }
     assert actualizables == {"activa"}
+    assert {
+        c for (c,) in conn.execute(
+            """
+            SELECT a.attname FROM pg_attribute a
+            WHERE a.attrelid = 'busqueda_horario'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+              AND has_column_privilege('cita_cms', 'busqueda_horario'::regclass, a.attname, 'UPDATE')
+            """
+        )
+    } == {"vigencia"}  # 0016: cerrar la vigente
     assert conn.execute("SELECT has_schema_privilege('cita_cms', 'cms', 'CREATE')").fetchone() == (True,)
     assert conn.execute("SELECT has_schema_privilege('cita_cms', 'public', 'CREATE')").fetchone() == (False,)
     assert conn.execute("SELECT has_schema_privilege('cita_ro', 'cms', 'USAGE')").fetchone() == (False,)
@@ -159,7 +171,12 @@ def test_cita_cms_con_login_usa_las_funciones_de_datos(conn: psycopg.Connection,
     with psycopg.connect(dbname=entorno, user="cita_cms", password="cms-de-pruebas", autocommit=True) as cms:
         assert cms.execute("SHOW search_path").fetchone() == ("cms, public",)
         busquedas.alta(cms, "cms-prueba", "burgos-huella-tie", "cms-tf", origen="cms")
-        horarios.establecer(conn, "cms-prueba", horarios.Horario((1, 2, 3, 4, 5), time(8), time(14), 15, 5))
+        # 0016: ventana nueva, programada y cancelada, con el rol del CMS.
+        horarios.establecer(cms, "cms-prueba", horarios.Horario((1, 2, 3, 4, 5), time(8), time(14)))
+        futuro = cms.execute("SELECT now() + interval '1 day'").fetchone()[0]  # type: ignore[index]
+        horarios.establecer(cms, "cms-prueba", horarios.Horario((6, 7), time(9), time(13)), futuro)
+        horarios.cancelar_programado(cms, "cms-prueba")
+        assert [f.estado for f in horarios.historial(cms, "cms-prueba")] == ["vigente"]
         assert busquedas.activar(cms, "cms-prueba", origen="cms").cambiadas == ["cms-prueba"]
         assert busquedas.desactivar(cms, "cms-prueba", origen="cms").cambiadas == ["cms-prueba"]
         assert cms.execute("SELECT alias FROM titular").fetchall() == [("cms-tf",)]
@@ -170,6 +187,7 @@ def test_cita_cms_con_login_usa_las_funciones_de_datos(conn: psycopg.Connection,
             "SELECT * FROM titular",
             "INSERT INTO consulta (busqueda_id, inicio, estado) VALUES (1, now(), 'SIN_CITA')",
             "UPDATE busqueda SET perfil = 'otro'",
+            "UPDATE busqueda_horario SET desde = '00:00'",
             "DELETE FROM busqueda",
             "CREATE TABLE public.intrusa (id integer)",
         ):

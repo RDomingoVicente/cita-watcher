@@ -93,10 +93,13 @@ def crear(conn: psycopg.Connection) -> None:
 def _consulta(conn: psycopg.Connection, busqueda: str, hace: str, estado: str, paso: str, mensaje: str | None) -> None:
     conn.execute(
         """
-        INSERT INTO consulta (busqueda_id, inicio, fin, estado, paso_alcanzado, mensaje, asn)
-        SELECT id, now() - %(hace)s::interval, now() - %(hace)s::interval + interval '25 seconds',
+        INSERT INTO consulta (busqueda_id, horario_id, inicio, fin, estado, paso_alcanzado, mensaje, asn)
+        SELECT b.id, h.id, now() - %(hace)s::interval, now() - %(hace)s::interval + interval '25 seconds',
                %(estado)s, %(paso)s, %(mensaje)s, 3352
-        FROM busqueda WHERE nombre = %(b)s
+        FROM busqueda b
+        -- La ventana vigente (en los datos ficticios nace ahora, después de sus consultas).
+        LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND upper_inf(h.vigencia)
+        WHERE b.nombre = %(b)s
         """,
         {"hace": hace, "estado": estado, "paso": paso, "mensaje": mensaje, "b": busqueda},
     )

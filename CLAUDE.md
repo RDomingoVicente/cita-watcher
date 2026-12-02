@@ -61,10 +61,10 @@ Antes de cualquier cambio, leer:
     de `vigilar`, ≈ 08/12), 6 (reinicio del NAS, aplazado) y el relevo del CAPTCHA desde
     el NAS antes de `reserva.automatica = true`.
 - **Etapa 2, CMS** (docs/tareas/etapa-2-cms.md y docs/cms-maquetas.md; plan aprobado el
-  01/12/2026). **2a** (base del CMS y búsquedas) implementada, pendiente de tests y
-  revisión: `cms/` (Django + uvicorn, rol `cita_cms`, migración 0013), desarrollo en local
-  con `herramientas/cms.sh`. Despliegue en el NAS después del 08/12, con la v0.4.0 del
-  motor (la 0013 obliga a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
+  01/12/2026). **2a** (base del CMS y búsquedas) hecha y en `main`: `cms/` (Django +
+  uvicorn, rol `cita_cms`, migración 0013), desarrollo en local con `herramientas/cms.sh`.
+  **2b** (horario de cada búsqueda, migración 0016) hecha y en `main`. Despliegue en el NAS después del 08/12, con la v0.4.0 del motor (las
+  migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).
 

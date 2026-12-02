@@ -16,12 +16,16 @@ PANTALLAS = [
     f"/busquedas/{datos.ACTIVA}/consultas", f"/busquedas/{datos.PAUSADA}/consultas?periodo=30d",
     "/busquedas/nueva", f"/busquedas/nueva?cliente={datos.ALIAS}",
     "/busquedas/no-existe/consultas", "/no-existe", "/salud",
+    f"/busquedas/{datos.ACTIVA}/horario", f"/busquedas/{datos.SIN_HORARIO}/horario", "/busquedas/no-existe/horario",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),
     ("/busquedas/nueva", {"cliente": datos.NIE, "perfil": datos.NOMBRE, "nombre": datos.ACTIVA}),
     (f"/busquedas/{datos.SIN_HORARIO}/activar", {}),
     ("/busquedas/no-existe/pausar", {}),
+    (f"/busquedas/{datos.ACTIVA}/horario", {"dias": [datos.NIE], "desde": datos.NOMBRE, "hasta": datos.MOVIL,
+                                            "efectiva": "programar", "cuando": datos.EMAIL}),
+    (f"/busquedas/{datos.SIN_HORARIO}/horario/cancelar", {}),
 ]
 
 

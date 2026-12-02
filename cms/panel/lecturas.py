@@ -365,3 +365,229 @@ def clientes(conn: psycopg.Connection) -> list[ClienteOpcion]:
 
 def ahora_madrid() -> datetime:
     return datetime.now(MADRID)
+
+
+# --- Horario de una búsqueda (fase 2b, §6.3) -----------------------------------------------
+
+DIAS_NOMBRE = {1: "lunes", 2: "martes", 3: "miércoles", 4: "jueves", 5: "viernes", 6: "sábado", 7: "domingo"}
+FIN_DIA = 24 * 60
+ANCHO_NOMBRE = 80  # minutos: tramo con sitio para su nombre dentro de la barra…
+ANCHO_LETRA = 14  # …y al menos esto por letra (02/12/2026: con 10, «templada» se salía)
+SEPARACION_MARCAS = 45  # minutos: dos horas del eje más juntas se solapan; se salta la segunda
+# Color de cada franja en la barra (cita.css, colores de la maqueta). Otro nombre: «otra».
+CLASES_FRANJA = ("caliente", "templada", "valle")
+
+
+@dataclass(frozen=True)
+class FilaVentana:
+    id: int
+    desde: datetime
+    hasta: datetime | None
+    estado: str  # vigente | programado | histórico
+    horario: Horario
+    consultas: int
+    hay_cita: int
+
+    @property
+    def ventana(self) -> str:
+        return describir_ventana(self.horario)
+
+    @property
+    def dias(self) -> str:
+        return describir_dias(self.horario.dias)
+
+    @property
+    def horas(self) -> str:
+        return f"{self.horario.desde:%H:%M}–{self.horario.hasta:%H:%M}"
+
+
+@dataclass(frozen=True)
+class Tramo:
+    """Un tramo de un día, al minuto: dentro de la ventana con su franja, o fuera."""
+
+    desde: int  # minuto del día (hora de Madrid), incluido
+    hasta: int  # excluido
+    clase: str  # caliente | templada | valle | otra | defecto | ventana | fuera
+    nombre: str  # «caliente», «templada (por defecto)», «fuera de la ventana»
+    cadencia: str  # «cada 5–8 min»; vacío fuera de la ventana o sin franjas
+
+    @property
+    def ancho(self) -> int:
+        return self.hasta - self.desde
+
+    @property
+    def horas(self) -> str:
+        return f"{_hhmm(self.desde)}–{_hhmm(self.hasta)}"
+
+    @property
+    def nombre_corto(self) -> str:
+        """Dentro de la barra, sin «(por defecto)» (la tabla y el title lo dicen)."""
+        return self.nombre.split(" (")[0]
+
+    @property
+    def con_nombre(self) -> bool:
+        return self.clase != "fuera" and self.ancho >= max(ANCHO_NOMBRE, ANCHO_LETRA * len(self.nombre_corto))
+
+    # Posiciones en % para el SVG de la barra (texto: Django pondría coma decimal).
+    @property
+    def x(self) -> str:
+        return _pct(self.desde)
+
+    @property
+    def w(self) -> str:
+        return _pct(self.ancho)
+
+    @property
+    def centro(self) -> str:
+        return _pct(self.desde + self.ancho / 2)
+
+
+@dataclass(frozen=True)
+class GrupoVentana:
+    """Días con el mismo reparto de tramos (p. ej. L–V y S–D): una barra cada uno."""
+
+    dias: str  # «L–V»
+    tramos: list[Tramo]
+    marcas: list[tuple[str, str, str, str]]  # (x en %, «07:58», text-anchor, borde|intermedia)
+    resumen: str  # para lectores de pantalla
+
+
+@dataclass(frozen=True)
+class PantallaHorario:
+    nombre: str
+    activa: bool
+    vigente: FilaVentana | None
+    programado: FilaVentana | None
+    historial: list[FilaVentana]
+    grupos: list[GrupoVentana]
+    leyenda: list[tuple[str, str]]  # (clase, nombre de la franja)
+    franjas_ok: bool  # False si el parámetro de franjas no se puede leer
+
+
+def _clase_franja(franja: planificador.Franja, por_defecto: bool) -> str:
+    if franja.nombre in CLASES_FRANJA:
+        return franja.nombre
+    return "defecto" if por_defecto else "otra"
+
+
+def _pct(minutos: float) -> str:
+    return f"{100 * minutos / FIN_DIA:.3f}%"
+
+
+def _hhmm(minuto: int) -> str:
+    return f"{minuto // 60:02d}:{minuto % 60:02d}"
+
+
+def _cadencia(f: planificador.Franja) -> str:
+    if f.min_s % 60 == 0 and f.max_s % 60 == 0:
+        return f"cada {int(f.min_s // 60)}–{int(f.max_s // 60)} min"
+    return f"cada {int(f.min_s)}–{int(f.max_s)} s"
+
+
+def _tramos_dia(d: int, horario: Horario | None, params: parametros.Parametros | None) -> list[Tramo]:
+    """Tramos al minuto de un día: cortes en los bordes de la ventana y de cada franja."""
+    if horario is None or d not in horario.dias:
+        return [Tramo(0, FIN_DIA, "fuera", "fuera de la ventana", "")]
+    v_desde = horario.desde.hour * 60 + horario.desde.minute
+    v_hasta = horario.hasta.hour * 60 + horario.hasta.minute
+    if v_hasta == FIN_DIA - 1:  # 23:59 es «hasta el final del día» (sin un tramo de 1 min)
+        v_hasta = FIN_DIA
+    franjas = [f for f in params.franjas if d in f.dias] if params else []
+    cortes = sorted({0, FIN_DIA, v_desde, v_hasta, *(f.desde for f in franjas), *(f.hasta for f in franjas)})
+    tramos: list[Tramo] = []
+    for a, b in zip(cortes, cortes[1:]):
+        if not v_desde <= a < v_hasta:
+            t = Tramo(a, b, "fuera", "fuera de la ventana", "")
+        elif params is None:
+            t = Tramo(a, b, "ventana", "en la ventana", "")
+        else:
+            franja = next((f for f in franjas if f.desde <= a < f.hasta), None)
+            defecto = franja is None
+            franja = franja or params.por_defecto
+            nombre = f"{franja.nombre} (por defecto)" if defecto else franja.nombre
+            t = Tramo(a, b, _clase_franja(franja, defecto), nombre, _cadencia(franja))
+        if tramos and (tramos[-1].clase, tramos[-1].nombre) == (t.clase, t.nombre):
+            tramos[-1] = Tramo(tramos[-1].desde, b, t.clase, t.nombre, t.cadencia)
+        else:
+            tramos.append(t)
+    return tramos
+
+
+def _marcas(tramos: list[Tramo]) -> list[tuple[str, str, str, str]]:
+    """Horas bajo la barra: el principio, el final y cada cambio, sin solaparse."""
+    puntos = [0, *(t.desde for t in tramos[1:]), FIN_DIA]
+    elegidos: list[int] = []
+    for m in puntos:
+        if m in (0, FIN_DIA) or (m - elegidos[-1] >= SEPARACION_MARCAS and FIN_DIA - m >= SEPARACION_MARCAS):
+            elegidos.append(m)
+    return [
+        (_pct(m), _hhmm(m), "start" if m == 0 else "end" if m == FIN_DIA else "middle",
+         "borde" if m in (0, FIN_DIA) else "intermedia")  # en el móvil solo se escriben los bordes
+        for m in elegidos
+    ]
+
+
+def _grupos_ventana(
+    horario: Horario | None, params: parametros.Parametros | None
+) -> tuple[list[GrupoVentana], list[tuple[str, str]]]:
+    por_dia = {d: _tramos_dia(d, horario, params) for d in range(1, 8)}
+    grupos: list[tuple[list[int], list[Tramo]]] = []
+    for d, tramos in por_dia.items():
+        igual = next((g for g in grupos if g[1] == tramos), None)
+        if igual:
+            igual[0].append(d)
+        else:
+            grupos.append(([d], tramos))
+    leyenda: dict[str, str] = {}
+    for _, tramos in grupos:
+        for t in tramos:
+            if t.clase != "fuera":
+                leyenda.setdefault(t.clase, t.nombre)
+    orden = [*CLASES_FRANJA, "otra", "defecto", "ventana"]
+    resultado = [
+        GrupoVentana(
+            describir_dias(tuple(dias)), tramos, _marcas(tramos),
+            f"{describir_dias(tuple(dias))}: " + ", ".join(f"{t.nombre} {t.horas}" for t in tramos),
+        )
+        for dias, tramos in grupos
+    ]
+    return resultado, sorted(leyenda.items(), key=lambda kv: orden.index(kv[0]))
+
+
+def existe(conn: psycopg.Connection, nombre: str) -> bool:
+    return conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone() is not None
+
+
+def horario(conn: psycopg.Connection, nombre: str) -> PantallaHorario | None:
+    """Ventanas de una búsqueda (vigente, programada e historial) con sus consultas."""
+    fila = conn.execute("SELECT activa FROM busqueda WHERE nombre = %s", (nombre,)).fetchone()
+    if fila is None:
+        return None
+    ventanas = [
+        FilaVentana(f[0], f[1], f[2], f[3], Horario(tuple(f[4]), f[5], f[6], f[7], f[8]), f[9], f[10])
+        for f in conn.execute(
+            """
+            SELECT h.id, lower(h.vigencia), upper(h.vigencia),
+                   CASE WHEN lower(h.vigencia) > now() THEN 'programado'
+                        WHEN h.vigencia @> now() THEN 'vigente'
+                        ELSE 'histórico' END,
+                   h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min,
+                   count(c.id), count(c.id) FILTER (WHERE c.estado = 'HAY_CITA')
+            FROM busqueda b
+            JOIN busqueda_horario h ON h.busqueda_id = b.id
+            LEFT JOIN consulta c ON c.horario_id = h.id
+            WHERE b.nombre = %s
+            GROUP BY h.id
+            ORDER BY lower(h.vigencia) DESC
+            """,
+            (nombre,),
+        )
+    ]
+    vigente = next((v for v in ventanas if v.estado == "vigente"), None)
+    programado = next((v for v in ventanas if v.estado == "programado"), None)
+    try:
+        params = parametros.cargar(conn)
+    except ErrorConfiguracion:
+        params = None
+    grupos, leyenda = _grupos_ventana(vigente.horario if vigente else None, params)
+    return PantallaHorario(nombre, fila[0], vigente, programado, ventanas, grupos, leyenda, params is not None)

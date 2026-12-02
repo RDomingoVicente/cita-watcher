@@ -18,8 +18,9 @@ class Listado(ConSesion):
                          "PAUSADA", "SIN HORARIO", "burgos-huella-tie · 4010", "Burgos · cualquier oficina",
                          "L–D 00:00–23:59", "nunca consultada"):
             self.assertContains(r, esperado)
-        self.assertContains(r, "Definir horario")
-        self.assertContains(r, "se define por ahora con la CLI")
+        self.assertContains(r, f'href="/busquedas/{datos.SIN_HORARIO}/horario">Definir horario</a>', html=False)
+        self.assertContains(r, f'href="/busquedas/{datos.ACTIVA}/horario">Horario</a>', html=False)
+        self.assertNotContains(r, "con la CLI")
 
     def test_filtros_de_busqueda_con_recuento(self) -> None:
         r = self.client.get("/")

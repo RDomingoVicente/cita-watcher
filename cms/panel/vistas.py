@@ -1,5 +1,5 @@
-"""Vistas de la fase 2a: búsquedas (§6.1), consultas de una búsqueda (móvil), nueva
-búsqueda (§6.2), activar y pausar.
+"""Vistas de las fases 2a y 2b: búsquedas (§6.1), consultas de una búsqueda (móvil), nueva
+búsqueda (§6.2), activar y pausar, y horario de una búsqueda (§6.3).
 
 Formularios con POST + 303 (PRG); errores de validación con 422 y el formulario relleno.
 Toda escritura va por panel.servicios (cita_watcher.datos).
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import re
+from datetime import datetime, time
 from pathlib import Path
 
 import psycopg
@@ -22,8 +24,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from cita_watcher import db
+from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorMigracion, ErrorUsuario
-from panel import lecturas, servicios
+from cita_watcher.tiempo import MADRID
+from panel import formato, lecturas, servicios
 from panel.bd import conectar
 from panel.filtros import (
     Periodo,
@@ -182,9 +186,8 @@ def nueva(request: HttpRequest) -> HttpResponse:
                 else:
                     general = texto[0].upper() + texto[1:] + "."
             else:
-                messages.success(request, f"Búsqueda {nombre} creada, inactiva y sin horario. "
-                                          "El horario se define por ahora con la CLI.")
-                return _ver_otra(reverse("panel:busquedas") + enlace({"busqueda": nombre}))
+                messages.success(request, f"Búsqueda {nombre} creada, inactiva y sin horario: define su ventana.")
+                return _ver_otra(reverse("panel:horario", args=[nombre]))
     elif request.GET.get("cliente") in alias_validos:
         valores["cliente"] = request.GET["cliente"]
     # Solo con valores de la lista: lo que se escribe en otro campo (un NIE en «cliente»)
@@ -227,6 +230,127 @@ def activar(request: HttpRequest, nombre: str) -> HttpResponse:
 @require_POST
 def pausar(request: HttpRequest, nombre: str) -> HttpResponse:
     return _cambiar(request, nombre, activar=False)
+
+
+PATRON_HORA = re.compile(r"(\d{1,2}):(\d{2})(?::\d{2})?")
+DIAS_FORMULARIO = [(d, lecturas.DIAS_LETRA[d], lecturas.DIAS_NOMBRE[d]) for d in range(1, 8)]
+
+
+def _hora(texto: str) -> time | None:
+    m = PATRON_HORA.fullmatch(texto.strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        return None
+    return time(int(m.group(1)), int(m.group(2)))
+
+
+def _instante(texto: str) -> datetime | None:
+    """`datetime-local` («2026-12-09T08:00») como hora de Madrid."""
+    try:
+        local = datetime.fromisoformat(texto.strip())
+    except ValueError:
+        return None
+    return local.replace(tzinfo=MADRID) if local.tzinfo is None else None
+
+
+def _mayuscula(texto: str) -> str:
+    return texto[:1].upper() + texto[1:]
+
+
+@require_http_methods(["GET", "POST"])
+def horario(request: HttpRequest, nombre: str) -> HttpResponse:
+    """Ventana de una búsqueda (§6.3): ver, establecer ahora o programar, e historial.
+
+    Solo la ventana (días y horas): intervalo y jitter son legado y no se piden.
+    """
+    request.seccion = "busquedas"  # type: ignore[attr-defined]
+    ahora = lecturas.ahora_madrid()
+    with conectar() as conn:
+        pantalla = lecturas.horario(conn, nombre)
+    if pantalla is None:
+        raise Http404("no existe esa búsqueda")
+    errores: dict[str, str] = {}
+    general: str | None = None
+    if request.method == "POST":
+        post = request.POST
+        valores = {
+            "dias": [d for d in post.getlist("dias") if d in {"1", "2", "3", "4", "5", "6", "7"}],
+            "desde": post.get("desde", "").strip(),
+            "hasta": post.get("hasta", "").strip(),
+            "efectiva": "programar" if post.get("efectiva") == "programar" else "ahora",
+            "cuando": post.get("cuando", "").strip(),
+        }
+        dias = tuple(sorted({int(d) for d in valores["dias"]}))
+        if not dias:
+            errores["dias"] = "Elige al menos un día."
+        desde, hasta = _hora(valores["desde"]), _hora(valores["hasta"])
+        if desde is None:
+            errores["desde"] = "Hora no válida: HH:MM entre 00:00 y 23:59."
+        if hasta is None:
+            errores["hasta"] = "Hora no válida: HH:MM entre 00:00 y 23:59."
+        elif desde is not None and desde >= hasta:
+            errores["hasta"] = "Tiene que ser posterior a «desde»: la ventana no cruza la medianoche."
+        efectivo = None
+        if valores["efectiva"] == "programar":
+            efectivo = _instante(valores["cuando"])
+            if efectivo is None:
+                errores["cuando"] = "Indica la fecha y la hora (de Madrid) en que empieza a regir."
+            elif efectivo <= ahora:
+                errores["cuando"] = "Tiene que ser una fecha futura; para que rija ya, elige «Ahora»."
+        # Solo vuelve a la página lo que es válido: lo escrito en un campo equivocado (un NIE,
+        # un nombre) nunca se repite en el formulario de error.
+        valores["desde"] = f"{desde:%H:%M}" if desde else ""
+        valores["hasta"] = f"{hasta:%H:%M}" if hasta else ""
+        cuando = _instante(valores["cuando"])
+        valores["cuando"] = f"{cuando:%Y-%m-%dT%H:%M}" if cuando else ""
+        if pantalla.programado is not None:
+            general = (f"Ya hay un cambio programado para el {formato.fecha_corta(pantalla.programado.desde)}: "
+                       "cancélalo antes de guardar otra ventana.")
+        if not errores and general is None:
+            assert desde is not None and hasta is not None
+            nueva = Horario(dias, desde, hasta)
+            try:
+                instante = servicios.establecer_horario(nombre, nueva, efectivo)
+            except ErrorUsuario as exc:
+                general = _mayuscula(str(exc)) + "."
+            else:
+                cuando = "desde ahora" if efectivo is None else f"desde el {formato.fecha_corta(instante)}"
+                messages.success(request, f"{nombre}: ventana {lecturas.describir_ventana(nueva)} {cuando}.")
+                return _ver_otra(reverse("panel:horario", args=[nombre]))
+    else:
+        h = pantalla.vigente.horario if pantalla.vigente else None
+        valores = {
+            "dias": [str(d) for d in (h.dias if h else (1, 2, 3, 4, 5))],
+            "desde": f"{h.desde:%H:%M}" if h else "08:00",
+            "hasta": f"{h.hasta:%H:%M}" if h else "14:00",
+            "efectiva": "ahora",
+            "cuando": "",
+        }
+    contexto = {
+        "ruta": f"búsquedas / {nombre} / horario",
+        "p": pantalla,
+        "valores": valores,
+        "errores": errores,
+        "general": general,
+        "dias_formulario": DIAS_FORMULARIO,
+        "minimo_cuando": f"{ahora:%Y-%m-%dT%H:%M}",
+        "url_volver": reverse("panel:busquedas") + enlace({"busqueda": nombre}),
+    }
+    estado = 422 if request.method == "POST" else 200
+    return render(request, "panel/horario.html", contexto, status=estado)
+
+
+@require_POST
+def cancelar_programado(request: HttpRequest, nombre: str) -> HttpResponse:
+    with conectar() as conn:
+        if not lecturas.existe(conn, nombre):
+            raise Http404("no existe esa búsqueda")
+    try:
+        desde = servicios.cancelar_programado(nombre)
+    except ErrorUsuario as exc:
+        messages.error(request, _mayuscula(str(exc)) + ".")
+    else:
+        messages.success(request, f"{nombre}: cancelado el cambio programado para el {formato.fecha_corta(desde)}.")
+    return _ver_otra(reverse("panel:horario", args=[nombre]))
 
 
 @login_not_required

@@ -316,7 +316,7 @@ cita_busquedas`), sin reiniciar nada.
 ```sh
 ./cita titular alta                 # interactivo: necesita terminal (sin -T ni redirecciones)
 ./cita busqueda alta --nombre huella-burgos --perfil burgos-huella-tie --titular <alias>
-./cita busqueda horario huella-burgos --dias 1-7 --desde 00:00 --hasta 23:59 --intervalo 20 --jitter 5
+./cita busqueda horario huella-burgos --dias 1-7 --desde 00:00 --hasta 23:59
 ./cita busqueda activar huella-burgos
 ./cita busqueda listar
 ./cita parametro listar             # frecuencias, breaker, reserva…

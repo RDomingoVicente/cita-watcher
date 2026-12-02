@@ -99,3 +99,9 @@ def test_instante_local_madrid() -> None:
 def test_instante_local_invalido(texto: str) -> None:
     with pytest.raises(ErrorUsuario):
         instante_local(texto)
+
+
+def test_intervalo_y_jitter_son_legado_opcional() -> None:
+    """02/12/2026: el CMS no los pide y en la CLI son opcionales (ya no marcan la cadencia)."""
+    h = Horario((1, 2, 3), time(8), time(14))
+    assert (h.intervalo_min, h.jitter_min) == (5, 0)

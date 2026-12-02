@@ -77,6 +77,42 @@ details.mas[open] summary svg { transform: rotate(90deg); }
 .btn.boton-corto { width: auto; padding: 0 18px; }
 select.inp { font-family: var(--sans); }
 
+/* --- Horario de una búsqueda (§6.3) -------------------------------------------------------- */
+.resumen.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 16px; }
+.accion-indicador { margin: 10px 0 0; }
+/* La ventana sobre las franjas: una barra SVG por grupo de días, tramos al minuto
+   (x y width en %, sin estilos en línea); colores de la maqueta (BusquedaHorario). */
+.grupos-ventana { display: flex; flex-direction: column; gap: 10px; }
+.grupo-ventana { display: flex; align-items: flex-start; gap: 12px; }
+.dias-grupo { width: 44px; flex: none; margin: 6px 0 0; font-size: 12px; color: var(--texto-2); }
+.barra-franjas { flex: 1; min-width: 0; overflow: visible; }
+.barra-franjas rect { fill: var(--borde-suave); stroke: var(--panel); stroke-width: 2px; }
+.barra-franjas rect.fuera { fill: #1A1F26; }
+.caliente { --franja: #D29922; } .templada { --franja: #2F81F7; } .valle { --franja: #6E7681; }
+.otra { --franja: #8957E5; } .defecto { --franja: #1B3358; } .ventana { --franja: var(--acento-barra); }
+.barra-franjas rect.caliente, .barra-franjas rect.templada, .barra-franjas rect.valle, .barra-franjas rect.otra,
+.barra-franjas rect.defecto, .barra-franjas rect.ventana { fill: var(--franja); }
+.muestra { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px;
+  background: var(--franja, #1A1F26); }
+.muestra.fuera { border: 1px solid var(--borde-control); }
+.barra-franjas .nombre-tramo { fill: #0D1117; font: 600 12px var(--sans); pointer-events: none; }
+.barra-franjas .nombre-tramo.defecto, .barra-franjas .nombre-tramo.otra { fill: var(--texto); }
+.barra-franjas line { stroke: var(--borde-control); stroke-width: 1px; }
+.barra-franjas .hora { fill: var(--texto-3); font: 11px var(--mono); }
+table.tramos td { font-size: 12px; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 0; padding: 0; list-style: none;
+  font-size: 12px; color: var(--texto-3); }
+.leyenda li { display: flex; align-items: center; gap: 6px; }
+.dias-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 52px)); gap: 6px; }
+.opcion.dia { justify-content: center; gap: 6px; padding: 0 6px; }
+.opcion.dia span:first-of-type { flex: none; }
+.horas { display: flex; gap: 16px; flex-wrap: wrap; }
+.inp.medio { max-width: 240px; }
+.relleno-pie { padding: 0 14px 14px; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.verde { color: var(--ok); }
+table.horarios td { font-size: 12px; }
+
 /* --- Entrar y páginas de error ------------------------------------------------------------- */
 main.centrado { min-height: 100vh; align-items: center; justify-content: center; }
 .entrar { width: 100%; max-width: 360px; }
@@ -165,6 +201,27 @@ main.centrado { min-height: 100vh; align-items: center; justify-content: center;
   table.consultas td:nth-child(3) { grid-column: 1 / 3; color: var(--texto-3); }
   table.consultas td:nth-child(4) { grid-column: 3; grid-row: 1; }
   table.consultas td:nth-child(5) { grid-column: 1 / -1; }
+
+  /* Horario: indicadores en una columna, días en dos filas si no caben. */
+  .resumen.tres { grid-template-columns: minmax(0, 1fr); }
+  .dias-semana { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .opcion.dia { min-height: 44px; }
+  /* En el móvil manda la tabla: la barra sin nombres y solo con 00:00 y 24:00 (las rayas
+     marcan cada cambio; las horas exactas, en la tabla). */
+  .barra-franjas .nombre-tramo, .barra-franjas .hora.intermedia { display: none; }
+  /* Tramos y historial: tarjetas de dos líneas. */
+  table.tramos.tarjetas tr, table.horarios.tarjetas tr { display: grid; grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px; row-gap: 4px; align-items: baseline; padding: 10px 14px; }
+  table.tramos.tarjetas td, table.horarios.tarjetas td { display: block; width: auto; padding: 0; min-width: 0; }
+  table.tramos.tarjetas td::before, table.horarios.tarjetas td::before { display: none; }
+  table.tramos td:nth-child(3) { grid-column: 1; }
+  table.tramos td:nth-child(4) { grid-column: 2; color: var(--texto-3); }
+  table.horarios td:nth-child(1) { grid-column: 1 / -1; }
+  table.horarios td:nth-child(4) { grid-column: 1 / -1; text-align: left; color: var(--texto-3); }
+  table.horarios td:nth-child(4)::before { content: "consultas: "; display: inline; font-size: 12px; }
+  .grupo-ventana { flex-direction: column; gap: 2px; }
+  .dias-grupo { width: auto; margin: 0; }
+  .accion-indicador .del { height: 44px; }
 }
 
 /* Alto de las barras por día (generado: 0–100 %). */

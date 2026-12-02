@@ -25,6 +25,10 @@ log = logging.getLogger(__name__)
 # ventana de actividad: la cadencia la deciden las franjas de la tabla `parametro`.
 INTERVALO_MINIMO = 5
 INTERVALO_MAXIMO = 24 * 60
+# Legado (decisión del 02/12/2026): las columnas siguen en la tabla, pero nadie las usa;
+# el CMS no las pide y en la CLI son opcionales. Valores que se guardan si no se dan.
+INTERVALO_LEGADO = 5
+JITTER_LEGADO = 0
 AVISO_CADENCIA = (
     "el intervalo y el jitter del horario ya no marcan la cadencia: la deciden las franjas "
     "de la tabla parametro (python -m cita_watcher parametro listar); el horario solo "
@@ -38,8 +42,8 @@ class Horario:
     dias: tuple[int, ...]
     desde: time
     hasta: time
-    intervalo_min: int
-    jitter_min: int
+    intervalo_min: int = INTERVALO_LEGADO
+    jitter_min: int = JITTER_LEGADO
 
     def __post_init__(self) -> None:
         if not self.dias or any(d < 1 or d > 7 for d in self.dias):

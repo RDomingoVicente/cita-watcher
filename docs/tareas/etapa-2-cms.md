@@ -1,8 +1,7 @@
 # Etapa 2: CMS (gestión desde el navegador)
 
 **Estado: plan aprobado (01/12/2026), con las maquetas revisadas ese día
-(`docs/cms-maquetas.md`). Fase 2a implementada, pendiente de que el usuario lance los
-tests y la revise.**
+(`docs/cms-maquetas.md`). Fases 2a y 2b hechas (en `main`); despliegue con la v0.4.0.**
 
 ## Objetivo
 
@@ -116,6 +115,24 @@ escritos, pendientes de lanzar por el usuario):
   (`datos/horarios.py`). Intervalo y jitter fuera de la interfaz (ver preguntas).
 - Con 2a, el CMS ya sustituye a la CLI para el día a día.
 
+**Hecho en la 2b** (02/12/2026; tests del motor, integración y CMS en verde; pantalla
+revisada por el usuario en escritorio y móvil):
+
+- Migración `0016_cms_horarios.sql`: `INSERT`, `DELETE` y `UPDATE (vigencia)` de
+  `busqueda_horario` para `cita_cms`. Escritura solo con `datos.horarios` (`establecer`,
+  `cancelar_programado`), que ya hace el NOTIFY.
+- Pantalla `/busquedas/<nombre>/horario`: ventana vigente, consultas con ella
+  (`consulta.horario_id`) y cambio programado (con «Cancelar programado»); la ventana sobre
+  las franjas globales: una barra SVG por grupo de días con el mismo reparto, tramos al
+  minuto y la hora de cada cambio, más una tabla con días, desde–hasta, franja y cadencia
+  (revisada en el móvil el 02/12/2026; sin JavaScript ni estilos en línea);
+  formulario de ventana nueva (días, desde, hasta, «Ahora» o «Programar» en hora de
+  Madrid); historial. Solo vuelven al formulario los valores válidos.
+- Búsquedas: «Definir horario» y «Horario» enlazan a esa pantalla; una búsqueda nueva
+  lleva directamente a ella.
+- Intervalo y jitter (pregunta 6): legado. Las columnas se quedan; el CMS guarda 5 y 0 y
+  en la CLI son opcionales con esos valores.
+
 ### 2c. Clientes
 
 - Alta (6.5) con **todos los campos obligatorios y validados**: alias, NIE,
@@ -196,7 +213,9 @@ escritos, pendientes de lanzar por el usuario):
   migración del CMS (0013 y las de cada fase) obliga, por tanto, a publicar y desplegar
   una versión nueva del motor, que reinicia `vigilar`. Opciones: aceptarlo y desplegar
   juntos (lo que se hace en la 2a, v0.4.0); que el motor admita migraciones posteriores
-  marcadas como «solo CMS»; o separar el esquema del CMS. A decidir antes de la 2b.
+  marcadas como «solo CMS»; o separar el esquema del CMS. **02/12/2026:** la 2b (0016)
+  entra en la misma v0.4.0 que la 2a, así que de momento se despliegan juntos; la
+  decisión de fondo se aplaza a la 2c.
 - **Límite global de sesiones nuevas frente a F5** (pregunta 5): hecho el 02/12/2026
   (migración 0015, `sesion.nueva_min_s` = 600 s entre navegadores nuevos de cualquier
   búsqueda o de `probar`). El CMS ya deja activar varias búsquedas.
@@ -224,7 +243,9 @@ escritos, pendientes de lanzar por el usuario):
    **Decidido el 02/12/2026:** mínimo global entre sesiones nuevas (`sesion.nueva_min_s`,
    0015); las consultas dentro de una sesión abierta solo tienen el suelo de 20 s.
 6. **`intervalo_min` y `jitter_min` de `busqueda_horario`** ya no se usan: quitarlos en
-   una migración o dejarlos como legado (y que la CLI deje de pedirlos).
+   una migración o dejarlos como legado (y que la CLI deje de pedirlos). **Decidido el
+   02/12/2026:** legado; las columnas se quedan, el CMS no los pide y en la CLI son
+   opcionales (5 y 0).
 7. **Código de trámite:** ¿único en todo ICP o depende de provincia/aplicación? Decide
    si el alias va por código y el texto por provincia + código.
 8. **Verificación real de móvil y correo** (código por SMS o correo): hoy solo se valida

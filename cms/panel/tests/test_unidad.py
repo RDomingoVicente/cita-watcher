@@ -65,3 +65,55 @@ class Formato(SimpleTestCase):
         self.assertEqual(formato.duracion(34.4), "34 s")
         self.assertEqual(formato.duracion(125), "2 min 05 s")
         self.assertEqual(formato.entero(12345), "12.345")
+
+
+class VentanaSobreFranjas(SimpleTestCase):
+    """Barra de §6.3: tramos al minuto, días con el mismo reparto agrupados."""
+
+    def params(self) -> object:
+        from types import SimpleNamespace
+
+        from cita_watcher.planificador import Franja
+
+        return SimpleNamespace(
+            franjas=(Franja("caliente", 300, 480, (1, 2, 3, 4, 5), 7 * 60 + 58, 9 * 60 + 30),
+                     Franja("medianoche", 300, 480, (1, 2, 3, 4, 5, 6, 7), 0, 60)),
+            por_defecto=Franja("templada", 300, 600),
+        )
+
+    def test_tramos_al_minuto_y_grupos(self) -> None:
+        h = Horario((1, 2, 3, 4, 5, 6), time(0, 0), time(10, 0))
+        grupos, leyenda = lecturas._grupos_ventana(h, self.params())  # type: ignore[arg-type]
+        self.assertEqual([g.dias for g in grupos], ["L–V", "S", "D"])
+        lv = grupos[0]
+        self.assertEqual(
+            [(t.clase, t.nombre, t.horas, t.cadencia) for t in lv.tramos],
+            [("otra", "medianoche", "00:00–01:00", "cada 5–8 min"),
+             ("templada", "templada (por defecto)", "01:00–07:58", "cada 5–10 min"),
+             ("caliente", "caliente", "07:58–09:30", "cada 5–8 min"),
+             ("templada", "templada (por defecto)", "09:30–10:00", "cada 5–10 min"),
+             ("fuera", "fuera de la ventana", "10:00–24:00", "")],
+        )
+        # El sábado no tiene caliente; el domingo queda fuera.
+        self.assertEqual([t.horas for t in grupos[1].tramos], ["00:00–01:00", "01:00–10:00", "10:00–24:00"])
+        self.assertEqual([t.clase for t in grupos[2].tramos], ["fuera"])
+        # Horas del eje: los cambios, sin solaparse (09:30 y 10:00 están a 30 min: se salta 10:00).
+        self.assertEqual([m[1] for m in lv.marcas], ["00:00", "01:00", "07:58", "09:30", "24:00"])
+        self.assertEqual([m[2] for m in lv.marcas], ["start", "middle", "middle", "middle", "end"])
+        self.assertEqual([m[3] for m in lv.marcas], ["borde", "intermedia", "intermedia", "intermedia", "borde"])
+        # Posiciones en % con punto decimal (para el SVG) y nombre corto en la barra.
+        self.assertEqual((lv.tramos[2].x, lv.tramos[2].w), ("33.194%", "6.389%"))
+        self.assertEqual(lv.tramos[1].nombre_corto, "templada")
+        self.assertEqual([t.con_nombre for t in lv.tramos], [False, True, False, False, False])  # caliente: 92 min < 8 × 14
+        self.assertEqual([c for c, _ in leyenda], ["caliente", "templada", "otra"])
+
+    def test_hasta_las_23_59_llega_al_final_del_dia(self) -> None:
+        grupos, _ = lecturas._grupos_ventana(Horario((1, 2, 3, 4, 5, 6, 7), time(0), time(23, 59)), self.params())  # type: ignore[arg-type]
+        self.assertNotIn("fuera", [t.clase for g in grupos for t in g.tramos])
+
+    def test_sin_franjas_legibles_solo_la_ventana(self) -> None:
+        grupos, leyenda = lecturas._grupos_ventana(Horario((7,), time(12), time(13)), None)
+        self.assertEqual([(g.dias, [(t.clase, t.horas) for t in g.tramos]) for g in grupos],
+                         [("L–S", [("fuera", "00:00–24:00")]),
+                          ("D", [("fuera", "00:00–12:00"), ("ventana", "12:00–13:00"), ("fuera", "13:00–24:00")])])
+        self.assertEqual(leyenda, [("ventana", "en la ventana")])

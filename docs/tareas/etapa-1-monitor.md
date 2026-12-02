@@ -46,7 +46,7 @@ cita busqueda activar --titular <alias>            # reanuda todas las que tenga
                                                    # las demás se saltan con su motivo
 
 # Horarios
-cita busqueda horario <n> --dias 1-5 --desde 08:00 --hasta 14:30 --intervalo 12 --jitter 4
+cita busqueda horario <n> --dias 1-5 --desde 08:00 --hasta 14:30 [--intervalo 12 --jitter 4]
                                                    # efectivo desde ahora; --efectivo "AAAA-MM-DD HH:MM" (hora de
                                                    # Madrid, futuro) para programarlo
 cita busqueda horario <n> --cancelar-programado    # borra el horario programado que no llegó a regir
@@ -98,6 +98,8 @@ Ejemplo completo en el NAS (como root, en /volume1/docker/cita-watcher):
     horario y la búsqueda está activa, se exige desactivarla antes.
 - `--dias` admite rangos y listas ISO (`1-5`, `1,3,5`, `6-7`). `--desde < --hasta` dentro
   del mismo día (no se admiten franjas que crucen la medianoche en la etapa 1).
+- `--intervalo` y `--jitter` son legado y opcionales desde el 02/12/2026 (por defecto 5 y 0):
+  ya no marcan la cadencia (la marcan las franjas). Si se dan:
 - `--intervalo` mínimo 5 (lo exige la tabla `busqueda_horario`; ya no es el mínimo global, que
   desde el 24/11/2026 es `intervalo.minimo_s`, ≥ 20 s desde el 01/12) y `--jitter` < `--intervalo`. Si
   `intervalo − jitter` < 5 se avisa (sin bloquear): el cliente de ICP impone el mínimo.
