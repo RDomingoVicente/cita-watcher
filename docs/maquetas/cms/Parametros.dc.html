@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Parámetros · frecuencia</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="min-height:1240px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Búsquedas</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Parámetros</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Catálogo y perfiles</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / parámetros / <span style="color:#E6EDF3">frecuencia</span></p>
+    <div class="m" style="display:flex;gap:8px;font-size:12px;color:#9DA7B3">
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #5A4316;border-radius:4px;background:#1E1A10;color:#E3C27A">ahora: caliente · 5–8 min</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #2A313B;border-radius:4px">vigente desde 28/11 10:12</span>
+    </div>
+  </header>
+
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+    <div style="display:flex;gap:10px;padding:12px 14px;border:1px solid #5A4316;border-radius:6px;background:#1E1A10">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E3C27A" stroke-width="2" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg>
+      <p style="margin:0;font-size:13px;line-height:1.45;color:#E3C27A;flex:1">1 cambio sin aplicar. Se valida el conjunto completo con <span class="m">parametros.fijar</span>; al aplicarlo se cierra la versión vigente, se abre la nueva y se avisa a <span class="m">vigilar</span>.</p>
+      <div style="display:flex;gap:8px;flex:none;align-items:center">
+        <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#F85149;font-size:12px;font-weight:600">Descartar</button>
+        <button style="height:32px;padding:0 12px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:13px;font-weight:600">Validar y aplicar</button>
+      </div>
+    </div>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;align-items:baseline;gap:10px"><h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Franjas</h1><span class="m" style="font-size:12px;color:#8B949E">frecuencia.franjas · gana la primera que contiene el momento</span></div>
+        <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Añadir franja</button>
+      </div>
+      <div style="overflow-x:auto"><div role="table" aria-label="Franjas" style="min-width:820px;font-size:13px">
+        <div role="row" style="display:grid;grid-template-columns:44px 130px 90px 140px minmax(0,1fr) 230px;gap:12px;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid #2A313B;font-size:12px;font-weight:600;color:#8B949E"><span>Orden</span><span>Franja</span><span>Días</span><span>Inicio – fin</span><span>Frecuencia (min_s – max_s)</span><span></span></div>
+        <sc-for list="{{franjas}}" as="f" hint-placeholder-count="4">
+          <div role="row" style="display:grid;grid-template-columns:44px 130px 90px 140px minmax(0,1fr) 230px;gap:12px;align-items:center;min-height:48px;padding:0 14px;border-bottom:1px solid #21272F;color:#C9D1D9;{{f.fila}}">
+            <span class="m" style="color:#8B949E">{{f.orden}}</span>
+            <span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;{{f.tag}}">{{f.nombre}}</span></span>
+            <span class="m">{{f.dias}}</span>
+            <span class="m">{{f.ini}} – {{f.fin}}</span>
+            <span class="m">{{f.min}} – {{f.max}} s <span style="color:#8B949E">· {{f.legible}}</span></span>
+            <span style="display:flex;gap:6px;justify-content:flex-end">
+              <button aria-label="Subir" style="width:28px;height:28px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#9DA7B3">↑</button>
+              <button aria-label="Bajar" style="width:28px;height:28px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#9DA7B3">↓</button>
+              <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Modificar</button>
+              <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#F85149;font-size:12px;font-weight:600">Quitar</button>
+            </span>
+          </div>
+        </sc-for>
+        <div role="row" style="display:grid;grid-template-columns:44px 130px 90px 140px minmax(0,1fr) 230px;gap:12px;align-items:center;min-height:48px;padding:0 14px;background:#11161D;color:#C9D1D9">
+          <span class="m" style="color:#8B949E">—</span>
+          <span style="font-size:12px;color:#9DA7B3">por defecto</span>
+          <span class="m" style="color:#8B949E">resto</span>
+          <span class="m" style="color:#8B949E">fuera de franja</span>
+          <span style="display:flex;align-items:center;gap:8px"><select aria-label="Frecuencia por defecto" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>como templada</option><option>como valle</option><option>como caliente</option></select><span class="m">720 – 1080 s <span style="color:#8B949E">· 12–18 min</span></span></span>
+          <span class="m" style="font-size:12px;color:#8B949E;text-align:right">frecuencia.por_defecto</span>
+        </div>
+      </div></div>
+    </section>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Semana resultante</h2>
+        <div class="m" style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:#8B949E">
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:#D29922"></span>caliente</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:#2F81F7"></span>templada</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:#6E7681"></span>valle</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:repeating-linear-gradient(135deg,#3A424D 0 3px,#21272F 3px 6px)"></span>por defecto</span>
+        </div>
+      </div>
+      <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
+        <sc-for list="{{semana}}" as="d" hint-placeholder-count="7">
+          <div style="display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:center">
+            <span class="m" style="font-size:12px;color:#9DA7B3">{{d.dia}}</span>
+            <div style="position:relative;height:18px;border-radius:3px;overflow:hidden;background:repeating-linear-gradient(135deg,#3A424D 0 3px,#21272F 3px 6px)">
+              <sc-for list="{{d.seg}}" as="s" hint-placeholder-count="4"><span title="{{s.titulo}}" style="position:absolute;top:0;height:100%;{{s.style}}"></span></sc-for>
+            </div>
+          </div>
+        </sc-for>
+        <div style="display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px"><span></span><div class="m" style="display:flex;justify-content:space-between;font-size:11px;color:#8B949E"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+        <p style="margin:6px 0 0;font-size:12px;color:#9DA7B3">Ya resuelto el orden: donde dos franjas se solapan se ve la que gana. Las búsquedas solo consultan dentro de su propio horario.</p>
+      </div>
+    </section>
+
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+      <section style="flex:1 1 340px;background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+        <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Intervalo mínimo global</h2></div>
+        <div style="padding:14px;display:flex;flex-direction:column;gap:8px">
+          <label for="minimo" style="font-size:12px;color:#8B949E">intervalo.minimo_s · entre dos consultas cualesquiera, sumando todas las búsquedas</label>
+          <div style="display:flex;align-items:center;gap:8px"><input id="minimo" value="20" inputmode="numeric" style="width:110px;height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font:500 14px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117"><span class="m" style="font-size:18px;color:#8B949E">s</span></div>
+        </div>
+      </section>
+      <section style="flex:2 1 520px;background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;padding:10px 14px;border-bottom:1px solid #2A313B">
+          <h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Sesiones nuevas en ICP por hora</h2>
+          <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#8B949E"><span>Búsquedas a la vez en la franja</span>
+            <div role="group" aria-label="Número de búsquedas" style="display:flex;gap:4px"><sc-for list="{{ns}}" as="x" hint-placeholder-count="5"><button aria-pressed="{{x.on}}" onClick="{{x.pick}}" style="width:28px;height:28px;border-radius:4px;font:600 12px ui-monospace,Menlo,monospace;{{x.style}}">{{x.n}}</button></sc-for></div>
+          </div>
+        </div>
+        <div style="font-size:12px">
+          <div style="display:grid;grid-template-columns:100px 130px minmax(0,1fr) minmax(0,1fr);gap:12px;padding:10px 14px;padding-top:8px;padding-bottom:8px;border-bottom:1px solid #2A313B;font-weight:600;color:#8B949E"><span>Franja</span><span>Cada búsqueda espera</span><span>Una búsqueda</span><span>{{colN}}</span></div>
+          <sc-for list="{{ritmo}}" as="r" hint-placeholder-count="3">
+            <div class="m" style="display:grid;grid-template-columns:100px 130px minmax(0,1fr) minmax(0,1fr);gap:12px;padding:10px 14px;border-bottom:1px solid #21272F;color:#C9D1D9;align-items:center"><span>{{r.nombre}}</span><span>{{r.espera}}</span><span>{{r.una}} /h</span><span style="display:flex;align-items:center;gap:8px"><span style="{{r.estilo}}">{{r.total}} /h</span><span style="flex:1;height:6px;background:#21272F;border-radius:3px;overflow:hidden"><span style="display:block;height:100%;{{r.barra}}"></span></span></span></div>
+          </sc-for>
+        </div>
+        <p style="margin:0;padding:10px 14px;border-top:1px solid #2A313B;font-size:12px;line-height:1.5;color:#9DA7B3">Cada consulta es un recorrido completo con sesión nueva. La espera cuenta por búsqueda, así que ICP (que ve una sola IP) recibe la suma. Rango: 60 ÷ espera máxima – 60 ÷ espera mínima. El mínimo global de 20 s no limita por debajo de 180 /h.</p>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() {
+const T = { caliente: { tag: 'color:#D29922;background:#2B2111', col: '#D29922' }, templada: { tag: 'color:#58A6FF;background:#132339', col: '#2F81F7' }, valle: { tag: 'color:#C9D1D9;background:#2A313B', col: '#6E7681' } };
+const F = [
+{ nombre: 'caliente', dias: [1,2,3,4,5], ini: '08:00', fin: '09:30', min: 300, max: 480, nuevo: false },
+{ nombre: 'caliente', dias: [1,2,3,4,5], ini: '13:30', fin: '14:30', min: 300, max: 480, nuevo: true },
+{ nombre: 'templada', dias: [1,2,3,4,5], ini: '07:00', fin: '20:00', min: 720, max: 1080, nuevo: false },
+{ nombre: 'valle', dias: [1,2,3,4,5,6,7], ini: '20:00', fin: '23:00', min: 1800, max: 2700, nuevo: false }
+];
+const mins = (h) => { const [a, b] = h.split(':').map(Number); return a * 60 + b; };
+const diasTxt = (d) => d.length === 7 ? 'L–D' : d.join(',') === '1,2,3,4,5' ? 'L–V' : d.join(',') === '6,7' ? 'S–D' : d.join(',');
+const leg = (a, b) => (a / 60) + '–' + (b / 60) + ' min';
+const franjas = F.map((f, i) => ({ orden: i + 1, nombre: f.nombre, tag: T[f.nombre].tag, dias: diasTxt(f.dias), ini: f.ini, fin: f.fin, min: f.min, max: f.max, legible: leg(f.min, f.max), fila: f.nuevo ? 'box-shadow:inset 2px 0 0 #D29922;background:#1E1A10' : '' }));
+const nomDia = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const semana = nomDia.map((n, di) => {
+const iso = di + 1;
+const seg = [];
+let cur = null, start = 0;
+for (let t = 0; t <= 1440; t += 15) {
+let gana = null;
+if (t < 1440) for (const f of F) { if (f.dias.includes(iso) && t >= mins(f.ini) && t < mins(f.fin)) { gana = f.nombre; break; } }
+if (gana !== cur || t === 1440) {
+if (cur) seg.push({ titulo: cur + ' ' + String(Math.floor(start / 60)).padStart(2, '0') + ':' + String(start % 60).padStart(2, '0') + '–' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'), style: 'left:' + (start / 14.4) + '%;width:' + ((t - start) / 14.4) + '%;background:' + T[cur].col });
+cur = gana; start = t;
+}
+}
+return { dia: n, seg };
+});
+const n = (this.state && this.state.n) || 1;
+const ns = [1, 2, 3, 4, 5].map((k) => ({ n: k, on: String(k === n), style: k === n ? 'background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3' : 'background:transparent;border:1px solid #3A424D;color:#9DA7B3', pick: () => this.setState({ n: k }) }));
+const fx = (v) => (Math.round(v * 10) / 10).toLocaleString('es-ES');
+const R = [['caliente', 300, 480], ['templada', 720, 1080], ['valle', 1800, 2700]];
+const ritmo = R.map(([nombre, a, b]) => { const lo = 3600 / b, hi = 3600 / a, top = hi * n; return { nombre, espera: (a / 60) + '–' + (b / 60) + ' min', una: fx(lo) + '–' + fx(hi), total: fx(lo * n) + '–' + fx(top), estilo: '', barra: 'width:' + Math.min(100, top / 60 * 100) + '%;background:#2F81F7' }; });
+return { franjas, semana, ns, ritmo, colN: n === 1 ? 'En ICP (1 búsqueda)' : 'En ICP (' + n + ' búsquedas)' };
+}
+}
+</script>
+</body>
+</html>

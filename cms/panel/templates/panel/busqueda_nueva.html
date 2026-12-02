@@ -1,0 +1,85 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Nueva búsqueda{% endblock %}
+{% block contenido %}
+<div class="formulario-ancho">
+<form method="post" class="pn" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h1 class="pt">Nueva búsqueda</h1></div>
+  <div class="relleno">
+    {% if errores or general %}
+    <div class="banner error" role="alert" id="errores">{% icono "error" 16 %}
+      <div>
+        <p>{% if general %}{{ general }}{% else %}Revisa estos campos:{% endif %}</p>
+        {% if errores %}<ul class="lista-errores">
+          {% if errores.cliente %}<li><a href="#cliente">Cliente: {{ errores.cliente }}</a></li>{% endif %}
+          {% if errores.perfil %}<li><a href="#perfil">Trámite: {{ errores.perfil }}</a></li>{% endif %}
+          {% if errores.nombre %}<li><a href="#nombre">Nombre: {{ errores.nombre }}</a></li>{% endif %}
+        </ul>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <fieldset id="cliente" class="grupo"{% if errores.cliente %} aria-describedby="error-cliente"{% endif %}>
+      <legend class="k">1 · Cliente</legend>
+      {% if sin_busqueda or con_busqueda %}
+        <p class="sub">Sin búsqueda todavía <span class="m">· {{ sin_busqueda|length }}</span></p>
+        <div class="opciones">
+        {% for c in sin_busqueda %}
+          <label class="opcion"><input type="radio" id="cliente-{{ c.alias }}" name="cliente" value="{{ c.alias }}"{% if valores.cliente == c.alias %} checked{% endif %}><span class="m">{{ c.alias }}</span></label>
+        {% empty %}
+          <p class="k">Todos los clientes tienen ya alguna búsqueda.</p>
+        {% endfor %}
+        </div>
+        {% if con_busqueda %}
+        <details class="mas"{% if cliente_con_busqueda or not sin_busqueda %} open{% endif %}>
+          <summary>{% icono "flecha" 14 %}Mostrar también clientes que ya tienen búsqueda <span class="m">· {{ con_busqueda|length }}</span></summary>
+          <div class="opciones">
+          {% for c in con_busqueda %}
+            <label class="opcion"><input type="radio" id="cliente-{{ c.alias }}" name="cliente" value="{{ c.alias }}"{% if valores.cliente == c.alias %} checked{% endif %}><span class="m">{{ c.alias }}</span><span class="k">{{ c.busquedas }} búsqueda{{ c.busquedas|pluralize }}</span></label>
+          {% endfor %}
+          </div>
+        </details>
+        {% endif %}
+      {% else %}
+        <p class="sub">No hay clientes. Hasta la fase 2c se dan de alta con la CLI (<span class="m">titular alta</span>).</p>
+      {% endif %}
+      {% if errores.cliente %}<p class="error-campo" id="error-cliente">{{ errores.cliente }}</p>{% endif %}
+      <p class="k">El alta de clientes desde el CMS llega en la fase 2c; mientras, con la CLI.</p>
+    </fieldset>
+
+    <div class="campo">
+      <label for="perfil" class="k">2 · Trámite y provincia</label>
+      <select id="perfil" name="perfil" class="inp"{% if errores.perfil %} aria-invalid="true" aria-describedby="error-perfil"{% endif %}>
+        <option value=""{% if not valores.perfil %} selected{% endif %}>Elige un trámite…</option>
+        {% for provincia, tramites in provincias %}
+        <optgroup label="{{ provincia }}">
+          {% for t in tramites %}<option value="{{ t.perfil }}"{% if valores.perfil == t.perfil %} selected{% endif %}>{{ t.perfil }} · {{ t.codigo }} · {{ t.oficina|lower }}</option>{% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+      {% if errores.perfil %}<p class="error-campo" id="error-perfil">{{ errores.perfil }}</p>{% endif %}
+      <p class="k">Hasta la fase 2e, los trámites son los perfiles de <span class="m">perfiles/</span> (el perfil hace de alias).</p>
+    </div>
+
+    <div class="campo">
+      <label for="nombre" class="k">3 · Nombre de la búsqueda</label>
+      <input id="nombre" name="nombre" class="inp" value="{{ valores.nombre }}" maxlength="40" autocomplete="off" spellcheck="false"
+             placeholder="{% if sugerido %}{{ sugerido }}{% else %}&lt;trámite&gt;-&lt;cliente&gt;{% endif %}"
+             aria-describedby="ayuda-nombre{% if errores.nombre %} error-nombre{% endif %}"{% if errores.nombre %} aria-invalid="true"{% endif %}>
+      {% if errores.nombre %}<p class="error-campo" id="error-nombre">{{ errores.nombre }}</p>{% endif %}
+      <p class="k" id="ayuda-nombre">Si lo dejas vacío, se usa «trámite-cliente»{% if sugerido %} (<span class="m">{{ sugerido }}</span>){% endif %}. Minúsculas, cifras y guiones, hasta 40; único; aparece en logs y avisos.</p>
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <a class="lk" href="{% url 'panel:busquedas' %}">Cancelar</a>
+    <button type="submit" class="btn boton-corto">Crear búsqueda</button>
+  </div>
+</form>
+
+<div class="banners">
+  <div class="banner info">{% icono "info" 16 %}<p>La búsqueda nace inactiva y sin horario. Hasta la fase 2b, el horario se define con la CLI (<span class="m">busqueda horario &lt;nombre&gt;</span>); sin horario vigente no se puede activar.</p></div>
+  <div class="banner aviso">{% icono "aviso" 16 %}<p>Un perfil no verificado contra ICP se prueba con <span class="m">probar</span> antes de activar la búsqueda.</p></div>
+</div>
+</div>
+{% endblock %}

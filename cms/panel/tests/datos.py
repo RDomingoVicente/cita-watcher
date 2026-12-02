@@ -1,0 +1,106 @@
+"""Datos ficticios de los tests del CMS. Nada de la PoC ni del NAS.
+
+Clientes y búsquedas se crean con las funciones de la CLI (cita_watcher.datos), como en
+un uso real. Las consultas y el breaker se insertan con SQL: los escribe el motor y en
+los tests no hay motor (nada llega a ICP).
+
+Búsquedas:
+- burgos-ficticia: activa, con horario y consultas de varios estados en los últimos días.
+- badajoz-ficticia: sin horario (SIN HORARIO), nunca consultada.
+- pausada-ficticia: con horario, pausada, con una consulta de hace 3 días.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import time
+
+import psycopg
+
+from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.datos.nie import letra_control, palabras_nombre
+
+CLAVE = "clave-ficticia-tests-cms-0123456789"
+
+ALIAS = "ficticio"
+NIE = "Y7654321" + letra_control("Y7654321")
+NOMBRE = "Zacarías Quintanilla Ébano"
+NACIONALIDAD = "MARRUECOS"
+MOVIL = "612345678"
+EMAIL = "ficticio@ejemplo.test"
+# Un segundo cliente, sin búsquedas (primero en «Nueva búsqueda»).
+ALIAS_2 = "otro-ficticio"
+NIE_2 = "X1234567" + letra_control("X1234567")
+NOMBRE_2 = "Eulalia Bermejo Quiñones"
+MOVIL_2 = "712345678"
+EMAIL_2 = "otra@ejemplo.test"
+
+# Lo que nunca puede aparecer en el HTML ni en los logs del CMS.
+PROHIBIDOS = [
+    NIE, NIE[1:8], *palabras_nombre(NOMBRE), MOVIL, EMAIL,
+    NIE_2, NIE_2[1:8], *palabras_nombre(NOMBRE_2), MOVIL_2, EMAIL_2,
+]
+
+ACTIVA = "burgos-ficticia"
+SIN_HORARIO = "badajoz-ficticia"
+PAUSADA = "pausada-ficticia"
+ORIGEN = "tests-cms"
+
+# (hace, estado, paso, mensaje) de burgos-ficticia: 9 consultas en 3 días.
+CONSULTAS = [
+    ("20 minutes", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles."),
+    ("1 hour", "ERROR_RED", "citar", None),
+    ("2 hours", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles."),
+    ("1 day", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles."),
+    ("1 day 1 hour", "WAF_RECHAZO", "index", "The requested URL was rejected"),
+    ("1 day 2 hours", "ERROR_ICP", "acInfo", "Se ha producido un error en el sistema"),
+    ("2 days", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles."),
+    ("2 days 1 hour", "HAY_CITA", "acCitar", "Paso 1 de 5"),
+    ("2 days 2 hours", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles."),
+]
+
+
+def _respuestas(*valores: str) -> Callable[[str], str]:
+    pendientes = list(valores)
+    return lambda _: pendientes.pop(0)
+
+
+def crear(conn: psycopg.Connection) -> None:
+    for alias, nie, nombre, movil, email in (
+        (ALIAS, NIE, NOMBRE, MOVIL, EMAIL), (ALIAS_2, NIE_2, NOMBRE_2, MOVIL_2, EMAIL_2),
+    ):
+        titulares.alta_interactiva(
+            conn, CLAVE, _respuestas(alias, nie, nombre, NACIONALIDAD, movil, email, "si"), escribir=lambda _: None
+        )
+    for nombre, perfil in ((ACTIVA, "burgos-huella-tie"), (SIN_HORARIO, "badajoz-huella-tie"),
+                           (PAUSADA, "burgos-huella-tie")):
+        busquedas.alta(conn, nombre, perfil, ALIAS, origen=ORIGEN)
+    todos = (1, 2, 3, 4, 5, 6, 7)
+    for nombre in (ACTIVA, PAUSADA):
+        horarios.establecer(conn, nombre, horarios.Horario(todos, time(0, 0), time(23, 59), 15, 5))
+    busquedas.activar(conn, ACTIVA, origen=ORIGEN)
+    for hace, estado, paso, mensaje in CONSULTAS:
+        _consulta(conn, ACTIVA, hace, estado, paso, mensaje)
+    _consulta(conn, PAUSADA, "3 days", "SIN_CITA", "acCitar", "En este momento no hay citas disponibles.")
+    conn.execute(
+        "INSERT INTO breaker_evento (abierto, cerrado, causa, espera) "
+        "VALUES (now() - interval '1 day 1 hour', now() - interval '1 day 45 minutes', 'WAF_RECHAZO', interval '15 minutes')"
+    )
+    conn.execute("INSERT INTO icp_recorrido (inicio, origen, busqueda_id) "
+                 "SELECT now() - interval '20 minutes', 'vigilar', id FROM busqueda WHERE nombre = %s", (ACTIVA,))
+
+
+def _consulta(conn: psycopg.Connection, busqueda: str, hace: str, estado: str, paso: str, mensaje: str | None) -> None:
+    conn.execute(
+        """
+        INSERT INTO consulta (busqueda_id, inicio, fin, estado, paso_alcanzado, mensaje, asn)
+        SELECT id, now() - %(hace)s::interval, now() - %(hace)s::interval + interval '25 seconds',
+               %(estado)s, %(paso)s, %(mensaje)s, 3352
+        FROM busqueda WHERE nombre = %(b)s
+        """,
+        {"hace": hace, "estado": estado, "paso": paso, "mensaje": mensaje, "b": busqueda},
+    )
+    conn.execute(
+        "UPDATE busqueda SET ultima_consulta = (SELECT max(inicio) FROM consulta c WHERE c.busqueda_id = busqueda.id) "
+        "WHERE nombre = %s", (busqueda,),
+    )

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nueva búsqueda · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+.op{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:1px solid #3A424D;border-radius:6px;cursor:pointer;font-size:14px;color:#C9D1D9}
+.op:has(input:checked){border-color:#1F6FEB;background:#132339;color:#E6EDF3}
+.op input{width:18px;height:18px;margin:0;accent-color:#2F81F7}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+</style>
+</helmet>
+<div style="min-height:900px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Búsquedas</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Horarios</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;align-items:center;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <a href="Main.dc.html" style="color:#8B949E">búsquedas</a> / <span style="color:#E6EDF3">nueva</span></p>
+  </header>
+  <main style="padding:20px 24px;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;max-width:1100px;box-sizing:border-box;width:100%">
+    <form style="flex:999 1 480px;min-width:0;background:#161B22;border:1px solid #2A313B;border-radius:6px">
+      <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Nueva búsqueda</h1></div>
+      <div style="padding:14px;display:flex;flex-direction:column;gap:18px">
+
+        <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0">
+          <legend style="font-size:12px;color:#8B949E;padding:0 0 8px">1 · Cliente</legend>
+          <p style="margin:0 0 2px;font-size:12px;font-weight:600;color:#9DA7B3">Sin búsqueda todavía <span class="m" style="font-weight:400;color:#8B949E">· 2</span></p>
+          <label class="op"><input type="radio" name="cliente" value="jc-tie" checked><span class="m" style="flex:1">jc-tie</span><span class="m" style="font-size:12px;color:#8B949E">X47•••••J</span></label>
+          <label class="op"><input type="radio" name="cliente" value="ab-asilo"><span class="m" style="flex:1">ab-asilo</span><span class="m" style="font-size:12px;color:#8B949E">Y03•••••K</span></label>
+          <details style="margin-top:4px">
+            <summary style="display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px;color:#58A6FF">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>Mostrar también clientes que ya tienen búsqueda <span class="m" style="color:#8B949E">· 2</span>
+            </summary>
+            <div style="display:flex;flex-direction:column;gap:8px;padding-top:6px">
+              <label class="op"><input type="radio" name="cliente" value="db-huella"><span class="m" style="flex:1">db-huella</span><span style="font-size:12px;color:#8B949E">2 búsquedas</span></label>
+              <label class="op"><input type="radio" name="cliente" value="mm-huella"><span class="m" style="flex:1">mm-huella</span><span style="font-size:12px;color:#8B949E">1 búsqueda</span></label>
+            </div>
+          </details>
+          <a href="TitularAlta.dc.html" style="font-size:13px;min-height:32px;display:flex;align-items:center">¿No está? Dar de alta un cliente →</a>
+        </fieldset>
+
+        <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid #21272F;padding-top:16px">
+          <label for="perfil" style="font-size:12px;color:#8B949E">2 · Trámite y provincia</label>
+          <select id="perfil" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 8px;font:500 14px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark">
+            <optgroup label="Burgos"><option selected>huella-tie · 4010 · cualquier oficina</option></optgroup>
+            <optgroup label="Madrid"><option>huella-tie · 4010 · cualquier oficina · no verificado</option></optgroup>
+          </select>
+          <span style="font-size:12px;color:#8B949E">POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA)… · solo trámites con alias del <a href="Tramites.dc.html">catálogo</a></span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;border-top:1px solid #21272F;padding-top:16px">
+          <label for="nombre" style="font-size:12px;color:#8B949E">3 · Nombre de la búsqueda</label>
+          <input id="nombre" value="huella-burgos-jc" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font:500 14px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117">
+          <span style="font-size:12px;color:#8B949E">Sugerido a partir del alias del trámite, la provincia y el cliente; puedes cambiarlo. Único; aparece en logs y avisos.</span>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 14px;border-top:1px solid #2A313B">
+        <a href="Main.dc.html" style="height:40px;padding:0 14px;display:flex;align-items:center;border:1px solid #3A424D;border-radius:6px;font-size:13px;font-weight:600">Cancelar</a>
+        <button type="button" style="height:40px;padding:0 16px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:14px;font-weight:600">Crear y definir horario</button>
+      </div>
+    </form>
+
+    <div style="flex:1 1 300px;max-width:360px;display:flex;flex-direction:column;gap:16px;min-width:0">
+      <div style="display:flex;gap:10px;padding:12px 14px;border:1px solid #1F6FEB;border-radius:6px;background:#132339">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A5C8FF" stroke-width="2" aria-hidden="true" style="flex:none;margin-top:1px"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+        <p style="margin:0;font-size:13px;line-height:1.45;color:#A5C8FF">La búsqueda nace inactiva. Al crearla pasas al horario; sin horario vigente no se puede activar.</p>
+      </div>
+      <div style="display:flex;gap:10px;padding:12px 14px;border:1px solid #5A4316;border-radius:6px;background:#1E1A10">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E3C27A" stroke-width="2" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg>
+        <p style="margin:0;font-size:13px;line-height:1.45;color:#E3C27A">Un perfil no verificado contra ICP se prueba con <span class="m">probar</span> antes de activar la búsqueda.</p>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

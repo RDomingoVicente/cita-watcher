@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Relevo del CAPTCHA · móvil</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF}
+button{font-family:inherit}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;line-height:1.4;display:flex;flex-direction:column;overflow:hidden">
+  <header style="height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 16px;border-bottom:1px solid #2A313B;background:#11161D">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E;display:flex;align-items:center;gap:8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>/ <span style="color:#E6EDF3">relevo</span></p>
+    <span class="m" style="font-size:12px;color:#9DA7B3;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#3FB950"></span>en directo</span>
+  </header>
+
+  <main style="flex:1;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;gap:10px;padding:12px 14px;border:1px solid #1F5130;border-radius:6px;background:#0F1F15">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3FB950" stroke-width="2" aria-hidden="true" style="flex:none;margin-top:1px"><path d="m5 12 5 5 9-10"/></svg>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#0D1117;background:#3FB950;width:fit-content">HAY_CITA</span>
+        <p style="margin:0;font-size:15px;font-weight:600;color:#E6EDF3">huella-burgos-db</p>
+        <p class="m" style="margin:0;font-size:12px;color:#8DDB9A">consulta 4817 · detectada 16:22:08</p>
+      </div>
+    </div>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Tiempo para el CAPTCHA</h1>
+        <span class="m" style="font-size:12px;color:#8B949E">sesión hasta 16:37</span>
+      </div>
+      <div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+        <p class="m" style="margin:0;font-size:52px;font-weight:600;line-height:1;color:#E6EDF3">{{restante}}</p>
+        <div style="height:14px;background:#21272F;border-radius:3px;overflow:hidden"><div style="height:100%;width:{{pct}};background:#2F81F7"></div></div>
+        <a href="#" style="height:48px;border-radius:6px;background:#1F6FEB;color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:600"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Abrir sesión (noVNC)</a>
+      </div>
+    </section>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+      <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Visible en acCitar</h2></div>
+      <div style="height:96px;margin:14px 14px 0;border:1px dashed #3A424D;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#8B949E;font-size:12px">[captura recortada a los resultados]</div>
+      <div class="m" style="padding:10px 14px;display:flex;justify-content:space-between;font-size:13px"><span>[oficina ofertada]</span><span style="color:#9DA7B3">[fecha · hora]</span></div>
+    </section>
+
+    <div style="padding:10px 12px;border:1px solid #2A313B;border-radius:6px;font-size:12px;line-height:1.6;color:#9DA7B3">El CAPTCHA y los pasos 2 a 5 los haces tú en noVNC. Si no se detecta la confirmación, regístrala a mano.</div>
+
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto">
+      <button style="height:44px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:13px;font-weight:600">Registrar a mano</button>
+      <button style="height:44px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#F85149;font-size:13px;font-weight:600">Cerrar sesión</button>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"segundos":{"editor":"range","default":252,"min":0,"max":300,"step":1,"unit":"s"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+const s = Math.max(0, Math.min(300, this.props.segundos ?? 252));
+const mm = String(Math.floor(s / 60)).padStart(2, '0');
+const ss = String(s % 60).padStart(2, '0');
+return { restante: mm + ':' + ss, pct: Math.round(s / 3) + '%' };
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+<div class="filtros" role="group" aria-label="{{ etiqueta }}">
+  {% for f in filtros %}<a class="fl{% if f.on %} on{% endif %}" href="{{ f.url }}"{% if f.on %} aria-current="true"{% endif %}>{{ f.etiqueta }} <span class="m n">{{ f.n }}</span></a>{% endfor %}
+</div>

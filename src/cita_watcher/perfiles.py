@@ -119,3 +119,19 @@ def cargar(perfil_id: str, directorio: Path | None = None) -> Perfil:
     if datos.get("id") != perfil_id:
         raise ErrorUsuario(f"el perfil {fichero.name} declara id = {datos.get('id')!r}")
     return validar(datos, fichero.name)
+
+
+def listar_validos(directorio: Path | None = None) -> list[Perfil]:
+    """Perfiles de `perfiles/` que pasan la validación, por id. Los inválidos se omiten,
+    también los ilegibles (permisos, otra codificación que no sea UTF-8).
+
+    Los usa el CMS (fase 2a) como lista de trámites hasta que el catálogo esté en la base.
+    """
+    directorio = directorio or directorio_perfiles()
+    validos = []
+    for fichero in sorted(directorio.glob("*.toml")):
+        try:
+            validos.append(cargar(fichero.stem, directorio))
+        except (ErrorUsuario, OSError, UnicodeDecodeError):
+            continue
+    return validos

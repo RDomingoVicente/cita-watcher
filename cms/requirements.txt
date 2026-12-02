@@ -1,0 +1,5 @@
+# CMS (etapa 2): fuera del motor, que sigue con sus dos dependencias (pyproject.toml).
+# Versiones fijadas; se suben a mano tras probar.
+Django==5.2.19             # 5.2 LTS
+uvicorn==0.55.0            # ASGI (sin extras: h11 y click)
+psycopg[binary]==3.3.9     # la misma familia que el motor (>=3.2,<4)

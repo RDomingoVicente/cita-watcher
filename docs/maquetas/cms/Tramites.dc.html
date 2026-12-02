@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Trámites · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+label{font-size:12px;color:#8B949E}
+</style>
+</helmet>
+<div style="min-height:1060px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Búsquedas</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Trámites</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="Parametros.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Parámetros</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;align-items:center;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <span style="color:#E6EDF3">trámites</span></p>
+  </header>
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:stretch">
+      <section style="flex:1 1 420px;background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0;display:flex;flex-direction:column">
+        <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Importar desde JSON</h2></div>
+        <div style="padding:14px;display:flex;flex-direction:column;gap:12px;flex:1">
+          <div style="display:flex;align-items:center;gap:10px">
+            <label for="fichero" style="height:40px;padding:0 14px;display:flex;align-items:center;border:1px solid #3A424D;border-radius:6px;color:#58A6FF;font-size:13px;font-weight:600;cursor:pointer">Elegir fichero</label>
+            <input id="fichero" type="file" accept="application/json,.json" style="position:absolute;width:1px;height:1px;opacity:0">
+            <span class="m" style="font-size:13px;color:#C9D1D9">tramites.json</span>
+          </div>
+          <pre class="m" style="margin:0;padding:10px 12px;background:#0D1117;border:1px solid #2A313B;border-radius:6px;font-size:11px;line-height:1.5;color:#9DA7B3;white-space:pre-wrap">[{ "codigo": "4010",
+   "grupo": "TRÁMITES POLICÍA NACIONAL",
+   "texto": "POLICÍA-TOMA DE HUELLAS …" }, …]</pre>
+          <div style="border:1px solid #2A313B;border-radius:6px;overflow:hidden">
+            <div style="padding:8px 12px;background:#11161D;font-size:12px;color:#9DA7B3;border-bottom:1px solid #2A313B">Vista previa: <span class="m" style="color:#E6EDF3">2</span> trámites en el fichero</div>
+            <div class="m" style="display:flex;justify-content:space-between;gap:10px;padding:8px 12px;font-size:12px;border-bottom:1px solid #21272F"><span>4086 · RECOGIDA DE TARJETA ROJA…</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#3FB950;background:#12261A;height:fit-content">NUEVO</span></div>
+            <div class="m" style="display:flex;justify-content:space-between;gap:10px;padding:8px 12px;font-size:12px"><span>4010 · TOMA DE HUELLAS…</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#9DA7B3;background:#21272F;height:fit-content">SIN CAMBIOS</span></div>
+          </div>
+          <p style="margin:0;font-size:12px;color:#9DA7B3">Si un código ya existe con otro texto, se marca CAMBIADO y se pide confirmar. Nada se borra: un trámite que ya no viene en el fichero se marca «no visto en la última importación».</p>
+          <div style="display:flex;justify-content:flex-end;margin-top:auto"><button style="height:40px;padding:0 16px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:14px;font-weight:600">Importar 1 nuevo</button></div>
+        </div>
+      </section>
+
+      <form style="flex:1 1 420px;background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0;display:flex;flex-direction:column">
+        <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Añadir a mano</h2></div>
+        <div style="padding:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px;flex:1;align-content:start">
+          <div style="display:flex;flex-direction:column;gap:6px"><label for="codigo">Código</label><input id="codigo" required inputmode="numeric" placeholder="4086" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font:500 14px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117"></div>
+          <div style="display:flex;flex-direction:column;gap:6px"><label for="alias-n">Alias</label><input id="alias-n" required placeholder="tarjeta-roja" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font:500 14px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117"></div>
+          <div style="grid-column:1 / -1;display:flex;flex-direction:column;gap:6px"><label for="grupo">Grupo</label><select id="grupo" required style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 8px;font-size:13px;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>TRÁMITES POLICÍA NACIONAL</option><option>TRÁMITES OFICINAS DE EXTRANJERÍA</option></select></div>
+          <div style="grid-column:1 / -1;display:flex;flex-direction:column;gap:6px"><label for="texto">Texto en ICP</label><input id="texto" required placeholder="Exactamente como aparece en el desplegable" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font-size:13px;color:#E6EDF3;background:#0D1117"><span style="font-size:12px;color:#8B949E">El motor elige la opción por su texto visible: debe coincidir carácter a carácter.</span></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding:12px 14px;border-top:1px solid #2A313B"><button type="button" style="height:40px;padding:0 16px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:14px;font-weight:600">Añadir trámite</button></div>
+      </form>
+    </div>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px">
+          <h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Catálogo</h1>
+          <div role="group" aria-label="Filtrar por grupo" style="display:flex;gap:6px;flex-wrap:wrap">
+            <button aria-pressed="true" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3">Todos <span class="m" style="opacity:.75">2</span></button>
+            <button aria-pressed="false" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;background:transparent;border:1px solid #3A424D;color:#9DA7B3">Policía <span class="m" style="opacity:.75">2</span></button>
+            <button aria-pressed="false" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;background:transparent;border:1px solid #3A424D;color:#9DA7B3">Extranjería <span class="m" style="opacity:.75">0</span></button>
+            <button aria-pressed="false" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;background:transparent;border:1px solid #5A4316;color:#D29922">Sin alias <span class="m" style="opacity:.75">1</span></button>
+          </div>
+        </div>
+        <input type="search" aria-label="Buscar por código, alias o texto" placeholder="Buscar código, alias o texto" style="width:260px;height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font-size:13px;color:#E6EDF3;background:#0D1117">
+      </div>
+      <div style="overflow-x:auto"><div role="table" aria-label="Catálogo de trámites" style="min-width:900px;font-size:13px">
+        <div role="row" style="display:grid;grid-template-columns:170px 70px minmax(0,1fr) 90px 100px;gap:12px;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid #2A313B;font-size:12px;font-weight:600;color:#8B949E"><span>Alias</span><span>Código</span><span>Texto en ICP · grupo</span><span style="text-align:right">Búsquedas</span><span></span></div>
+        <div role="row" style="display:grid;grid-template-columns:170px 70px minmax(0,1fr) 90px 100px;gap:12px;align-items:center;min-height:56px;padding:6px 14px;border-bottom:1px solid #21272F;color:#C9D1D9">
+          <span class="m" style="font-weight:600;color:#E6EDF3">huella-tie</span>
+          <span class="m">4010</span>
+          <span style="min-width:0">POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">TRÁMITES POLICÍA NACIONAL</span></span>
+          <span class="m" style="text-align:right">3</span>
+          <span style="text-align:right"><button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Modificar</button></span>
+        </div>
+        <div role="row" style="display:grid;grid-template-columns:170px 70px minmax(0,1fr) 90px 100px;gap:12px;align-items:center;min-height:56px;padding:6px 14px;color:#C9D1D9;background:#1E1A10;box-shadow:inset 2px 0 0 #D29922">
+          <span style="display:flex;flex-direction:column;gap:4px"><input aria-label="Alias para 4086" placeholder="poner alias" style="height:28px;width:150px;box-sizing:border-box;border:1px solid #5A4316;border-radius:6px;padding:0 8px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117"></span>
+          <span class="m">4086</span>
+          <span style="min-width:0">POLICÍA-RECOGIDA DE TARJETA ROJA (PROTECCIÓN INTERNACIONAL)<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">TRÁMITES POLICÍA NACIONAL</span></span>
+          <span class="m" style="text-align:right;color:#8B949E">0</span>
+          <span style="text-align:right"><button style="height:28px;padding:0 10px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:12px;font-weight:600">Guardar</button></span>
+        </div>
+      </div></div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2A313B;font-size:12px;color:#8B949E">
+        <span>Sin alias no se puede usar en una búsqueda.</span>
+        <span style="display:flex;align-items:center;gap:10px"><label for="tam">Mostrar</label><select id="tam" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>10</option><option selected>25</option><option>50</option><option>100</option></select><span class="m">1–2 de 2</span></span>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1060}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

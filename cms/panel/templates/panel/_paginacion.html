@@ -1,0 +1,11 @@
+<form method="get" class="paginacion">
+  {% for k, v in p.ocultos %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <label for="tam-{{ p.prefijo }}" class="k">Mostrar</label>
+  <select id="tam-{{ p.prefijo }}" name="{{ p.prefijo }}_tam" class="inp corto">
+    {% for t in p.tamanos %}<option value="{{ t.valor }}"{% if t.on %} selected{% endif %}>{{ t.valor }}</option>{% endfor %}
+  </select>
+  <button type="submit" class="mod">Aplicar</button>
+  <span class="m k">{{ p.pagina.texto }}</span>
+  {% if p.anterior %}<a class="lk" href="{{ p.anterior }}" aria-label="Página anterior">‹</a>{% else %}<span class="lk apagado" aria-hidden="true">‹</span>{% endif %}
+  {% if p.siguiente %}<a class="lk" href="{{ p.siguiente }}" aria-label="Página siguiente">›</a>{% else %}<span class="lk apagado" aria-hidden="true">›</span>{% endif %}
+</form>

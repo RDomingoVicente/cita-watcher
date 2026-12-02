@@ -1,0 +1,171 @@
+/* cita-watcher · CMS: lo propio sobre estilo.css.
+
+   estilo.css es una copia sin cambios de energia-monitor
+   (src/energia_monitor/formulario/estatico/estilo.css, commit ffdc82b): tokens, tipografía
+   y componentes (.pn, .ph, .pt, .tag, .chip, .fl, .lk, .mod, .btn, .banner, .opcion…).
+   Para actualizarla, copiarla de nuevo; lo de cita-watcher va siempre aquí.
+   Sin estilos en línea: la CSP es default-src 'self' (docs/cms-maquetas.md §2). */
+
+/* --- Barra lateral: secciones de fases posteriores, sin enlace --------------------------- */
+.side .pendiente { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; border-radius: 6px;
+  color: var(--texto-4); font-size: 14px; opacity: .55; cursor: not-allowed; }
+.side .pendiente .fase { margin-left: auto; font-size: 10px; }
+.side .salir { margin: 0; }
+.side .salir button { display: flex; align-items: center; gap: 10px; height: 40px; width: 100%; padding: 0 12px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--texto-3); font: 14px var(--sans); cursor: pointer; }
+.side .salir button:hover, .side a:hover { color: var(--texto); }
+.nav .pendiente { flex: 1; display: none; }
+
+/* --- Estados (docs/cms-maquetas.md §3) ----------------------------------------------------- */
+.tag.hay-cita { color: #0D1117; background: var(--ok); }
+.tag.sin-cita { color: var(--texto-3); background: var(--borde-suave); }
+.tag.waf { color: var(--error); background: var(--error-fondo); }
+.tag.incidencia, .tag.sin-horario { color: var(--aviso); background: var(--aviso-fondo); }
+.tag.activa { color: var(--info); background: var(--info-fondo); }
+.tag.pausada { color: var(--texto-2); background: var(--borde); }
+.big.aviso { color: var(--aviso); }
+
+/* --- Periodo, filtros y paginación (§5) ---------------------------------------------------- */
+.periodo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.periodo .rango { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
+.periodo .inp.corto { height: 32px; max-width: 160px; }
+.etiqueta-periodo { margin-left: auto; }
+.fl .n { color: var(--texto-4); font-weight: 500; margin-left: 4px; }
+.fl.on .n { color: var(--texto-3); }
+.titulo-filtros { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.paginacion { display: flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin: 0; }
+.paginacion .inp.corto { height: 28px; width: auto; padding: 0 6px; font-size: 12px; }
+.lk.apagado { color: var(--texto-4); opacity: .5; }
+.pie-tabla { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pie-tabla .k { margin: 0; }
+.pie-busquedas .paginacion { margin-left: auto; }
+
+/* --- Búsquedas (§6.1) ---------------------------------------------------------------------- */
+.indicadores .big { font-size: 24px; }
+.busquedas td { vertical-align: top; }
+.seleccionar { display: block; color: var(--texto); text-decoration: none; }
+/* Un enlace por pantalla: en escritorio elige la fila (?busqueda=); en el móvil abre sus
+   consultas. Más específico que .seleccionar, que si no anularía .solo-movil. */
+.seleccionar.solo-movil { display: none; }
+.seleccionar .nombre { font-weight: 600; }
+.seleccionar:hover .nombre { color: var(--acento); }
+tr.sel td { background: #1F2630; }
+tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--acento-barra); }
+td.mensaje { color: var(--texto-3); font-size: 12px; }
+.acciones-fila .mod:disabled { color: var(--texto-4); cursor: not-allowed; opacity: .6; }
+.consultas td { font-size: 12px; }
+
+/* Consultas por día: una barra por día, alto en % del máximo del periodo (h-N). */
+.dias { display: flex; align-items: flex-end; gap: 2px; height: 28px; min-width: 120px; }
+.dias span { flex: 1; min-width: 2px; background: var(--borde-control); border-radius: 1px; }
+.dias span.inc { background: var(--aviso); }
+.dias span.cero { height: 2px; background: var(--borde-suave); }
+.eje { display: flex; justify-content: space-between; font-size: 10px; color: var(--texto-4); margin-top: 3px; }
+
+/* --- Formularios (§6.2) -------------------------------------------------------------------- */
+.formulario-ancho { max-width: 760px; display: flex; flex-direction: column; gap: 16px; }
+.opciones { display: flex; flex-direction: column; gap: 8px; }
+.grupo { display: flex; flex-direction: column; gap: 8px; }
+.grupo .sub { margin: 0; }
+details.mas summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--acento); padding: 6px 0; }
+details.mas summary::-webkit-details-marker { display: none; }
+details.mas[open] summary svg { transform: rotate(90deg); }
+.lista-errores { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.lista-errores a { color: #FFA198; }
+.pie-formulario { border-top: 1px solid var(--borde); border-bottom: 0; }
+.btn.boton-corto { width: auto; padding: 0 18px; }
+select.inp { font-family: var(--sans); }
+
+/* --- Entrar y páginas de error ------------------------------------------------------------- */
+main.centrado { min-height: 100vh; align-items: center; justify-content: center; }
+.entrar { width: 100%; max-width: 360px; }
+.marca-entrar { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 14px; }
+
+/* --- Escritorio: nombres y trámites sin partir (la tabla se desplaza si no cabe) ---------- */
+@media (min-width: 900px) {
+  table.busquedas .nombre, table.busquedas td.m, table.busquedas td > .m, table.busquedas td:first-child .detalle-celda,
+  table.consultas td.m { white-space: nowrap; }
+  table.busquedas td.m .detalle-celda { white-space: normal; }
+  .cabecera { height: auto; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
+  .ruta { flex: none; }
+}
+
+/* --- Intermedio (900–1439 px: móvil apaisado, tableta, portátil): barra lateral solo con iconos */
+@media (min-width: 900px) and (max-width: 1439px) {
+  .side { width: 64px; padding: 14px 8px; align-items: stretch; }
+  .side .marca { justify-content: center; padding: 4px 0 16px; }
+  .side .marca > div, .side .fase, .side a > .m { display: none; }
+  /* El texto sigue ahí para lectores de pantalla; el title hace de rótulo al pasar. */
+  .side a, .side .pendiente, .side .salir button { position: relative; justify-content: center; gap: 0;
+    padding: 0; font-size: 0; }
+  /* Las barras por día no caben con las 7 columnas: aquí se ven en el detalle de consultas. */
+  table.busquedas th:nth-child(6), table.busquedas td:nth-child(6) { display: none; }
+  table.busquedas td, table.busquedas th { padding-left: 10px; padding-right: 10px; }
+  .side .contador { position: absolute; top: 2px; right: 2px; margin: 0; min-width: 16px; height: 16px; font-size: 10px; }
+  main { padding: 16px; }
+}
+
+/* Apaisado estrecho: los botones de la fila, uno encima de otro. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  table.busquedas .acciones-fila { flex-direction: column; align-items: flex-end; }
+}
+
+/* --- Móvil (< 900 px): tablas como tarjetas, zonas táctiles ≥ 44 px (§4) ------------------- */
+.solo-escritorio { display: block; }
+@media (max-width: 899px) {
+  .solo-escritorio { display: none; }
+  .nav .pendiente { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 14px;
+    font-size: 11px; color: var(--texto-4); min-height: 44px; opacity: .45; }
+  .etiqueta-periodo { margin-left: 0; width: 100%; }
+  .fl { height: 44px; padding: 0 12px; }
+  .resumen.indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  table.tarjetas thead { display: none; }
+  table.tarjetas, table.tarjetas tbody, table.tarjetas tr, table.tarjetas td { display: block; width: 100%; }
+  table.tarjetas tr { padding: 10px 14px; border-bottom: 1px solid var(--borde); }
+  table.tarjetas td { border: 0; padding: 3px 0; text-align: left; }
+  table.tarjetas td.r { text-align: left; }
+  table.tarjetas td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; font-size: 11px;
+    color: var(--texto-4); font-family: var(--sans); }
+  table.busquedas td:first-child::before { display: none; }
+  table.busquedas .seleccionar { min-height: 44px; }
+  .seleccionar.solo-movil { display: block; }
+  .seleccionar.solo-escritorio { display: none; }
+  .acciones-fila { justify-content: flex-start; }
+  tr.sel td, tr.sel td:first-child { background: transparent; box-shadow: none; }
+  .paginacion { justify-content: flex-start; }
+  .paginacion .lk { height: 44px; min-width: 44px; justify-content: center; }
+  .acciones-fila .mod { height: 44px; padding: 0 14px; }
+
+  /* Tarjeta compacta de búsqueda (02/12/2026, prueba en el móvil): nombre y estado arriba,
+     trámite, ventana y consultas en una línea con su rótulo delante, barras y acciones. */
+  table.busquedas.tarjetas tr { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px; row-gap: 6px; padding: 12px 14px; }
+  table.busquedas.tarjetas td { display: block; width: auto; padding: 0; min-width: 0; }
+  table.busquedas.tarjetas td::before { display: none; }
+  table.busquedas td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  table.busquedas td:nth-child(3) { grid-column: 2; grid-row: 1; align-self: start; }
+  table.busquedas td:nth-child(2) { grid-column: 1 / -1; }
+  table.busquedas td:nth-child(4), table.busquedas td:nth-child(5) { grid-column: 1 / -1; display: flex;
+    flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  table.busquedas.tarjetas td:nth-child(4)::before, table.busquedas.tarjetas td:nth-child(5)::before {
+    display: inline; min-width: 64px; }
+  table.busquedas td:nth-child(4) .detalle-celda, table.busquedas td:nth-child(5) .detalle-celda { display: inline; margin: 0; }
+  table.busquedas td:nth-child(6) { grid-column: 1 / -1; }
+  table.busquedas td:nth-child(6) .dias { height: 20px; }
+  table.busquedas td:nth-child(7) { grid-column: 1 / -1; margin-top: 4px; }
+  table.busquedas .seleccionar { min-height: 0; }
+  table.busquedas td:first-child a.seleccionar.solo-movil { min-height: 44px; }
+
+  /* Consultas: hora y estado arriba; paso y duración en una línea; el mensaje debajo. */
+  table.consultas.tarjetas tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px; row-gap: 4px; align-items: baseline; padding: 10px 14px; }
+  table.consultas.tarjetas td { display: block; width: auto; padding: 0; min-width: 0; }
+  table.consultas.tarjetas td::before { display: none; }
+  table.consultas td:nth-child(3) { grid-column: 1 / 3; color: var(--texto-3); }
+  table.consultas td:nth-child(4) { grid-column: 3; grid-row: 1; }
+  table.consultas td:nth-child(5) { grid-column: 1 / -1; }
+}
+
+/* Alto de las barras por día (generado: 0–100 %). */
+.dias .h-0{height:0%} .dias .h-1{height:1%} .dias .h-2{height:2%} .dias .h-3{height:3%} .dias .h-4{height:4%} .dias .h-5{height:5%} .dias .h-6{height:6%} .dias .h-7{height:7%} .dias .h-8{height:8%} .dias .h-9{height:9%} .dias .h-10{height:10%} .dias .h-11{height:11%} .dias .h-12{height:12%} .dias .h-13{height:13%} .dias .h-14{height:14%} .dias .h-15{height:15%} .dias .h-16{height:16%} .dias .h-17{height:17%} .dias .h-18{height:18%} .dias .h-19{height:19%} .dias .h-20{height:20%} .dias .h-21{height:21%} .dias .h-22{height:22%} .dias .h-23{height:23%} .dias .h-24{height:24%} .dias .h-25{height:25%} .dias .h-26{height:26%} .dias .h-27{height:27%} .dias .h-28{height:28%} .dias .h-29{height:29%} .dias .h-30{height:30%} .dias .h-31{height:31%} .dias .h-32{height:32%} .dias .h-33{height:33%} .dias .h-34{height:34%} .dias .h-35{height:35%} .dias .h-36{height:36%} .dias .h-37{height:37%} .dias .h-38{height:38%} .dias .h-39{height:39%} .dias .h-40{height:40%} .dias .h-41{height:41%} .dias .h-42{height:42%} .dias .h-43{height:43%} .dias .h-44{height:44%} .dias .h-45{height:45%} .dias .h-46{height:46%} .dias .h-47{height:47%} .dias .h-48{height:48%} .dias .h-49{height:49%} .dias .h-50{height:50%} .dias .h-51{height:51%} .dias .h-52{height:52%} .dias .h-53{height:53%} .dias .h-54{height:54%} .dias .h-55{height:55%} .dias .h-56{height:56%} .dias .h-57{height:57%} .dias .h-58{height:58%} .dias .h-59{height:59%} .dias .h-60{height:60%} .dias .h-61{height:61%} .dias .h-62{height:62%} .dias .h-63{height:63%} .dias .h-64{height:64%} .dias .h-65{height:65%} .dias .h-66{height:66%} .dias .h-67{height:67%} .dias .h-68{height:68%} .dias .h-69{height:69%} .dias .h-70{height:70%} .dias .h-71{height:71%} .dias .h-72{height:72%} .dias .h-73{height:73%} .dias .h-74{height:74%} .dias .h-75{height:75%} .dias .h-76{height:76%} .dias .h-77{height:77%} .dias .h-78{height:78%} .dias .h-79{height:79%} .dias .h-80{height:80%} .dias .h-81{height:81%} .dias .h-82{height:82%} .dias .h-83{height:83%} .dias .h-84{height:84%} .dias .h-85{height:85%} .dias .h-86{height:86%} .dias .h-87{height:87%} .dias .h-88{height:88%} .dias .h-89{height:89%} .dias .h-90{height:90%} .dias .h-91{height:91%} .dias .h-92{height:92%} .dias .h-93{height:93%} .dias .h-94{height:94%} .dias .h-95{height:95%} .dias .h-96{height:96%} .dias .h-97{height:97%} .dias .h-98{height:98%} .dias .h-99{height:99%} .dias .h-100{height:100%}

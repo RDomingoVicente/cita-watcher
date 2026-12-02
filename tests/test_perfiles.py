@@ -80,3 +80,13 @@ def test_perfil_coincide_con_el_html_real() -> None:
     assert grupo == "tramiteGrupo[1]"
     opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
     assert opciones[p.tramite.codigo] == p.tramite.texto
+
+
+def test_listar_validos_omite_los_no_validos(tmp_path: Path) -> None:
+    for fichero in PERFILES.glob("*.toml"):
+        (tmp_path / fichero.name).write_text(fichero.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "roto.toml").write_text("id = 'roto'\n", encoding="utf-8")
+    (tmp_path / "latin1.toml").write_bytes("id = 'latin1'\n# trámite\n".encode("latin-1"))
+    ids = [p.id for p in perfiles.listar_validos(tmp_path)]
+    assert ids == sorted(p.stem for p in PERFILES.glob("*.toml"))
+    assert "roto" not in ids and "latin1" not in ids

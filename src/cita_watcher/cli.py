@@ -47,12 +47,13 @@ def orden_migrar(_: argparse.Namespace) -> int:
     with db.conectar() as conn:
         aplicadas = db.migrar(conn)
         print("migraciones aplicadas: " + (", ".join(aplicadas) if aplicadas else "ninguna (al día)"))
-        password = os.environ.get("CITA_RO_PASSWORD", "")
-        if password:
-            db.configurar_rol_ro(conn, password)
-            print(f"rol {db.ROL_RO}: login habilitado con CITA_RO_PASSWORD")
-        else:
-            print(f"aviso: CITA_RO_PASSWORD vacía; {db.ROL_RO} queda sin login", file=sys.stderr)
+        for rol, variable in db.ROLES_LOGIN.items():
+            password = os.environ.get(variable, "")
+            if password:
+                db.configurar_rol(conn, rol, password)
+                print(f"rol {rol}: login habilitado con {variable}")
+            else:
+                print(f"aviso: {variable} vacía; {rol} queda sin login", file=sys.stderr)
     return 0
 
 

@@ -1,7 +1,8 @@
 name: cita-watcher
 
 # Motor en el NAS (docs/tareas/etapa-1-nas.md): base de datos y watcher con `vigilar`,
-# Xvfb y noVNC para el relevo en el CAPTCHA. ntfy va en su propio stack (deploy/ntfy/).
+# Xvfb y noVNC para el relevo en el CAPTCHA. CMS (etapa 2, docs/tareas/etapa-2-cms.md):
+# servicio `cms`. ntfy va en su propio stack (deploy/ntfy/).
 # Sin volumen de perfil de Firefox: cada recorrido parte de la plantilla de la imagen.
 
 services:
@@ -58,8 +59,9 @@ services:
       PGUSER: ${POSTGRES_USER:-cita}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       CITA_CLAVE_DATOS: ${CITA_CLAVE_DATOS:?definir CITA_CLAVE_DATOS en .env}
-      # Solo la usa `migrar` para dar login al rol cita_ro.
+      # Solo las usa `migrar` para dar login a los roles cita_ro y cita_cms (0013).
       CITA_RO_PASSWORD: ${CITA_RO_PASSWORD:-}
+      CITA_CMS_PASSWORD: ${CITA_CMS_PASSWORD:-}
       # Rutas absolutas: /app es de root y el contenedor corre como 10001.
       CITA_CITAS_DIR: /citas
       CITA_CAPTURAS_DIR: /capturas
@@ -84,6 +86,45 @@ services:
       - "${NOVNC_BIND:?definir NOVNC_BIND (IP del NAS en el tailnet) en .env}:8423:6080"
     healthcheck:
       test: ["CMD", "python", "-m", "cita_watcher", "salud"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  cms:
+    # CMS (etapa 2). Nunca habla con ICP: lee la base y escribe con cita_watcher.datos,
+    # con el rol cita_cms (migración 0013). Misma versión que el motor: las dos imágenes
+    # comprueban que el esquema es exactamente el suyo.
+    image: ${HARBOR_REGISTRY}/${HARBOR_PROJECT:-cita}/cms:${CMS_TAG:-latest}
+    # Solo con COMPOSE_PROFILES=cms en el .env (se activa al desplegar el CMS). Sus
+    # variables no son obligatorias aquí: sin ellas, el que no arranca es el CMS (preparar
+    # lo dice en su log), nunca el motor.
+    profiles: ["cms"]
+    # Nombre fijo: lo usa la renovación del certificado (deploy_ct, deploy/README.md).
+    container_name: cita-cms
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-cita}
+      CITA_CMS_PASSWORD: ${CITA_CMS_PASSWORD:-}
+      CMS_SECRET_KEY: ${CMS_SECRET_KEY:-}
+      CMS_USUARIO: ${CMS_USUARIO:-admin}
+      CMS_PASSWORD: ${CMS_PASSWORD:-}
+      # Nombre con que se llama al CMS (MagicDNS del NAS e IP del tailnet).
+      CMS_HOSTS: ${CMS_HOSTS:-rdv-nas.tail1aac93.ts.net,${NOVNC_BIND}}
+      TZ: Europe/Madrid
+    volumes:
+      # El mismo certificado de Tailscale que noVNC (server.crt y server.key).
+      - ./certs:/certs:ro
+    ports:
+      # Solo en la IP del NAS en el tailnet (nunca 0.0.0.0), como ntfy y noVNC.
+      - "${CMS_BIND:-${NOVNC_BIND}}:${CMS_PUERTO:-8424}:8000"
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "salud"]
       interval: 60s
       timeout: 15s
       retries: 3

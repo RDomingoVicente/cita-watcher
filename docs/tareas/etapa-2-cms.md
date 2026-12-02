@@ -1,13 +1,16 @@
 # Etapa 2: CMS (gestión desde el navegador)
 
-**Estado: plan, pendiente de aprobación (29/11/2026).**
+**Estado: plan aprobado (01/12/2026), con las maquetas revisadas ese día
+(`docs/cms-maquetas.md`). Fase 2a implementada, pendiente de que el usuario lance los
+tests y la revise.**
 
 ## Objetivo
 
 Sustituir la CLI como forma habitual de gestionar el sistema por un CMS en el navegador:
-crear, editar, borrar y lanzar búsquedas; dar de alta titulares; gestionar el catálogo de
-trámites y los perfiles; ver lo que hace el motor; y atender el relevo del CAPTCHA. La CLI
-se mantiene como herramienta de apoyo.
+crear, editar, borrar y lanzar búsquedas; dar de alta clientes; gestionar el catálogo de
+trámites y los perfiles; ver lo que hace el motor (actividad y logs); seguir las citas
+reservadas y anularlas; y atender el relevo del CAPTCHA. La CLI se mantiene como
+herramienta de apoyo.
 
 Decisiones ya tomadas:
 
@@ -18,6 +21,18 @@ Decisiones ya tomadas:
   admin solo como visor; servido con ASGI (uvicorn).
 - **Datos de la PoC:** no se migran (29/11/2026). Sí se aprovechan el catálogo de
   trámites y los perfiles.
+- **Presentación** (01/12/2026): la de `docs/cms-maquetas.md`, con el sistema visual de
+  energia-monitor (se copia su `estilo.css`). Filtros, periodo y paginación por GET.
+- **Nombres** (01/12/2026): en la interfaz, «Clientes» (en la base sigue `titular`) y
+  «Actividad del sistema». Resultados de reserva: RESERVADA, REVISAR, PERDIDA, PARADA;
+  después, ANULADA. No se usa «atendida».
+- **Un cliente puede tener varias búsquedas** (el modelo de la etapa 1 ya lo permite).
+- **Al aprobar la 2a** (01/12/2026): suelo duro de 20 s en `intervalo.minimo_s`
+  (pregunta 4); perfiles TOML como trámites hasta la 2e; solo alias de cliente, sin NIE
+  enmascarado, hasta la 2c; «SIN HORARIO» con el botón de horario deshabilitado y una
+  nota que remite a la CLI hasta la 2b; desarrollo en local contra `cita-prueba-pg` y
+  despliegue en el NAS después del 08/12, junto con la v0.4.0 del motor; puerto 8424 y
+  TLS con el certificado de Tailscale (preguntas 1–3).
 
 ## Principios (obligatorios, como las reglas del motor)
 
@@ -30,10 +45,12 @@ Decisiones ya tomadas:
 3. **El esquema lo mandan las migraciones SQL del motor** (`db/migrations`, inmutables).
    Los modelos de Django son `managed = False`. Las tablas propias de Django (usuarios,
    sesiones) van en el esquema `cms`.
-4. **Datos personales:** el CMS nunca muestra el NIE ni el nombre completos (solo
-   enmascarados, como `titular listar`), no los escribe en logs ni en mensajes de error, y
-   el informe de errores de Django queda desactivado. Test que lo comprueba en cada
-   pantalla, como el del motor.
+4. **Datos personales:** el CMS nunca muestra el NIE, el nombre, el móvil ni el correo
+   completos (solo enmascarados), no los escribe en logs ni en mensajes de error, y el
+   informe de errores de Django queda desactivado. Test que lo comprueba en cada
+   pantalla, como el del motor. **Única excepción** (01/12/2026): las capturas PNG de
+   los justificantes en la pantalla de la cita, y el PDF que se genera de ellas. Esa
+   pantalla lo indica y queda fuera del test; el CMS monta `citas/` en solo lectura.
 5. **Rol propio en la base, `cita_cms`,** con los permisos justos (no el superusuario).
 6. **Solo por Tailscale:** el CMS escucha únicamente en la IP del tailnet del NAS, como
    ntfy y noVNC.
@@ -41,57 +58,105 @@ Decisiones ya tomadas:
 ## Estructura
 
 - **`cms/` en este repo** (no un repo aparte): comparte `src/cita_watcher` y las
-  migraciones. Imagen propia `cita/cms` con Django, uvicorn y psycopg; **la imagen del
-  motor no cambia** y sigue con sus dos dependencias. La regla de «dependencias mínimas»
-  de CLAUDE.md pasa a decir que es del motor.
+  migraciones. Imagen propia `cita/cms` con Django, uvicorn y psycopg (y la librería
+  para generar PDF desde PNG); **la imagen del motor no cambia** y sigue con sus dos
+  dependencias. La regla de «dependencias mínimas» de CLAUDE.md pasa a decir que es del
+  motor.
 - **compose:** servicio `cms` junto a `db` y `watcher`, con
-  `${CMS_BIND}:${CMS_PUERTO}:8000`.
+  `${CMS_BIND}:${CMS_PUERTO}:8000`; volúmenes `citas` y `logs` en solo lectura.
 - **CI:** los tests del CMS en el job `integration` (ya tiene PostgreSQL efímero); la
   imagen `cita/cms` se publica con los mismos tags `v*`.
 
 ## Fases
 
 Cada fase se presenta como plan, se aprueba, se implementa y la revisas antes de la
-siguiente.
+siguiente. Cada pantalla se implementa según su maqueta (`docs/cms-maquetas.md` §6).
 
 ### 2a. Base del CMS y búsquedas
 
 - Proyecto Django en `cms/` a partir de la variante de la prueba (sin el admin de altas).
-- Migración `0009_rol_cms.sql`: rol `cita_cms` y sus permisos (lectura de lo que se
-  muestra; escritura solo en las tablas que tocan las funciones de `datos/` que usa el
-  CMS; todo en el esquema `cms`). Contraseña por `CITA_CMS_PASSWORD`, como `cita_ro`.
-- Pantalla de búsquedas: listado (estado, última consulta, consultas de hoy, breaker),
-  alta, activar y pausar.
+- Plantilla base: barra lateral, cabecera con ruta y chips, versión móvil, `estilo.css`
+  de energía + `cita.css`. Componentes comunes (§5 de las maquetas): periodo, filtros
+  con recuento, paginación, maestro-detalle.
+- Migración `0013_cms.sql` (la 0009 ya era `aviso_problema`): rol `cita_cms` y sus
+  permisos (lectura de lo que se muestra; de `titular`, solo `id`, `alias`,
+  `nacionalidad` y `creado`; escritura solo en `busqueda` (alta y `activa`) y
+  `busqueda_evento`); esquema `cms` suyo para las tablas de Django; vista
+  `v_consulta_dia`. Contraseña por `CITA_CMS_PASSWORD`, como `cita_ro`. Cada fase
+  siguiente concede sus permisos en su propia migración.
+- Pantalla de búsquedas (6.1): listado con trámite, ventana y franja vigente, consultas
+  por día, filtros, detalle de consultas de la búsqueda seleccionada; nueva búsqueda
+  (6.2); activar y pausar.
+- Vistas de agregación (consultas por búsqueda y día local, recuentos por estado).
 - Imagen, servicio en compose, healthcheck y CI.
+
+**Hecho en la 2a** (01/12/2026; verificado: compilación y carga de plantillas; tests
+escritos, pendientes de lanzar por el usuario):
+
+- `cms/`: Django 5.2 LTS con uvicorn (ASGI), `manage.py preparar` (esquema, tablas de
+  Django en `cms`, único usuario de `CMS_USUARIO`/`CMS_PASSWORD`) y `manage.py salud`.
+  Cookies `Secure`, `HttpOnly` y `SameSite=Strict`; sesión de 12 h renovada en cada
+  petición y que caduca al cerrar el navegador (`CMS_SESION_HORAS`); CSP
+  `default-src 'self'`; `LoginRequiredMiddleware`; páginas de error sin detalles.
+- Pantallas: búsquedas (§6.1, con el detalle de consultas en `/?busqueda=…` y, en el
+  móvil, en `/busquedas/<nombre>/consultas`), nueva búsqueda (§6.2) y activar/pausar
+  (el CMS no deja activar una segunda búsqueda mientras falte el límite global de
+  sesiones nuevas; revisión del 02/12/2026).
+  Sin JavaScript. Las secciones de fases posteriores salen atenuadas en la barra lateral.
+- Motor: `db.configurar_rol` (y `migrar` da login a `cita_cms`), `perfiles.listar_validos`
+  y suelo de 20 s en `datos/parametros` (también al cargar: el NAS tenía 20 el
+  01/12/2026).
+- Imagen `cita/cms` (`cms/Dockerfile`, `cita_watcher` sin dependencias: sin Playwright),
+  servicio `cms` en `deploy/compose.yaml`, tests en el CI y `herramientas/cms.sh` para
+  desarrollar en local (base `cita_cms_dev` con datos ficticios).
 
 ### 2b. Horarios
 
-- Ver, establecer y programar el horario de cada búsqueda, y su historial
-  (`datos/horarios.py`). Con 2a, el CMS ya sustituye a la CLI para el día a día.
+- Ventana de cada búsqueda (6.3): ver, establecer, programar e historial
+  (`datos/horarios.py`). Intervalo y jitter fuera de la interfaz (ver preguntas).
+- Con 2a, el CMS ya sustituye a la CLI para el día a día.
 
-### 2c. Titulares
+### 2c. Clientes
 
-- Alta con NIE, nombre, nacionalidad (desplegable de `pais_icp`), móvil y correo; cifrado
+- Alta (6.5) con **todos los campos obligatorios y validados**: alias, NIE,
+  nacionalidad (de `pais_icp`), nombre, móvil (+34, 6/7, 9 cifras) y correo. Cifrado
   como en la CLI (`CITA_CLAVE_DATOS`, que el CMS también necesitará).
-- Listado enmascarado y baja con confirmación escribiendo el alias.
+- Listado e histórico de trámites por cliente (6.4).
+- Baja con confirmación escribiendo el alias.
 - `datos/titulares.py` hoy solo tiene el alta interactiva (por consola): se separa la
   validación y el guardado en una función que puedan usar la CLI y el CMS.
 - Lo más delicado de la etapa: formulario sin autocompletado, sin datos en la sesión ni en
   los logs, y el test de datos personales.
 
-### 2d. Visor y parámetros
+### 2d. Citas, actividad y parámetros
 
-- Admin en solo lectura: consultas, citas reservadas, eventos de búsquedas, breaker y
-  recorridos, con filtros y búsqueda.
-- Parámetros: ver los vigentes y su historial, y cambiarlos con `datos/parametros.fijar`
-  (que valida el conjunto y avisa a `vigilar`).
+- Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
+  PDF bajo demanda, anulación registrada a mano, asistencia marcada a mano.
+  Migración: campos de anulación y asistencia en `cita_reservada`.
+  **Requisito del motor** (01/12/2026): `citas.tiene_cita` debe ignorar las citas
+  anuladas; si no, un cliente que anula no vuelve a tener reserva automática.
+- Estados de reserva: EN CURSO y PARADA comparten `resultado` NULL y `cerrada` NULL (la
+  parada deja la sesión para la persona); las distingue `detalle` (ver
+  `docs/cms-maquetas.md` §3). Decidir cómo se ve una fila que se queda «en curso» porque
+  el motor se cayó.
+- `parametros.fijar` cambia un parámetro cada vez: «Validar y aplicar» necesita una
+  función que fije varios en una sola transacción, validando el conjunto.
+- Actividad del sistema (6.10): resumen (breaker y eventos) y visor de logs en directo
+  (SSE) con descarga. Cambios en el motor: logs JSON por líneas en el volumen `logs/`
+  con rotación y retención por parámetro; tabla `aviso` para los avisos de ntfy.
+- Parámetros (6.9): franjas de frecuencia, por defecto e intervalo mínimo; cambios en
+  borrador aplicados con `datos/parametros.fijar` (que valida el conjunto y avisa a
+  `vigilar`); historial de versiones.
+- Admin de Django en solo lectura para lo que no tenga pantalla propia.
 
 ### 2e. Catálogo de trámites en la base
 
 - Migración nueva con provincias, sus trámites y la aplicación de ICP de cada provincia
-  (`/icpplus`, `/icpco`…), más un importador desde `herramientas/catalogo/tramites.json`.
-- En el CMS: visor del catálogo (fecha de captura de cada provincia, las pendientes y las
-  que fallaron).
+  (`/icpplus`, `/icpco`…), con **alias por trámite**, más un importador desde
+  `herramientas/catalogo/tramites.json`.
+- En el CMS (6.6): importar JSON con vista previa (nuevo, cambiado, sin cambios; nunca
+  borra), alta manual, alias editable; sin alias no se usa en búsquedas. Visor del
+  catálogo (fecha de captura de cada provincia, las pendientes y las que fallaron).
 - El crawler (`herramientas/catalogo_tramites.py`) pasa a escribir en la base. Lo sigues
   lanzando tú.
 
@@ -103,15 +168,15 @@ siguiente.
   quedan como semilla y para los tests. Es el único cambio de esta etapa que toca el
   recorrido de ICP: lo **no verificado contra ICP real** se marca como tal y se prueba con
   `probar` antes de activarlo.
-- Editor en el CMS: provincia y trámite elegidos del catálogo; oficina y campos, validados
-  con las mismas reglas que hoy (`perfiles.validar`).
+- Editor en el CMS: provincia y trámite (por alias) elegidos del catálogo; oficina y
+  campos, validados con las mismas reglas que hoy (`perfiles.validar`).
 
 ### 2g. Relevo del CAPTCHA en el CMS
 
 - El motor avisa con `NOTIFY cita_relevo` (sin datos personales) al marcar un hueco y
   esperar a la persona, además del aviso por ntfy.
-- Página del CMS que se actualiza sola por SSE, con el hueco, la cuenta atrás de los 5
-  minutos y el acceso a noVNC (sustituye a `captcha.html`).
+- Página del CMS que se actualiza sola por SSE (6.11), con el hueco, la cuenta atrás de
+  los 5 minutos y el acceso a noVNC (sustituye a `captcha.html`).
 - El watcher sigue sin escribir nunca el CAPTCHA.
 
 ## Fuera de esta etapa
@@ -120,13 +185,47 @@ siguiente.
 - Acceso desde fuera del tailnet.
 - Una app móvil (el CMS se usará también desde el móvil, así que las pantallas deben
   funcionar en pantalla pequeña).
+- Funcionalidad de Grafana más allá del enlace.
+- Anulación de citas por noVNC (requiere tocar la lista cerrada del motor; se registra
+  a mano mientras tanto).
+
+## Decisiones pendientes
+
+- **Acoplamiento esquema–imagen del motor** (01/12/2026). `vigilar`, `salud` y el CMS
+  exigen que el esquema sea exactamente el de su imagen (`comprobar_migraciones`). Cada
+  migración del CMS (0013 y las de cada fase) obliga, por tanto, a publicar y desplegar
+  una versión nueva del motor, que reinicia `vigilar`. Opciones: aceptarlo y desplegar
+  juntos (lo que se hace en la 2a, v0.4.0); que el motor admita migraciones posteriores
+  marcadas como «solo CMS»; o separar el esquema del CMS. A decidir antes de la 2b.
+- **Límite global de sesiones nuevas frente a F5** (pregunta 5): tarea aparte,
+  **obligatoria antes de activar una segunda búsqueda**. Hasta entonces el CMS lo
+  impide (`panel/servicios.activar`); la CLI no.
 
 ## Preguntas abiertas (para aprobar el plan)
 
-1. **Orden con el paso 1e** (despliegue del motor en el NAS). El CMS necesita la base del
-   NAS para desplegarse allí. Propuesta: desarrollar 2a y 2b en local (contra
-   `cita-prueba-pg`) mientras se hace 1e, y desplegar el CMS en el NAS al acabar 1e.
-2. **Puerto en el NAS:** propuesta 8424 (8422 es ntfy y 8423 noVNC). **Comprobado libre
+1. **Orden con el paso 1e** (despliegue del motor en el NAS). **Decidido (01/12/2026):**
+   desarrollo en local contra `cita-prueba-pg`; despliegue en el NAS después del 08/12
+   (criterio 2 del 1e), junto con la v0.4.0 del motor.
+2. **Puerto en el NAS:** 8424 (decidido el 01/12/2026; 8422 es ntfy y 8423 noVNC). **Comprobado libre
    el 29/11/2026** (también 8422 y 8423; 5435 es la base de la v0.1.0).
-3. **TLS:** propuesta https con el certificado de Tailscale, como ntfy y noVNC, aunque el
-   tráfico ya vaya cifrado por el túnel: así las cookies pueden ir marcadas como seguras.
+3. **TLS:** https con el certificado de Tailscale, como ntfy y noVNC (decidido el
+   01/12/2026): cookies marcadas como seguras. Sin certificado, el CMS no arranca.
+4. **Intervalo mínimo global.** Resuelta el 01/12/2026. Los «5 minutos fijos» de
+   `docs/contexto.md` y `etapa-1-monitor.md` estaban desfasados desde el 24/11 (CLAUDE.md
+   ya hablaba de `intervalo.minimo_s`). El suelo se aplica a cada consulta, incluidas
+   las repeticiones dentro de una sesión, que F5 tolera; lo que F5 limita son las
+   sesiones nuevas por IP. Decisión: `intervalo.minimo_s` sigue como freno contra
+   ráfagas, con un mínimo duro de 20 s validado en `datos/parametros` (CLI y CMS); el
+   ritmo frente a F5 va en la pregunta 5.
+5. **Ritmo con varias búsquedas.** La frecuencia de cada franja se mide por búsqueda;
+   ICP recibe la suma (con 3 búsquedas en caliente, 22–36 sesiones/h). Decidir si el
+   ritmo se reparte entre búsquedas, si hay un límite global de sesiones nuevas por hora
+   o una frecuencia por búsqueda. La pantalla de Parámetros ya muestra el cálculo.
+6. **`intervalo_min` y `jitter_min` de `busqueda_horario`** ya no se usan: quitarlos en
+   una migración o dejarlos como legado (y que la CLI deje de pedirlos).
+7. **Código de trámite:** ¿único en todo ICP o depende de provincia/aplicación? Decide
+   si el alias va por código y el texto por provincia + código.
+8. **Verificación real de móvil y correo** (código por SMS o correo): hoy solo se valida
+   el formato; verificar exige un servicio externo.
+9. **Consentimiento del cliente:** con clientes terceros, registrar en el alta la fecha
+   del consentimiento para el tratamiento de sus datos.

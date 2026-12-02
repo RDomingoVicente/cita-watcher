@@ -25,6 +25,9 @@ PATRON_MIGRACION = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
 # Identificador arbitrario del advisory lock que serializa las migraciones.
 LOCK_MIGRACIONES = 2_481_126_001
 ROL_RO = "cita_ro"
+ROL_CMS = "cita_cms"  # CMS (etapa 2, migración 0013)
+# Rol → variable de entorno con su contraseña (las asigna `migrar`).
+ROLES_LOGIN = {ROL_RO: "CITA_RO_PASSWORD", ROL_CMS: "CITA_CMS_PASSWORD"}
 
 
 def directorio_migraciones() -> Path:
@@ -159,10 +162,17 @@ def migrar(conn: psycopg.Connection, directorio: Path | None = None) -> list[str
     return aplicadas
 
 
+def configurar_rol(conn: psycopg.Connection, rol: str, password: str) -> None:
+    """Habilita el login de un rol de las migraciones (cita_ro, cita_cms) con su contraseña."""
+    if rol not in ROLES_LOGIN:
+        raise ValueError(f"rol desconocido: {rol}")
+    if not password:
+        raise ValueError(f"contraseña vacía para {rol}")
+    conn.execute(
+        sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(sql.Identifier(rol), sql.Literal(password))
+    )
+
+
 def configurar_rol_ro(conn: psycopg.Connection, password: str) -> None:
     """Habilita el login de cita_ro (0001) con la contraseña de CITA_RO_PASSWORD."""
-    if not password:
-        raise ValueError(f"contraseña vacía para {ROL_RO}")
-    conn.execute(
-        sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(sql.Identifier(ROL_RO), sql.Literal(password))
-    )
+    configurar_rol(conn, ROL_RO, password)

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Citas reservadas · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="min-height:1100px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Búsquedas</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Citas reservadas</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="Parametros.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Parámetros</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;align-items:center;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <span style="color:#E6EDF3">citas reservadas</span></p>
+  </header>
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Citas en los próximos 7 días</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">{{k.semana}}</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">reservadas · 01/12–08/12</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Citas pendientes · total</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1;color:#3FB950">{{k.conf}}</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">reservadas · desde 01/12, sin anular</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Por revisar</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1;color:#D29922">{{k.sinc}}</p><p style="margin:4px 0 0;font-size:12px;color:#9DA7B3">revisar + paradas</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Perdidas</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">{{k.perd}}</p><p style="margin:4px 0 0;font-size:12px;color:#9DA7B3">CAPTCHA no resuelto a tiempo</p></div>
+    </div>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Citas e intentos de reserva</h1>
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:#8B949E">Agrupar por</span>
+          <div role="group" aria-label="Agrupar por" style="display:grid;grid-template-columns:repeat(3,auto);border:1px solid #3A424D;border-radius:6px;overflow:hidden">
+            <sc-for list="{{agr}}" as="a" hint-placeholder-count="3"><button aria-pressed="{{a.on}}" onClick="{{a.pick}}" style="height:28px;padding:0 12px;border:0;font-size:12px;font-weight:600;{{a.style}}">{{a.label}}</button></sc-for>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:#8B949E">Periodo</span>
+          <div role="group" aria-label="Periodo" style="display:flex;gap:6px"><sc-for list="{{per}}" as="p" hint-placeholder-count="3"><button aria-pressed="{{p.on}}" onClick="{{p.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;{{p.style}}">{{p.label}}</button></sc-for></div>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 14px;border-bottom:1px solid #21272F">
+        <div role="group" aria-label="Filtrar por estado" style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{est}}" as="f" hint-placeholder-count="5"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for></div>
+        <label for="f-prov" style="font-size:12px;color:#8B949E;margin-left:auto">Provincia</label>
+        <select id="f-prov" value="{{fp}}" onChange="{{onProv}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font-size:12px;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option value="todas">todas</option><option value="Burgos">Burgos</option><option value="Madrid">Madrid</option></select>
+        <label for="f-tr" style="font-size:12px;color:#8B949E">Trámite</label>
+        <select id="f-tr" value="{{ft}}" onChange="{{onTr}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option value="todos">todos</option><option value="huella-tie">huella-tie · 4010</option><option value="tarjeta-roja">tarjeta-roja · 4086</option></select>
+      </div>
+
+      <sc-if value="{{hay}}" hint-placeholder-val="{{ true }}">
+      <div style="overflow-x:auto"><div role="table" aria-label="Citas reservadas" style="min-width:940px;font-size:13px">
+        <sc-for list="{{grupos}}" as="g" hint-placeholder-count="3">
+          <div role="rowgroup">
+            <div role="row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;background:#11161D;border-bottom:1px solid #2A313B">
+              <span role="rowheader" style="font-weight:600;color:#E6EDF3">{{g.titulo}} <span class="m" style="font-weight:400;font-size:12px;color:#8B949E">{{g.sub}}</span></span>
+              <span class="m" style="font-size:12px;color:#9DA7B3">{{g.n}}</span>
+            </div>
+            <sc-for list="{{g.filas}}" as="r" hint-placeholder-count="2">
+              <div role="row" style="display:grid;grid-template-columns:{{cols}};gap:12px;align-items:center;min-height:48px;padding:4px 14px;border-bottom:1px solid #21272F;color:#C9D1D9">
+                <span class="m" style="color:#E6EDF3">{{r.c1}}</span>
+                <span class="m">{{r.cli}}</span>
+                <span class="m">{{r.c3}}</span>
+                <span style="min-width:0">{{r.ofi}}</span>
+                <span class="m" style="color:#9DA7B3">{{r.loc}}</span>
+                <span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;white-space:nowrap;{{r.tag}}">{{r.estado}}</span></span>
+                <span style="text-align:right"><a href="CitaDetalle.dc.html" style="font-size:12px;white-space:nowrap">{{r.accion}}</a></span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div></div>
+      </sc-if>
+      <sc-if value="{{nohay}}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:20px 14px;font-size:13px;color:#9DA7B3">Ninguna cita con estos filtros.</p></sc-if>
+
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2A313B;font-size:12px;color:#8B949E">
+        <span class="m" style="font-size:11px">RESERVADA confirmada · REVISAR sin_confirmacion · PERDIDA cancelada · PARADA resultado NULL · ANULADA anulada después · fecha = la del hueco</span>
+        <span style="display:flex;align-items:center;gap:10px"><label for="tam">Mostrar</label><select id="tam" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>10</option><option selected>25</option><option>50</option><option>100</option></select><span class="m">{{pie}}</span></span>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { ag: 'fecha', pe: 'proximas', fe: 'todos', fp: 'todas', ft: 'todos' }; }
+chip(on) { return on ? 'background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3' : 'background:transparent;border:1px solid #3A424D;color:#9DA7B3'; }
+seg(on) { return on ? 'background:#1F3A5F;color:#E6EDF3' : 'background:transparent;color:#9DA7B3'; }
+renderVals() {
+const s = this.state;
+const TAG = { RESERVADA: 'color:#0D1117;background:#3FB950', REVISAR: 'color:#D29922;background:#2B2111', PARADA: 'color:#D29922;background:#2B2111', PERDIDA: 'color:#9DA7B3;background:#21272F', ANULADA: 'color:#F85149;background:#3D1418' };
+const D = [
+{ f: '2026-12-03', fl: 'jue 03/12', h: '10:20', cli: 'pa-tie', t: 'huella-tie', cod: '4010', prov: 'Burgos', estado: 'RESERVADA' },
+{ f: '2026-12-03', fl: 'jue 03/12', h: '12:00', cli: 'sk-roja', t: 'tarjeta-roja', cod: '4086', prov: 'Madrid', estado: 'RESERVADA' },
+{ f: '2026-12-09', fl: 'mié 09/12', h: '09:00', cli: 'oz-tie', t: 'huella-tie', cod: '4010', prov: 'Madrid', estado: 'RESERVADA' },
+{ f: '2026-12-15', fl: 'mar 15/12', h: '09:40', cli: 'lr-tie', t: 'huella-tie', cod: '4010', prov: 'Burgos', estado: 'RESERVADA' },
+{ f: '2026-12-15', fl: 'mar 15/12', h: '13:10', cli: 'pa-roja', t: 'tarjeta-roja', cod: '4086', prov: 'Burgos', estado: 'RESERVADA' },
+{ f: '2026-12-10', fl: 'jue 10/12', h: '11:30', cli: 'lr-tie', t: 'tarjeta-roja', cod: '4086', prov: 'Burgos', estado: 'REVISAR', nota: 'pulsó Confirmar; página final no reconocida' },
+{ f: '2026-12-04', fl: 'vie 04/12', h: '11:00', cli: 'lr-tie', t: 'tarjeta-roja', cod: '4086', prov: 'Burgos', estado: 'ANULADA', nota: 'anulada 20/11' },
+{ f: '2026-12-07', fl: 'lun 07/12', h: '08:40', cli: 'db-huella', t: 'huella-tie', cod: '4010', prov: 'Burgos', estado: 'PERDIDA', nota: 'nadie pasó el CAPTCHA a tiempo' },
+{ f: '2026-12-11', fl: 'vie 11/12', h: '12:20', cli: 'mm-huella', t: 'huella-tie', cod: '4010', prov: 'Burgos', estado: 'PARADA', nota: 'página inesperada en la reserva' },
+{ f: '2026-11-26', fl: 'jue 26/11', h: '08:50', cli: 've-tie', t: 'huella-tie', cod: '4010', prov: 'Burgos', estado: 'RESERVADA', asis: 'acudió' },
+{ f: '2026-11-24', fl: 'mar 24/11', h: '10:30', cli: 'qt-roja', t: 'tarjeta-roja', cod: '4086', prov: 'Madrid', estado: 'RESERVADA', asis: 'sin marcar' }
+];
+const hoy = '2026-12-01';
+let base = D.filter((x) => s.pe === 'todas' || (s.pe === 'proximas' ? x.f >= hoy : x.f < hoy));
+base = base.filter((x) => (s.fp === 'todas' || x.prov === s.fp) && (s.ft === 'todos' || x.t === s.ft));
+const est = [['todos', 'Todos'], ['RESERVADA', 'Reservadas'], ['REVISAR', 'Revisar'], ['PARADA', 'Paradas'], ['PERDIDA', 'Perdidas'], ['ANULADA', 'Anuladas']].map(([id, label]) => ({ label, n: id === 'todos' ? base.length : base.filter((x) => x.estado === id).length, on: String(s.fe === id), style: this.chip(s.fe === id), pick: () => this.setState({ fe: id }) }));
+const lista = base.filter((x) => s.fe === 'todos' || x.estado === s.fe).sort((a, b) => (a.f + a.h).localeCompare(b.f + b.h));
+const ag = s.ag;
+const clave = (x) => ag === 'fecha' ? x.fl : ag === 'tramite' ? x.t : x.prov;
+const sub = (x) => ag === 'tramite' ? '· ' + x.cod : '';
+const mapa = new Map();
+lista.forEach((x) => { const k = clave(x); if (!mapa.has(k)) mapa.set(k, []); mapa.get(k).push(x); });
+const grupos = [...mapa.entries()].map(([k, l]) => ({
+titulo: k, sub: sub(l[0]), n: l.length + (l.length === 1 ? ' cita' : ' citas'),
+filas: l.map((x) => ({
+c1: ag === 'fecha' ? x.h : (x.f.startsWith('9999') ? 'sesión 28/11' : x.fl + ' ' + x.h),
+cli: x.cli,
+c3: ag === 'provincia' ? x.t + ' · ' + x.cod : ag === 'tramite' ? x.prov : x.t + ' · ' + x.prov,
+ofi: '[oficina]', loc: x.estado === 'RESERVADA' ? (x.asis ? 'asistencia: ' + x.asis : '[localizador]') : (x.nota || '—'),
+estado: x.estado, tag: TAG[x.estado], accion: x.estado === 'RESERVADA' ? (x.asis === 'sin marcar' ? 'Marcar asistencia' : 'Confirmación') : x.estado === 'ANULADA' ? 'Confirmación' : x.estado === 'PERDIDA' ? 'Ver intento' : 'Revisar'
+}))
+}));
+const agr = [['fecha', 'Fecha'], ['tramite', 'Trámite'], ['provincia', 'Provincia']].map(([id, label]) => ({ label, on: String(ag === id), style: this.seg(ag === id), pick: () => this.setState({ ag: id }) }));
+const per = [['proximas', 'Próximas'], ['pasadas', 'Pasadas'], ['todas', 'Todas']].map(([id, label]) => ({ label, on: String(s.pe === id), style: this.chip(s.pe === id), pick: () => this.setState({ pe: id }) }));
+const fut = D.filter((x) => x.f >= hoy);
+return {
+k: { semana: fut.filter((x) => x.f <= '2026-12-08' && x.estado === 'RESERVADA').length, conf: fut.filter((x) => x.estado === 'RESERVADA').length, sinc: D.filter((x) => x.estado === 'REVISAR' || x.estado === 'PARADA').length, perd: D.filter((x) => x.estado === 'PERDIDA').length },
+agr, per, est, grupos, hay: grupos.length > 0, nohay: grupos.length === 0,
+cols: '110px 100px minmax(0,1.2fr) minmax(0,1fr) 120px 130px 100px',
+fp: s.fp, ft: s.ft, onProv: (e) => this.setState({ fp: e.target.value }), onTr: (e) => this.setState({ ft: e.target.value }),
+pie: lista.length ? '1–' + lista.length + ' de ' + lista.length : '0 de 0'
+};
+}
+}
+</script>
+</body>
+</html>

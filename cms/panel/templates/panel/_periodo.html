@@ -1,0 +1,18 @@
+<div class="periodo">
+  <span class="k">Periodo</span>
+  <div class="filtros" role="group" aria-label="Periodo">
+    {% for p in periodos %}<a class="fl{% if p.on %} on{% endif %}" href="{{ p.url }}"{% if p.on %} aria-current="true"{% endif %}>{{ p.etiqueta }}</a>{% endfor %}
+  </div>
+  {% if periodo.clave == "rango" %}
+  <form method="get" class="rango">
+    {% for k, v in ocultos_periodo %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <input type="hidden" name="periodo" value="rango">
+    <label for="desde" class="k">Desde</label>
+    <input id="desde" name="desde" type="date" class="inp corto" value="{{ periodo.desde|date:'Y-m-d' }}">
+    <label for="hasta" class="k">Hasta</label>
+    <input id="hasta" name="hasta" type="date" class="inp corto" value="{{ periodo.hasta|date:'Y-m-d' }}">
+    <button type="submit" class="mod">Aplicar</button>
+  </form>
+  {% endif %}
+  <span class="m k etiqueta-periodo">{{ periodo.etiqueta }}</span>
+</div>

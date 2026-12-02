@@ -1,0 +1,13 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Consultas de {{ detalle.fila.nombre }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{{ url_volver }}">‹ Búsquedas</a></p>
+{% include "panel/_periodo.html" %}
+<section class="pn" aria-labelledby="titulo-consultas">
+  <div class="ph">
+    <h1 id="titulo-consultas" class="pt">Consultas de <span class="m">{{ detalle.fila.nombre }}</span> <span class="m tenue">· {{ periodo.corto }}</span></h1>
+  </div>
+  <div class="relleno">{% include "panel/_consultas.html" %}</div>
+</section>
+{% endblock %}

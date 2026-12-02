@@ -53,6 +53,16 @@ def test_fijar_cierra_el_vigente_y_conserva_el_historico(conn: psycopg.Connectio
         assert fila == (2, 1)  # el anterior queda cerrado, no borrado
 
 
+def test_suelo_de_20_s_aunque_se_baje_a_mano(conn: psycopg.Connection) -> None:
+    """Un valor menor metido con SQL (sin `fijar`) no baja el suelo del cliente (01/12/2026)."""
+    assert intervalo.INTERVALO_POR_DEFECTO == timedelta(seconds=parametros.INTERVALO_MINIMO_S)
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            "UPDATE parametro SET valor = '5' WHERE nombre = 'intervalo.minimo_s' AND upper_inf(vigencia)"
+        )
+        assert intervalo.minimo(conn) == timedelta(seconds=20)
+
+
 def test_fijar_franjas(conn: psycopg.Connection) -> None:
     nuevas = '[{"nombre": "caliente", "dias": [1,2,3,4,5], "desde": "08:00", "hasta": "09:00", "min_s": 30, "max_s": 60}]'
     with conn.transaction(force_rollback=True):
@@ -67,6 +77,7 @@ def test_fijar_franjas(conn: psycopg.Connection) -> None:
         ("intervalo.inventado", "5", "desconocido"),
         ("intervalo.minimo_s", "no es json", "JSON"),
         ("intervalo.minimo_s", "0", "no válido"),
+        ("intervalo.minimo_s", "19", "no válido"),  # suelo duro de 20 s (01/12/2026)
         ("intervalo.minimo_s", "true", "no válido"),
         ("error_icp.umbral", "2.5", "no válido"),
         ("breaker.max_s", "60", "no válido"),  # menor que breaker.espera_s

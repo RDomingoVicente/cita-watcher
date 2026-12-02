@@ -55,6 +55,9 @@ NAS Synology (casa, LAN → router Movistar)
               ├─ volúmenes: citas/ (justificantes, 0700), capturas/ (HTML ofuscado)
               └─ ntfy: topics cita (citas y reservas), cita-estado (estado,
                  deduplicado), cita-prueba (aviso-prueba)
+    └─ cms «cita-cms» (etapa 2, UID 10001): Django + uvicorn :8424 (TLS, solo IP del
+        tailnet). Rol cita_cms; lee la base y escribe con cita_watcher.datos (NOTIFY
+        cita_busquedas a vigilar). Nunca habla con ICP.
 
 Pixel 10 (Tailscale siempre activo)
 ├─ app ntfy suscrita a cita y cita-estado (usuario ricardo, solo lectura)
@@ -67,7 +70,7 @@ Instalación, certificado, renovación y arranque tras `tailscale0`: `deploy/REA
 
 Puertos ya usados en el NAS: Gitea 8418, Miniflux 8420, formulario de energía 8421,
 Harbor 9443, PostgreSQL de energía 5434. 8422, 8423 y 5435 confirmados libres
-(21/11/2026).
+(21/11/2026); 8424, para el CMS, el 29/11/2026.
 
 ## Flujo de ICP
 
@@ -267,7 +270,10 @@ Solo se ve la disponibilidad en los instantes consultados. Dos fases, sin tocar 
 
 1. **Exploración** (2–3 semanas): todos los días, 07:00–23:00, cada 20 min ± 5.
 2. **Focalización**: ventana estrecha en las franjas con `HAY_CITA`, intervalo menor
-   dentro de ellas (nunca por debajo del mínimo global de 5 min).
+   dentro de ellas. Desde el 24/11/2026 la cadencia la marcan las franjas de `parametro`
+   (≥ 5 min por búsqueda desde el 01/12) y el suelo global entre consultas es
+   `intervalo.minimo_s`, que no baja de 20 s (01/12/2026); ya no hay un mínimo fijo de
+   5 min.
 
 ## Fuera de alcance (por ahora)
 

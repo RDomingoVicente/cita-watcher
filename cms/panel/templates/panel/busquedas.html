@@ -1,0 +1,79 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Búsquedas{% endblock %}
+{% block contenido %}
+{% include "panel/_periodo.html" %}
+
+<div class="resumen indicadores">
+  <div class="pn indicador"><p class="k">Consultas · todas las búsquedas</p><p class="big m">{{ indicadores.consultas|miles }}</p><p class="sub m">{{ indicadores.media_dia }} al día</p></div>
+  <div class="pn indicador"><p class="k">HAY_CITA</p><p class="big m{% if indicadores.hay_cita %} verde{% endif %}">{{ indicadores.hay_cita }}</p><p class="sub m">última: {% if indicadores.ultima_hay_cita %}{{ indicadores.ultima_hay_cita|relativa }}{% else %}nunca{% endif %}</p></div>
+  <div class="pn indicador"><p class="k">Incidencias</p><p class="big m{% if indicadores.incidencias %} aviso{% endif %}">{{ indicadores.incidencias|miles }}</p><p class="sub m">red, CAPTCHA, sesión, ICP…{% if indicadores.waf %} · WAF {{ indicadores.waf }}{% endif %}</p></div>
+  <div class="pn indicador"><p class="k">Aperturas del breaker</p><p class="big m{% if indicadores.aperturas_breaker %} aviso{% endif %}">{{ indicadores.aperturas_breaker }}</p><p class="sub m">{% if indicadores.breaker_hasta %}abierto hasta {{ indicadores.breaker_hasta|relativa }}{% else %}ahora cerrado{% endif %}</p></div>
+</div>
+
+<section class="pn" aria-labelledby="titulo-busquedas">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h1 id="titulo-busquedas" class="pt">Búsquedas</h1>
+      {% include "panel/_filtros.html" with etiqueta="Filtrar búsquedas por estado" %}
+    </div>
+    <a class="lk" href="{% url 'panel:nueva' %}">Nueva búsqueda</a>
+  </div>
+  {% if filas %}
+  <div class="tabla-desplazable">
+  <table class="busquedas tarjetas">
+    <thead><tr><th scope="col">Búsqueda</th><th scope="col">Trámite</th><th scope="col">Estado</th><th scope="col">Ventana vigente</th><th scope="col" class="r">Consultas</th><th scope="col">Consultas por día</th><th scope="col" class="r">Acciones</th></tr></thead>
+    <tbody>
+      {% for f in filas %}
+      <tr{% if f == seleccion %} class="sel"{% endif %}>
+        <td data-etiqueta="Búsqueda">
+          <a class="seleccionar solo-escritorio" href="{{ f.url_sel }}"{% if f == seleccion %} aria-current="true"{% endif %}><span class="nombre">{{ f.nombre }}</span><span class="m detalle-celda">{% if f.cliente %}cliente {{ f.cliente }}{% else %}sin cliente (baja){% endif %}</span></a>
+          <a class="seleccionar solo-movil" href="{{ f.url_movil }}"><span class="nombre">{{ f.nombre }}</span><span class="m detalle-celda">{% if f.cliente %}cliente {{ f.cliente }}{% else %}sin cliente (baja){% endif %}</span></a>
+        </td>
+        <td data-etiqueta="Trámite">{% if f.tramite %}<span class="m">{{ f.tramite.etiqueta }}</span><span class="detalle-celda">{{ f.tramite.provincia }} · {{ f.tramite.oficina|lower }}</span>{% else %}<span class="m">{{ f.perfil }}</span><span class="detalle-celda aviso">perfil no válido o ausente</span>{% endif %}</td>
+        <td data-etiqueta="Estado">{% if f.estado == "activa" %}<span class="tag activa">ACTIVA</span>{% elif f.estado == "pausada" %}<span class="tag pausada">PAUSADA</span>{% else %}<span class="tag sin-horario">SIN HORARIO</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Ventana">{% if f.ventana %}{{ f.ventana }}{% elif f.programado_desde %}desde {{ f.programado_desde|fecha_corta }}{% else %}—{% endif %}{% if f.nota_ventana %}<span class="detalle-celda">{{ f.nota_ventana }}</span>{% endif %}</td>
+        <td class="m r" data-etiqueta="Consultas">{{ f.consultas|miles }}{% if f.ultima_consulta %}<span class="detalle-celda">última {{ f.ultima_consulta|relativa }}</span>{% endif %}</td>
+        <td data-etiqueta="Por día">
+          {% if f.ultima_consulta %}
+          <div class="dias" role="img" aria-label="{{ f.resumen_barras }}">{% for b in f.barras %}<span class="h-{{ b.alto }}{% if b.cero %} cero{% elif b.inc %} inc{% endif %}" title="{{ b.dia|dia }}"></span>{% endfor %}</div>
+          <div class="m eje"><span>{{ periodo.desde|dia }}</span><span>{{ periodo.hasta|dia }}</span></div>
+          {% else %}<span class="tenue">nunca consultada</span>{% endif %}
+        </td>
+        <td class="r" data-etiqueta="Acciones">
+          <div class="acciones-fila">
+          {% if f.estado == "activa" %}
+            <form method="post" action="{% url 'panel:pausar' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Pausar</button></form>
+          {% elif f.estado == "pausada" %}
+            <form method="post" action="{% url 'panel:activar' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Activar</button></form>
+          {% endif %}
+          {% if f.estado == "sin_horario" %}
+            <button type="button" class="mod" disabled aria-describedby="nota-horario">Definir horario</button>
+          {% else %}
+            <button type="button" class="mod" disabled aria-describedby="nota-horario">Horario</button>
+          {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">{% if filtros.0.n %}Ninguna búsqueda con este estado.{% else %}Todavía no hay búsquedas: crea la primera con «Nueva búsqueda».{% endif %}</p>
+  {% endif %}
+  <div class="pie-tabla pie-busquedas">
+    <p id="nota-horario" class="k">El horario de cada búsqueda se define por ahora con la CLI (<span class="m">busqueda horario &lt;nombre&gt;</span>); su pantalla llega en la fase 2b.</p>
+    {% include "panel/_paginacion.html" with p=paginacion %}
+  </div>
+</section>
+
+{% if detalle %}
+<section class="pn solo-escritorio" aria-live="polite" aria-labelledby="titulo-consultas">
+  <div class="ph">
+    <h2 id="titulo-consultas" class="pt">Consultas de <span class="m">{{ detalle.fila.nombre }}</span> <span class="m tenue">· {{ periodo.corto }}</span></h2>
+  </div>
+  <div class="relleno">{% include "panel/_consultas.html" %}</div>
+</section>
+{% endif %}
+{% endblock %}

@@ -23,6 +23,7 @@ jobs:
     env:
       PG_CONTAINER: cw-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
       TEST_IMAGE: localhost/cw-ci-test:${{ github.run_id }}-${{ github.run_attempt }}
+      CMS_TEST_IMAGE: localhost/cw-ci-cms-test:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - name: Arrancar PostgreSQL
@@ -43,11 +44,20 @@ jobs:
           podman run --rm --network host \
             -e PGHOST=127.0.0.1 -e PGPORT -e PGUSER=postgres -e PGPASSWORD=ci -e PGDATABASE=postgres \
             "$TEST_IMAGE" pytest -q -rs -m integration
-      - name: Eliminar PostgreSQL e imagen de test
+      - name: Tests del CMS
+        # Base temporal propia (panel/tests/runner.py) con las migraciones del motor; Django
+        # se conecta como cita_cms, con sus permisos reales. Ninguno toca ICP.
+        run: |
+          podman build -f cms/Dockerfile --target test -t "$CMS_TEST_IMAGE" .
+          podman run --rm --network host \
+            -e PGHOST=127.0.0.1 -e PGPORT -e PGUSER=postgres -e PGPASSWORD=ci -e PGDATABASE=cita_cms_ci \
+            -e CMS_SECRET_KEY=ci-no-secreta \
+            "$CMS_TEST_IMAGE"
+      - name: Eliminar PostgreSQL e imágenes de test
         if: always()
         run: |
           podman rm -f "$PG_CONTAINER" || true
-          podman rmi -f "$TEST_IMAGE" || true
+          podman rmi -f "$TEST_IMAGE" "$CMS_TEST_IMAGE" || true
 
   image:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -67,6 +77,12 @@ jobs:
         run: |
           IMAGE="$REGISTRY/$PROJECT/watcher"
           docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"
+      - name: Build y push del CMS
+        run: |
+          IMAGE="$REGISTRY/$PROJECT/cms"
+          docker build -f cms/Dockerfile -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
       - name: Logout

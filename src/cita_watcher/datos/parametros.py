@@ -23,6 +23,12 @@ from cita_watcher.datos import notificar_cambio
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.planificador import Franja, franja_desde_json
 
+# Suelo duro de `intervalo.minimo_s` (decisión del usuario, 01/12/2026): ni la CLI ni el
+# CMS pueden bajarlo de aquí. Es un freno contra ráfagas entre consultas; el ritmo frente
+# a F5 (sesiones nuevas por IP) lo marcan las franjas y, más adelante, su propio límite.
+# Se valida también al cargar: el NAS tenía 20 el 01/12/2026.
+INTERVALO_MINIMO_S = 20
+
 NOMBRES = (
     "asn.esperado",
     "intervalo.minimo_s",
@@ -108,7 +114,7 @@ class Parametros:
             raise ErrorConfiguracion("breaker.max_s: debe ser ≥ breaker.espera_s")
         return cls(
             asn_esperado=numero("asn.esperado", 1, entero=True),
-            intervalo_minimo_s=numero("intervalo.minimo_s", 1),
+            intervalo_minimo_s=numero("intervalo.minimo_s", INTERVALO_MINIMO_S),
             franjas=tuple(franja_desde_json(f) for f in franjas),
             por_defecto=franja_desde_json(leer("frecuencia.por_defecto"), con_horario=False),
             sesion_max_consultas=numero("sesion.max_consultas", 1, entero=True),

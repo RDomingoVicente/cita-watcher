@@ -16,7 +16,8 @@ Antes de cualquier cambio, leer:
 
 - Etapa actual: **1, monitor funcional** (docs/tareas/etapa-1-monitor.md), pasos 1a a 1e
   que se revisan uno a uno. 1a, 1b, 1c, 1c-bis y 1d hechos; **1e (motor en el NAS) en
-  aceptación** desde el 01/12/2026 (ver abajo).
+  aceptación** desde el 01/12/2026 (ver abajo). En paralelo, **etapa 2 (CMS)**, al final
+  de esta sección.
 - `vigilar` ya contacta con ICP (fase B del 1c). `probar` sustituye a
   `herramientas/prueba_icp_real.py`; verificado contra ICP real el 25/11/2026.
 - **1c-bis, reserva automática** (25/11/2026): pasos 1–5 verificados con ICP real; la
@@ -57,12 +58,19 @@ Antes de cualquier cambio, leer:
   - Criterios de aceptación cumplidos: 0, 1, 1b (en la PoC), 3, 4 y 5. Quedan: 2 (7 días
     de `vigilar`, ≈ 08/12), 6 (reinicio del NAS, aplazado) y el relevo del CAPTCHA desde
     el NAS antes de `reserva.automatica = true`.
-  - Después, etapa 2: CMS (docs/tareas/etapa-2-cms.md), con el catálogo de trámites en la
-    base (2e).
+- **Etapa 2, CMS** (docs/tareas/etapa-2-cms.md y docs/cms-maquetas.md; plan aprobado el
+  01/12/2026). **2a** (base del CMS y búsquedas) implementada, pendiente de tests y
+  revisión: `cms/` (Django + uvicorn, rol `cita_cms`, migración 0013), desarrollo en local
+  con `herramientas/cms.sh`. Despliegue en el NAS después del 08/12, con la v0.4.0 del
+  motor (la 0013 obliga a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
+  ≥ 20 s. Antes de activar una segunda búsqueda: límite global de sesiones nuevas
+  frente a F5 (tarea aparte).
 
 ## Estructura
 
-- src/cita_watcher/      código (icp/: cliente, flujo y clasificador; datos/: titulares y búsquedas)
+- src/cita_watcher/      código del motor (icp/: cliente, flujo y clasificador; datos/: titulares y búsquedas)
+- cms/                   CMS en Django (etapa 2): cms/ (settings), panel/ (vistas, plantillas, estatico/, tests/);
+                         imagen propia (cms/Dockerfile)
 - perfiles/              perfiles de formulario por trámite (TOML)
 - tests/                 pytest; tests/fixtures/icp/: HTML real de cada página, ofuscado
 - db/migrations/         migraciones SQL versionadas (NNNN_descripcion.sql)
@@ -78,16 +86,23 @@ Antes de cualquier cambio, leer:
 - Migrar (a mano, tras copia): docker compose run --rm watcher python -m cita_watcher migrar
 - Imagen de ejecución:       docker build -t cita-watcher:dev .
 - CLI:                       python -m cita_watcher <orden>   (ver docs/tareas/etapa-1-monitor.md)
+- CMS en local:              herramientas/cms.sh construir|base|test|arrancar [--tailscale]|parar   (base cita_cms_dev, datos ficticios)
+- Tests del CMS (como el CI): docker build -f cms/Dockerfile --target test …; manage.py test panel con PGHOST
 
 ## Convenciones
 
-- Python 3.12, dependencias mínimas: `psycopg[binary]` y `playwright`. Configuración y
+- Python 3.12. El motor, con dependencias mínimas: `psycopg[binary]` y `playwright`. El CMS
+  (cms/requirements.txt) añade Django y uvicorn en su propia imagen. Configuración y
   perfiles en TOML (`tomllib`, sin dependencias). HTML con `html.parser` de la stdlib.
 - Marcas temporales en UTC (`timestamptz`); Europe/Madrid solo para ventanas horarias y
   presentación.
-- Horarios y parámetros en tabla con vigencia, nunca constantes en el código.
+- Horarios y parámetros en tabla con vigencia, nunca constantes en el código. Única
+  excepción (decisión del usuario, 01/12/2026): el suelo de 20 s de `intervalo.minimo_s`
+  (`datos/parametros.py` e `icp/intervalo.py`), un freno que ni la CLI ni el CMS pueden bajar.
 - **Las migraciones publicadas son inmutables**: cualquier cambio va en una migración nueva.
 - Rol `cita_ro` de solo lectura; las vistas nuevas deben quedar legibles para él.
+- Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones; nunca
+  las columnas cifradas de `titular`. Un test lista lo que lee y escribe.
 - Secretos solo por variables de entorno; `.env` fuera de git.
 - El contenedor se ejecuta con usuario sin privilegios (UID/GID 10001).
 - El CI no llama a servicios externos ni a ICP.

@@ -130,6 +130,7 @@ def test_parametros_de_reserva() -> None:
         ("reserva.espera_persona_s", "900", "número"),
         ("reserva.captcha_quieto_s", 0, "≥ 1"),
         ("reserva.captcha_min_caracteres", 2.5, "entero"),
+        ("intervalo.minimo_s", 19, "≥ 20"),  # suelo duro, también al cargar (01/12/2026)
     ],
 )
 def test_parametros_de_reserva_no_validos(nombre: str, valor: Any, mensaje: str) -> None:

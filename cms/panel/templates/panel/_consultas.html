@@ -1,0 +1,23 @@
+{% load cita %}
+{% include "panel/_filtros.html" with filtros=detalle.filtros etiqueta="Filtrar consultas por estado" %}
+{% if detalle.consultas %}
+<div class="tabla-desplazable">
+<table class="consultas tarjetas">
+  <thead><tr><th scope="col">Inicio</th><th scope="col">Estado</th><th scope="col">Paso alcanzado</th><th scope="col" class="r">Duración</th><th scope="col">Mensaje</th></tr></thead>
+  <tbody>
+    {% for c in detalle.consultas %}
+    <tr>
+      <td class="m fecha" data-etiqueta="Inicio">{{ c.inicio|hora_segundos }}</td>
+      <td data-etiqueta="Estado"><span class="tag {{ c.clase }} m">{{ c.estado }}</span></td>
+      <td class="m" data-etiqueta="Paso">{{ c.paso|default:"—" }}</td>
+      <td class="m r" data-etiqueta="Duración">{{ c.duracion_s|duracion }}</td>
+      <td class="mensaje" data-etiqueta="Mensaje">{{ c.mensaje|default:"—" }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="vacio">{{ detalle.vacio }}</p>
+{% endif %}
+<div class="pie-tabla">{% include "panel/_paginacion.html" with p=detalle.paginacion %}</div>

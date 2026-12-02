@@ -1,0 +1,32 @@
+{% load cita %}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar · cita-watcher</title>
+<link rel="stylesheet" href="{% url 'estatico' 'estilo.css' %}">
+<link rel="stylesheet" href="{% url 'estatico' 'cita.css' %}">
+<link rel="icon" href="{% url 'estatico' 'favicon.svg' %}" type="image/svg+xml">
+</head>
+<body>
+<main class="centrado">
+  <form method="post" class="pn relleno entrar" novalidate>
+    {% csrf_token %}
+    <p class="marca-entrar">{% icono "logo" 22 "logo" %}<span class="m">cita-watcher · cms</span></p>
+    {% if form.errors %}
+    <div class="banner error" role="alert">{% icono "error" 16 %}<p>Usuario o contraseña incorrectos.</p></div>
+    {% endif %}
+    <div class="campo">
+      <label for="id_username" class="k">Usuario</label>
+      <input id="id_username" name="username" class="inp" autocomplete="username" autocapitalize="none" required value="{{ form.username.value|default:'' }}">
+    </div>
+    <div class="campo">
+      <label for="id_password" class="k">Contraseña</label>
+      <input id="id_password" name="password" type="password" class="inp" autocomplete="current-password" required>
+    </div>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="btn">Entrar</button>
+  </form>
+</main>
+</body>
+</html>

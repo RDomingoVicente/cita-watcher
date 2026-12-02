@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Actividad del sistema · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="min-height:1100px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Búsquedas</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="CitasReservadas.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Citas reservadas</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Actividad del sistema<span class="m" style="margin-left:auto;min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:#5A4316;color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center">1</span></a>
+  <a href="Parametros.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Parámetros</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <span style="color:#E6EDF3">actividad del sistema</span> / {{rutaTab}}</p>
+    <div role="tablist" aria-label="Vista" style="display:grid;grid-template-columns:repeat(2,auto);border:1px solid #3A424D;border-radius:6px;overflow:hidden">
+      <button role="tab" aria-selected="{{tabRes}}" onClick="{{verRes}}" style="height:32px;padding:0 14px;border:0;font-size:13px;font-weight:600;{{estRes}}">Resumen</button>
+      <button role="tab" aria-selected="{{tabLog}}" onClick="{{verLog}}" style="height:32px;padding:0 14px;border:0;border-left:1px solid #3A424D;font-size:13px;font-weight:600;{{estLog}}">Logs</button>
+    </div>
+  </header>
+
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+  <sc-if value="{{esRes}}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+        <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Breaker</p><p style="margin:6px 0 0;font-size:20px;font-weight:600;display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:50%;background:#3FB950"></span>Cerrado</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">último cierre 27/11 11:42</p></div>
+        <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Aperturas · 7 días</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">1</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">60 min bloqueados</p></div>
+        <div style="background:#161B22;border:1px solid #5A4316;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Pide atención</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1;color:#D29922">1</p><p style="margin:4px 0 0;font-size:12px;color:#9DA7B3">aviso ntfy no entregado</p></div>
+        <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Salida</p><p class="m" style="margin:6px 0 0;font-size:20px;font-weight:600">AS3352</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">verificada 16:02 · 0 fallos hoy</p></div>
+      </div>
+
+      <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #2A313B"><h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Breaker · últimos 7 días</h1><span class="m" style="font-size:12px;color:#8B949E">franjas = tiempo bloqueado</span></div>
+        <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
+          <sc-for list="{{brk}}" as="d" hint-placeholder-count="7">
+            <div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:center">
+              <span class="m" style="font-size:12px;color:#9DA7B3">{{d.dia}}</span>
+              <div style="position:relative;height:14px;border-radius:3px;background:#21272F"><sc-if value="{{d.tiene}}" hint-placeholder-val="{{ false }}"><span title="{{d.titulo}}" style="position:absolute;top:0;height:100%;border-radius:2px;background:#F85149;{{d.pos}}"></span></sc-if></div>
+            </div>
+          </sc-for>
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px"><span></span><div class="m" style="display:flex;justify-content:space-between;font-size:11px;color:#8B949E"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
+        </div>
+      </section>
+
+      <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #2A313B">
+          <h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Eventos</h2>
+          <div role="group" aria-label="Filtrar eventos" style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{fEv}}" as="f" hint-placeholder-count="6"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for></div>
+        </div>
+        <div class="m" style="font-size:12px">
+          <sc-for list="{{eventos}}" as="e" hint-placeholder-count="6">
+            <div style="display:grid;grid-template-columns:110px 130px 150px minmax(0,1fr) 60px;gap:12px;align-items:center;min-height:40px;padding:4px 14px;border-bottom:1px solid #21272F;color:#C9D1D9">
+              <span style="color:#8B949E">{{e.t}}</span>
+              <span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;white-space:nowrap;{{e.tag}}">{{e.tipo}}</span></span>
+              <span>{{e.quien}}</span>
+              <span style="font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#9DA7B3">{{e.txt}}</span>
+              <span class="m" style="color:#8B949E;text-align:right">{{e.origen}}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2A313B;font-size:12px;color:#8B949E"><label for="tam-e">Mostrar</label><select id="tam-e" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>10</option><option selected>25</option><option>50</option><option>100</option></select><span class="m">{{pieEv}}</span></div>
+      </section>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{esLog}}" hint-placeholder-val="{{ false }}">
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0;display:flex;flex-direction:column">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <button onClick="{{toggleDirecto}}" aria-pressed="{{directoOn}}" style="height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;{{directoEst}}"><span style="width:8px;height:8px;border-radius:50%;{{directoDot}}"></span>{{directoTxt}}</button>
+        <div role="group" aria-label="Nivel mínimo" style="display:grid;grid-template-columns:repeat(4,auto);border:1px solid #3A424D;border-radius:6px;overflow:hidden">
+          <sc-for list="{{niveles}}" as="n" hint-placeholder-count="4"><button aria-pressed="{{n.on}}" onClick="{{n.pick}}" class="m" style="height:30px;padding:0 10px;border:0;font-size:11px;font-weight:600;{{n.style}}">{{n.label}}</button></sc-for>
+        </div>
+        <select aria-label="Componente" value="{{comp}}" onChange="{{onComp}}" style="height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option value="todos">todos los componentes</option><option value="vigilar">vigilar</option><option value="icp">icp</option><option value="previa">previa</option><option value="breaker">breaker</option><option value="ntfy">ntfy</option><option value="cms">cms</option></select>
+        <select aria-label="Búsqueda" style="height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>todas las búsquedas</option><option>huella-burgos-db</option><option>huella-burgos-mm</option></select>
+        <input type="search" aria-label="Buscar en el log" placeholder="Buscar texto" style="flex:1 1 160px;min-width:0;height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117">
+      </div>
+      <div role="log" aria-live="off" aria-label="Log de cita-watcher" class="m" style="height:560px;overflow:auto;background:#0D1117;font-size:12px;line-height:1.7;padding:8px 0">
+        <sc-for list="{{lineas}}" as="l" hint-placeholder-count="14">
+          <div style="display:grid;grid-template-columns:96px 64px 72px minmax(0,1fr);gap:10px;padding:0 14px;{{l.fondo}}"><span style="color:#8B949E">{{l.t}}</span><span style="font-weight:600;{{l.col}}">{{l.nivel}}</span><span style="color:#9DA7B3">{{l.comp}}</span><span style="color:#C9D1D9;white-space:pre-wrap;word-break:break-word">{{l.msg}}</span></div>
+        </sc-for>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #2A313B">
+        <span class="m" style="font-size:12px;color:#8B949E">{{pieLog}}</span>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+          <label for="rango" style="font-size:12px;color:#8B949E">Descargar</label>
+          <select id="rango" style="height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font-size:12px;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>lo filtrado en pantalla</option><option>última hora</option><option selected>hoy</option><option>últimos 7 días</option><option>rango…</option></select>
+          <select aria-label="Formato" style="height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>.log</option><option>.jsonl.gz</option></select>
+          <button style="height:32px;padding:0 12px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:13px;font-weight:600">Descargar</button>
+        </div>
+      </div>
+    </section>
+  </sc-if>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { tab: 'res', fev: 'todos', nivel: 'INFO', comp: 'todos', directo: true }; }
+chip(on) { return on ? 'background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3' : 'background:transparent;border:1px solid #3A424D;color:#9DA7B3'; }
+renderVals() {
+const s = this.state, on = 'background:#1F3A5F;color:#E6EDF3', off = 'background:transparent;color:#9DA7B3';
+const dias = ['mié 25/11', 'jue 26/11', 'vie 27/11', 'sáb 28/11', 'dom 29/11', 'lun 30/11', 'mar 01/12'];
+const brk = dias.map((d) => ({ dia: d, tiene: d === 'vie 27/11', titulo: 'WAF_RECHAZO 10:42–11:42 · support ID 1874…', pos: 'left:' + (642 / 14.4) + '%;width:' + (60 / 14.4) + '%' }));
+const TAG = { breaker: 'color:#F85149;background:#3D1418', busqueda: 'color:#58A6FF;background:#132339', ventana: 'color:#58A6FF;background:#132339', parametros: 'color:#C9D1D9;background:#2A313B', salida: 'color:#D29922;background:#2B2111', aviso: 'color:#C9D1D9;background:#21272F', avisofallo: 'color:#D29922;background:#2B2111' };
+const E = [
+{ t: '01/12 16:22:10', g: 'aviso', tipo: 'AVISO ntfy', tag: TAG.avisofallo, quien: 'cita-status', txt: 'Resumen del día no entregado: timeout; queda en consulta.detalle', origen: 'motor' },
+{ t: '01/12 15:00:12', g: 'busqueda', tipo: 'VENTANA', tag: TAG.ventana, quien: 'huella-burgos-db', txt: 'Nueva ventana L–D 07:00–23:00, efectiva ya', origen: 'cms' },
+{ t: '30/11 21:00:03', g: 'aviso', tipo: 'AVISO ntfy', tag: TAG.aviso, quien: 'cita-status', txt: 'Resumen del día · prioridad 2 · entregado', origen: 'motor' },
+{ t: '30/11 14:30:41', g: 'busqueda', tipo: 'DESACTIVADA', tag: TAG.busqueda, quien: 'huella-burgos-mm', txt: 'Pausada', origen: 'cms' },
+{ t: '28/11 10:12:00', g: 'parametros', tipo: 'PARÁMETROS', tag: TAG.parametros, quien: 'frecuencia.franjas', txt: 'Nueva versión v7 (franja caliente 13:30–14:30)', origen: 'cms' },
+{ t: '27/11 11:42:07', g: 'breaker', tipo: 'BREAKER CIERRA', tag: TAG.breaker, quien: '—', txt: 'Tras 60 min; ICP accesible de nuevo', origen: 'motor' },
+{ t: '27/11 10:42:05', g: 'breaker', tipo: 'BREAKER ABRE', tag: TAG.breaker, quien: 'huella-burgos-db', txt: 'WAF_RECHAZO · support ID 1874… · espera 60 min', origen: 'motor' },
+{ t: '26/11 07:01:15', g: 'salida', tipo: 'PREVIA_FALLIDA', tag: TAG.salida, quien: '—', txt: 'ipify sin respuesta; ciclo sin tocar ICP · resuelto 07:21', origen: 'motor' }
+];
+const grupos = [['todos', 'Todos'], ['breaker', 'Breaker'], ['busqueda', 'Búsquedas'], ['parametros', 'Parámetros'], ['salida', 'Salida'], ['aviso', 'Avisos ntfy']];
+const fEv = grupos.map(([id, label]) => ({ label, n: id === 'todos' ? E.length : E.filter((e) => e.g === id).length, on: String(s.fev === id), style: this.chip(s.fev === id), pick: () => this.setState({ fev: id }) }));
+const eventos = E.filter((e) => s.fev === 'todos' || e.g === s.fev);
+const ORD = { DEBUG: 0, INFO: 1, WARNING: 2, ERROR: 3 };
+const COL = { DEBUG: 'color:#8B949E', INFO: 'color:#58A6FF', WARNING: 'color:#D29922', ERROR: 'color:#F85149' };
+const L = [
+['16:22:14.031', 'DEBUG', 'vigilar', 'plan: huella-burgos-db próxima 16:27:40 (franja caliente, espera 326 s)'],
+['16:22:10.902', 'ERROR', 'ntfy', 'POST cita-status: timeout 10 s; se registra en consulta.detalle y se sigue'],
+['16:22:09.118', 'INFO', 'icp', 'huella-burgos-db consulta 4821 → SIN_CITA (acCitar, 41 s)'],
+['16:21:52.407', 'DEBUG', 'icp', 'acValidarEntrada → Solicitar Cita'],
+['16:21:47.880', 'DEBUG', 'icp', 'acEntrada: campos rellenados para db-huella'],
+['16:21:41.002', 'DEBUG', 'icp', 'citar: provincia Burgos · trámite 4010 · Cualquier oficina'],
+['16:21:28.551', 'INFO', 'previa', 'salida verificada AS3352 (caché 10 min)'],
+['16:21:28.103', 'INFO', 'vigilar', 'ciclo huella-burgos-db · franja caliente · ventana L–D 07:00–23:00'],
+['16:02:41.770', 'INFO', 'icp', 'huella-burgos-db consulta 4820 → SIN_CITA (acCitar, 38 s)'],
+['15:41:07.334', 'INFO', 'icp', 'huella-burgos-db consulta 4819 → SIN_CITA (acCitar, 44 s)'],
+['15:19:55.209', 'WARNING', 'icp', 'huella-burgos-db consulta 4818 → ERROR_RED: timeout esperando acEntrada'],
+['15:00:12.655', 'INFO', 'vigilar', 'aviso cita_busquedas recibido; plan recalculado'],
+['15:00:12.640', 'INFO', 'cms', 'ventana de huella-burgos-db cambiada → NOTIFY cita_busquedas'],
+['14:58:30.012', 'INFO', 'icp', 'huella-burgos-db consulta 4817 → SIN_CITA (acCitar, 36 s)']
+];
+const lineas = L.filter(([, n, c]) => ORD[n] >= ORD[s.nivel] && (s.comp === 'todos' || c === s.comp)).map(([t, n, c, m]) => ({ t, nivel: n, comp: c, msg: m, col: COL[n], fondo: n === 'ERROR' ? 'background:#1A1012' : n === 'WARNING' ? 'background:#16140D' : '' }));
+const niveles = ['DEBUG', 'INFO', 'WARNING', 'ERROR'].map((n) => ({ label: n, on: String(s.nivel === n), style: s.nivel === n ? on : off, pick: () => this.setState({ nivel: n }) }));
+const d = s.directo;
+return {
+esRes: s.tab === 'res', esLog: s.tab === 'log', tabRes: String(s.tab === 'res'), tabLog: String(s.tab === 'log'),
+estRes: s.tab === 'res' ? on : off, estLog: s.tab === 'log' ? on : off, rutaTab: s.tab === 'res' ? 'resumen' : 'logs',
+verRes: () => this.setState({ tab: 'res' }), verLog: () => this.setState({ tab: 'log' }),
+brk, fEv, eventos, pieEv: '1–' + eventos.length + ' de ' + eventos.length,
+niveles, comp: s.comp, onComp: (e) => this.setState({ comp: e.target.value }), lineas,
+toggleDirecto: () => this.setState({ directo: !d }), directoOn: String(d),
+directoTxt: d ? 'En directo' : 'En pausa · 3 nuevas', directoEst: d ? 'background:#0F1F15;border:1px solid #1F5130;color:#8DDB9A' : 'background:transparent;border:1px solid #5A4316;color:#E3C27A', directoDot: d ? 'background:#3FB950' : 'background:#D29922',
+pieLog: lineas.length + ' líneas · nivel ≥ ' + s.nivel + ' · las más recientes arriba'
+};
+}
+}
+</script>
+</body>
+</html>

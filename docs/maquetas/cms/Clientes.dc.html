@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Clientes · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="min-height:1120px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="Main.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Búsquedas</a>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="Parametros.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Parámetros</a>
+</nav>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <span style="color:#E6EDF3">clientes</span></p>
+    <a href="TitularAlta.dc.html" style="height:32px;padding:0 12px;border-radius:6px;background:#1F6FEB;color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;text-decoration:none">Nuevo cliente</a>
+  </header>
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px">
+          <h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Clientes</h1>
+          <div role="group" aria-label="Filtrar clientes" style="display:flex;gap:6px;flex-wrap:wrap">
+            <sc-for list="{{fCli}}" as="f" hint-placeholder-count="4"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for>
+          </div>
+        </div>
+        <input type="search" aria-label="Buscar cliente por alias" placeholder="Buscar por alias" style="width:220px;height:32px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font-size:13px;color:#E6EDF3;background:#0D1117">
+      </div>
+      <div style="overflow-x:auto"><div role="table" aria-label="Clientes" style="min-width:880px;font-size:13px">
+        <div role="row" style="display:grid;grid-template-columns:minmax(0,1.3fr) 120px 150px minmax(0,1fr) minmax(0,1.2fr) 80px;gap:12px;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid #2A313B;font-size:12px;font-weight:600;color:#8B949E"><span>Cliente</span><span>Nacionalidad</span><span>Móvil</span><span>Trámites</span><span>Próxima cita</span><span>Alta</span></div>
+        <sc-for list="{{clientes}}" as="c" hint-placeholder-count="5">
+          <div role="row" style="display:grid;grid-template-columns:minmax(0,1.3fr) 120px 150px minmax(0,1fr) minmax(0,1.2fr) 80px;gap:12px;align-items:center;min-height:52px;padding:4px 14px;border-bottom:1px solid #21272F;color:#C9D1D9;{{c.fila}}">
+            <button onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="all:unset;cursor:pointer;display:block;min-width:0"><span class="m" style="font-weight:600;color:#E6EDF3">{{c.alias}}</span><span class="m" style="display:block;color:#8B949E;font-size:11px;margin-top:2px">{{c.nie}}</span></button>
+            <span style="color:#9DA7B3">{{c.nac}}</span>
+            <span class="m">{{c.movil}}</span>
+            <span>{{c.tram}}</span>
+            <span class="m">{{c.cita}}</span>
+            <span class="m" style="color:#8B949E">{{c.alta}}</span>
+          </div>
+        </sc-for>
+      </div></div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2A313B;font-size:12px;color:#8B949E">
+        <span>Pulsa un cliente para ver sus trámites.</span>
+        <span style="display:flex;align-items:center;gap:10px"><label for="tam-c">Mostrar</label><select id="tam-c" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option>10</option><option selected>25</option><option>50</option><option>100</option></select><span class="m">{{pieCli}}</span></span>
+      </div>
+    </section>
+
+    <section aria-live="polite" style="background:#161B22;border:1px solid #1F6FEB;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;align-items:baseline;gap:10px"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Trámites solicitados por</h2><span class="m" style="font-size:14px;font-weight:600">{{selAlias}}</span></div>
+        <a href="BusquedaNueva.dc.html" style="font-size:12px">Solicitar otro trámite →</a>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px 14px;border-bottom:1px solid #21272F">
+        <label for="f-tram" style="font-size:12px;color:#8B949E">Trámite</label>
+        <select id="f-tram" value="{{fTram}}" onChange="{{onTram}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark">
+          <option value="todos">todos</option><option value="huella-tie">huella-tie · 4010</option><option value="tarjeta-roja">tarjeta-roja · 4086</option>
+        </select>
+        <div role="group" aria-label="Filtrar por estado" style="display:flex;gap:6px;flex-wrap:wrap">
+          <sc-for list="{{fEst}}" as="f" hint-placeholder-count="5"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for>
+        </div>
+      </div>
+      <sc-if value="{{hayTram}}" hint-placeholder-val="{{ true }}">
+        <div style="overflow-x:auto"><div role="table" aria-label="Trámites solicitados" style="min-width:900px;font-size:13px">
+          <div role="row" style="display:grid;grid-template-columns:minmax(0,1.1fr) 100px 150px minmax(0,1.6fr) 210px;gap:12px;align-items:center;height:34px;padding:0 14px;border-bottom:1px solid #2A313B;font-size:12px;font-weight:600;color:#8B949E"><span>Trámite · búsqueda</span><span>Solicitado</span><span>Estado</span><span>Cita</span><span></span></div>
+          <sc-for list="{{tramites}}" as="t" hint-placeholder-count="3">
+            <div role="row" style="display:grid;grid-template-columns:minmax(0,1.1fr) 100px 150px minmax(0,1.6fr) 210px;gap:12px;align-items:center;min-height:56px;padding:6px 14px;border-bottom:1px solid #21272F;color:#C9D1D9">
+              <span style="min-width:0"><span class="m" style="color:#E6EDF3">{{t.tram}}</span><span class="m" style="display:block;color:#8B949E;font-size:11px;margin-top:2px">{{t.busq}} · {{t.prov}}</span></span>
+              <span class="m" style="color:#9DA7B3">{{t.alta}}</span>
+              <span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;white-space:nowrap;{{t.tag}}">{{t.estado}}</span></span>
+              <span class="m" style="min-width:0">{{t.cita}}<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">{{t.citaSub}}</span></span>
+              <span style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
+                <sc-if value="{{t.conf}}" hint-placeholder-val="{{ false }}"><a href="CitaDetalle.dc.html" style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;color:#58A6FF;font-size:12px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap">Confirmación</a></sc-if>
+                <sc-if value="{{t.anul}}" hint-placeholder-val="{{ false }}"><a href="CitaDetalle.dc.html" style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;color:#F85149;font-size:12px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap">Anular</a></sc-if>
+                <sc-if value="{{t.busc}}" hint-placeholder-val="{{ false }}"><a href="Main.dc.html" style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;color:#58A6FF;font-size:12px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap">Ver búsqueda</a></sc-if>
+              </span>
+            </div>
+          </sc-for>
+        </div></div>
+      </sc-if>
+      <sc-if value="{{sinTram}}" hint-placeholder-val="{{ false }}"><p style="margin:0;padding:20px 14px;font-size:13px;color:#9DA7B3">{{vacio}}</p></sc-if>
+      <div class="m" style="display:flex;flex-wrap:wrap;gap:6px 16px;padding:8px 14px;border-top:1px solid #2A313B;font-size:11px;color:#8B949E">
+        <span>BUSCANDO · PAUSADA · SIN HORARIO: la búsqueda</span><span>RESERVADA · REVISAR · PERDIDA · PARADA: resultado del intento</span><span>ANULADA: después de reservar</span>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { sel: 'lr-tie', fc: 'todos', fe: 'todos', ft: 'todos' }; }
+chip(on) { return on ? 'background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3' : 'background:transparent;border:1px solid #3A424D;color:#9DA7B3'; }
+renderVals() {
+const s = this.state;
+const TAG = { BUSCANDO: 'color:#58A6FF;background:#132339', PAUSADA: 'color:#C9D1D9;background:#2A313B', 'SIN HORARIO': 'color:#D29922;background:#2B2111', REVISAR: 'color:#D29922;background:#2B2111', PARADA: 'color:#D29922;background:#2B2111', PERDIDA: 'color:#9DA7B3;background:#21272F', RESERVADA: 'color:#0D1117;background:#3FB950', ANULADA: 'color:#F85149;background:#3D1418' };
+const T = {
+'db-huella': [
+{ tram: 'huella-tie · 4010', t: 'huella-tie', busq: 'huella-burgos-db', prov: 'Burgos', alta: '20/11', estado: 'BUSCANDO', cita: '—', citaSub: '512 consultas · última 16:02' },
+{ tram: 'huella-tie · 4010', t: 'huella-tie', busq: 'asilo-madrid-db', prov: 'Madrid', alta: '01/12', estado: 'SIN HORARIO', cita: '—', citaSub: 'nunca consultada' }],
+'mm-huella': [
+{ tram: 'huella-tie · 4010', t: 'huella-tie', busq: 'huella-burgos-mm', prov: 'Burgos', alta: '18/11', estado: 'PAUSADA', cita: '—', citaSub: 'pausada 30/11 14:30' }],
+'jc-tie': [], 'ab-asilo': [],
+'lr-tie': [
+{ tram: 'huella-tie · 4010', t: 'huella-tie', busq: 'huella-burgos-lr', prov: 'Burgos', alta: '10/11', estado: 'RESERVADA', cita: 'mar 15/12 09:40', citaSub: '[oficina] · loc. [localizador]' },
+{ tram: 'huella-tie · 4010', t: 'huella-tie', busq: 'huella-burgos-lr', prov: 'Burgos', alta: '10/11', estado: 'PERDIDA', cita: 'lun 14/12 10:00', citaSub: 'nadie pasó el CAPTCHA a tiempo · 16/11' },
+{ tram: 'tarjeta-roja · 4086', t: 'tarjeta-roja', busq: 'roja-burgos-lr', prov: 'Burgos', alta: '05/11', estado: 'ANULADA', cita: 'jue 04/12 11:00', citaSub: 'anulada 20/11 · registrada a mano' },
+{ tram: 'tarjeta-roja · 4086', t: 'tarjeta-roja', busq: 'roja-burgos-lr-2', prov: 'Burgos', alta: '21/11', estado: 'REVISAR', cita: 'jue 10/12 11:30', citaSub: 'página final no reconocida · consulta 4630' }]
+};
+const C = [
+{ alias: 'db-huella', nie: 'Z12•••••R', nac: '[país]', movil: '+34 6•• ••• •21', alta: '18/11', grupo: 'buscando' },
+{ alias: 'mm-huella', nie: 'Y98•••••B', nac: '[país]', movil: '+34 7•• ••• •04', alta: '18/11', grupo: 'otros' },
+{ alias: 'lr-tie', nie: 'X55•••••L', nac: '[país]', movil: '+34 6•• ••• •90', alta: '05/11', grupo: 'cita' },
+{ alias: 'jc-tie', nie: 'X47•••••J', nac: '[país]', movil: '+34 6•• ••• •78', alta: '01/12', grupo: 'sin' },
+{ alias: 'ab-asilo', nie: 'Y03•••••K', nac: '[país]', movil: '+34 6•• ••• •33', alta: '01/12', grupo: 'sin' }];
+const fc = s.fc;
+const cuenta = { todos: 5, buscando: 1, cita: 1, sin: 2 };
+const fCli = [['todos', 'Todos'], ['buscando', 'Buscando'], ['cita', 'Con cita'], ['sin', 'Sin trámites']].map(([id, label]) => ({ label, n: cuenta[id], on: String(fc === id), style: this.chip(fc === id), pick: () => this.setState({ fc: id }) }));
+const clientes = C.filter((c) => fc === 'todos' || c.grupo === fc).map((c) => {
+const l = T[c.alias];
+const act = l.filter((x) => x.estado === 'BUSCANDO').length;
+const conf = l.find((x) => x.estado === 'RESERVADA');
+return { ...c, tram: l.length ? act + ' buscando · ' + l.length + ' en total' : 'ninguno', cita: conf ? conf.cita : '—', on: String(s.sel === c.alias), fila: s.sel === c.alias ? 'background:#1F2630;box-shadow:inset 2px 0 0 #2F81F7' : '', pick: () => this.setState({ sel: c.alias, fe: 'todos', ft: 'todos' }) };
+});
+const base = (T[s.sel] || []).filter((x) => s.ft === 'todos' || x.t === s.ft);
+const grupoEst = { todos: () => true, curso: (x) => ['BUSCANDO', 'PAUSADA', 'SIN HORARIO'].includes(x.estado), conf: (x) => x.estado === 'RESERVADA', sinconf: (x) => ['REVISAR', 'PARADA', 'PERDIDA'].includes(x.estado), anul: (x) => x.estado === 'ANULADA' };
+const fEst = [['todos', 'Todos'], ['curso', 'En curso'], ['conf', 'Reservadas'], ['sinconf', 'Revisar o perdidas'], ['anul', 'Anuladas']].map(([id, label]) => ({ label, n: base.filter(grupoEst[id]).length, on: String(s.fe === id), style: this.chip(s.fe === id), pick: () => this.setState({ fe: id }) }));
+const tramites = base.filter(grupoEst[s.fe]).map((x) => ({ ...x, tag: TAG[x.estado], conf: ['RESERVADA', 'ANULADA', 'REVISAR'].includes(x.estado), anul: x.estado === 'RESERVADA', busc: ['BUSCANDO', 'PAUSADA', 'SIN HORARIO'].includes(x.estado) }));
+const sinRegistrar = base.some((x) => x.estado === 'SIN CONFIRMAR');
+return {
+fCli, clientes, pieCli: '1–' + clientes.length + ' de ' + clientes.length,
+selAlias: s.sel, fTram: s.ft, onTram: (e) => this.setState({ ft: e.target.value }), fEst, tramites,
+hayTram: tramites.length > 0, sinTram: tramites.length === 0,
+vacio: (T[s.sel] || []).length ? 'Ningún trámite con este filtro.' : 'Este cliente aún no ha solicitado ningún trámite.'
+};
+}
+}
+</script>
+</body>
+</html>

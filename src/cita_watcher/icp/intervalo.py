@@ -24,7 +24,9 @@ import psycopg
 
 from cita_watcher.errores import ErrorUsuario
 
-# Solo si la tabla `parametro` no tiene `intervalo.minimo_s` vigente.
+# Si la tabla `parametro` no tiene `intervalo.minimo_s` vigente, y también suelo duro: un
+# valor menor (metido a mano con SQL, sin pasar por `parametro fijar`) no lo baja. Igual
+# que datos.parametros.INTERVALO_MINIMO_S (decisión del 01/12/2026; lo comprueba un test).
 INTERVALO_POR_DEFECTO = timedelta(seconds=20)
 LOCK_RECORRIDO = 2_481_126_002
 ORIGENES = ("vigilar", "probar")
@@ -49,7 +51,7 @@ class PermisoRecorrido:
 
 
 def minimo(conn: psycopg.Connection) -> timedelta:
-    """Suelo vigente (`intervalo.minimo_s` de la tabla `parametro`)."""
+    """Suelo vigente (`intervalo.minimo_s` de la tabla `parametro`), nunca menor de 20 s."""
     fila = conn.execute(
         """
         SELECT valor FROM parametro
@@ -58,7 +60,7 @@ def minimo(conn: psycopg.Connection) -> timedelta:
     ).fetchone()
     if fila is None or isinstance(fila[0], bool) or not isinstance(fila[0], int | float) or fila[0] <= 0:
         return INTERVALO_POR_DEFECTO
-    return timedelta(seconds=fila[0])
+    return max(timedelta(seconds=fila[0]), INTERVALO_POR_DEFECTO)
 
 
 def restante(conn: psycopg.Connection) -> timedelta:

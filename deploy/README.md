@@ -99,6 +99,12 @@ deploy_ct /volume1/docker/cita-watcher/certs cita-watcher \
 ```
 
 - **ntfy** se reinicia sin más: tarda un segundo y la caché de mensajes se conserva.
+- **El CMS** (`cita-cms`, 8424; etapa 2) se reinicia sin más: no lleva reservas. Al
+  desplegarlo se añade al script:
+  ```sh
+  deploy_ct /volume1/docker/cita-watcher/certs cita-cms
+  ```
+  y su comprobación, `cita-cms:8000`.
 - **El watcher no se reinicia nunca.** Un `docker restart` pararía `vigilar` y cortaría una
   reserva en curso, quizá con la persona escribiendo el CAPTCHA. Solo websockify (noVNC,
   8423) usa el certificado y no lo recarga solo, así que se reinicia únicamente ese
@@ -325,6 +331,43 @@ La base usa la configuración de logs por defecto. **No activar `log_statement`*
 `log_min_duration_statement`, ni `auto_explain` con parámetros: los parámetros de las
 consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo escucha en
 `127.0.0.1` del NAS (psql, copias).
+
+## CMS (etapa 2, servicio `cms`)
+
+**Aún no desplegado** (decisión del 01/12/2026: después del 08/12, criterio 2 del 1e,
+junto con la v0.4.0 del motor). El CMS va en el mismo stack que el motor
+(`deploy/compose.yaml`, contenedor `cita-cms`), con su propia imagen `cita/cms` y la
+**misma versión** que el motor: las dos comprueban que el esquema es exactamente el
+suyo, así que la migración 0013 (rol `cita_cms`) obliga a actualizar las dos juntas.
+
+El CMS nunca habla con ICP: lee la base con el rol `cita_cms` y escribe con las mismas
+funciones que la CLI (`cita_watcher.datos`). Escucha solo en la IP del tailnet, con TLS
+(el certificado de `certs/`, el mismo que noVNC); sin certificado no arranca.
+
+El servicio va en el perfil `cms` de compose: mientras el `.env` no tenga
+`COMPOSE_PROFILES=cms`, `docker compose` solo gestiona `db` y `watcher`, y copiar el
+`compose.yaml` nuevo no cambia nada del motor. `./actualizar` hoy solo hace `pull` del
+watcher: al desplegar el CMS hay que ampliarlo para que traiga también `cita/cms`.
+
+Variables nuevas del `.env` (explicadas en `.env.example`): `CMS_TAG` (igual que
+`WATCHER_TAG`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`,
+`CMS_USUARIO` y `CMS_PASSWORD` (el único usuario; `preparar` la fija en cada arranque).
+Opcionales: `CMS_BIND`, `CMS_PUERTO` (8424) y `CMS_HOSTS`.
+
+Al desplegarlo (con la copia de seguridad y sin reserva en curso, como en «Actualizar la
+imagen»):
+
+```sh
+# .env: WATCHER_TAG y CMS_TAG a la v0.4.0, COMPOSE_PROFILES=cms y las variables del CMS
+docker compose pull
+docker compose run --rm watcher python -m cita_watcher migrar   # 0013 y login de cita_cms
+docker compose up -d
+docker compose ps                                                # cita-cms «healthy»
+```
+
+Después: `https://rdv-nas.tail1aac93.ts.net:8424/` desde un equipo del tailnet, y añadir
+`cita-cms` a `renew-ts-cert.sh` (sección «Renovación»). Para cambiar la contraseña del
+usuario: editar `CMS_PASSWORD` y `docker compose up -d cms`.
 
 ## Arranque del NAS: Docker antes que Tailscale
 

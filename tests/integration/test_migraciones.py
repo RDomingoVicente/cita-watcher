@@ -4,10 +4,13 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from datetime import time
+
 from cita_watcher import db, salud, vigilar
+from cita_watcher.datos import busquedas, horarios
 from cita_watcher.errores import ErrorMigracion
 
-from .conftest import MIGRACIONES
+from .conftest import MIGRACIONES, alta_titular
 
 
 def copia(tmp_path: Path) -> Path:
@@ -92,3 +95,96 @@ def test_cita_ro_con_login(conn: psycopg.Connection, entorno: str) -> None:
         ro.execute("SELECT * FROM v_disponibilidad_franja").fetchall()
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             ro.execute("SELECT * FROM titular")
+
+
+# --- cita_cms (0013, etapa 2a) ------------------------------------------------------------
+
+# Lo que el CMS lee en la fase 2a. Cada fase siguiente amplía esta lista en su migración.
+LECTURA_CMS = {
+    "schema_migrations", "busqueda", "busqueda_evento", "busqueda_horario", "consulta",
+    "cita_ofertada", "breaker_evento", "parametro", "aviso_problema", "icp_recorrido",
+    "pais_icp", "v_consulta", "v_consulta_dia",
+}
+ESCRITURA_CMS = {"busqueda": {"INSERT"}, "busqueda_evento": {"INSERT"}}
+
+
+def test_cita_cms_permisos_justos(conn: psycopg.Connection) -> None:
+    relaciones = conn.execute(
+        """
+        SELECT c.relname, c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v', 'm', 'p')
+        """
+    ).fetchall()
+    for nombre, oid in relaciones:
+        fila = conn.execute(
+            """
+            SELECT has_table_privilege('cita_cms', %(oid)s, 'SELECT'),
+                   array(SELECT p FROM unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
+                         WHERE has_table_privilege('cita_cms', %(oid)s, p))
+            """,
+            {"oid": oid},
+        ).fetchone()
+        assert fila is not None
+        assert fila[0] is (nombre in LECTURA_CMS), f"SELECT de cita_cms sobre {nombre}"
+        assert set(fila[1]) == ESCRITURA_CMS.get(nombre, set()), f"escritura de cita_cms sobre {nombre}"
+    columnas = dict(
+        conn.execute(
+            """
+            SELECT a.attname, has_column_privilege('cita_cms', 'titular'::regclass, a.attname, 'SELECT')
+            FROM pg_attribute a WHERE a.attrelid = 'titular'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+            """
+        ).fetchall()
+    )
+    assert {c for c, puede in columnas.items() if puede} == {"id", "alias", "nacionalidad", "creado"}
+    assert not any(puede for c, puede in columnas.items() if c.endswith("_cif"))
+    actualizables = {
+        c for (c,) in conn.execute(
+            """
+            SELECT a.attname FROM pg_attribute a
+            WHERE a.attrelid = 'busqueda'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+              AND has_column_privilege('cita_cms', 'busqueda'::regclass, a.attname, 'UPDATE')
+            """
+        )
+    }
+    assert actualizables == {"activa"}
+    assert conn.execute("SELECT has_schema_privilege('cita_cms', 'cms', 'CREATE')").fetchone() == (True,)
+    assert conn.execute("SELECT has_schema_privilege('cita_cms', 'public', 'CREATE')").fetchone() == (False,)
+    assert conn.execute("SELECT has_schema_privilege('cita_ro', 'cms', 'USAGE')").fetchone() == (False,)
+
+
+def test_cita_cms_con_login_usa_las_funciones_de_datos(conn: psycopg.Connection, entorno: str) -> None:
+    """Con su propio login, el CMS da de alta, activa y pausa (datos/), y no ve datos cifrados."""
+    alta_titular(conn, "cms-tf")
+    db.configurar_rol(conn, db.ROL_CMS, "cms-de-pruebas")
+    with psycopg.connect(dbname=entorno, user="cita_cms", password="cms-de-pruebas", autocommit=True) as cms:
+        assert cms.execute("SHOW search_path").fetchone() == ("cms, public",)
+        busquedas.alta(cms, "cms-prueba", "burgos-huella-tie", "cms-tf", origen="cms")
+        horarios.establecer(conn, "cms-prueba", horarios.Horario((1, 2, 3, 4, 5), time(8), time(14), 15, 5))
+        assert busquedas.activar(cms, "cms-prueba", origen="cms").cambiadas == ["cms-prueba"]
+        assert busquedas.desactivar(cms, "cms-prueba", origen="cms").cambiadas == ["cms-prueba"]
+        assert cms.execute("SELECT alias FROM titular").fetchall() == [("cms-tf",)]
+        cms.execute("SELECT * FROM v_consulta_dia").fetchall()
+        cms.execute("CREATE TABLE cms.prueba_django (id integer)")  # Django crea aquí sus tablas
+        for prohibido in (
+            "SELECT nie_cif FROM titular",
+            "SELECT * FROM titular",
+            "INSERT INTO consulta (busqueda_id, inicio, estado) VALUES (1, now(), 'SIN_CITA')",
+            "UPDATE busqueda SET perfil = 'otro'",
+            "DELETE FROM busqueda",
+            "CREATE TABLE public.intrusa (id integer)",
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cms.execute(prohibido)
+    eventos = conn.execute(
+        "SELECT evento, origen FROM busqueda_evento e JOIN busqueda b ON b.id = e.busqueda_id "
+        "WHERE b.nombre = 'cms-prueba' ORDER BY e.id"
+    ).fetchall()
+    assert eventos == [("alta", "cms"), ("activada", "cms"), ("desactivada", "cms")]
+    conn.execute("DROP TABLE cms.prueba_django")
+
+
+def test_configurar_rol_rechaza_roles_desconocidos_y_contrasena_vacia(conn: psycopg.Connection) -> None:
+    with pytest.raises(ValueError, match="desconocido"):
+        db.configurar_rol(conn, "postgres", "x")
+    with pytest.raises(ValueError, match="vacía"):
+        db.configurar_rol(conn, db.ROL_CMS, "")

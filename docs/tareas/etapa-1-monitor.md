@@ -98,7 +98,8 @@ Ejemplo completo en el NAS (como root, en /volume1/docker/cita-watcher):
     horario y la búsqueda está activa, se exige desactivarla antes.
 - `--dias` admite rangos y listas ISO (`1-5`, `1,3,5`, `6-7`). `--desde < --hasta` dentro
   del mismo día (no se admiten franjas que crucen la medianoche en la etapa 1).
-- `--intervalo` mínimo 5 (el mínimo global de ICP) y `--jitter` < `--intervalo`. Si
+- `--intervalo` mínimo 5 (lo exige la tabla `busqueda_horario`; ya no es el mínimo global, que
+  desde el 24/11/2026 es `intervalo.minimo_s`, ≥ 20 s desde el 01/12) y `--jitter` < `--intervalo`. Si
   `intervalo − jitter` < 5 se avisa (sin bloquear): el cliente de ICP impone el mínimo.
 - Toda orden que cambie titulares, búsquedas u horarios termina con
   `NOTIFY cita_busquedas` (ver E1.4), dentro de la misma transacción: solo se entrega si
@@ -219,7 +220,7 @@ cancelar el programado), el último horario de una búsqueda siempre queda abier
    recalcula el plan. Una desactivación surte efecto al momento (si hay una sesión de
    reserva de esa búsqueda abierta, no se cierra: la persona puede estar reservando). Un
    alta se atiende en la primera ocasión que permitan su ventana y el mínimo global.
-2. Respetar el intervalo mínimo global (5 min) y el breaker.
+2. Respetar el intervalo mínimo global (`intervalo.minimo_s`; eran 5 min fijos hasta el 24/11/2026) y el breaker.
 3. Comprobación previa: IP de salida (ipify) → ASN (RIPEstat, cacheado por IP) = 3352.
    Si falla o no se puede verificar: `PREVIA_FALLIDA`, aviso deduplicado a `cita-estado`.
 4. Recorrido con Playwright (contexto persistente, pestaña nueva, pausas de 2–6 s entre

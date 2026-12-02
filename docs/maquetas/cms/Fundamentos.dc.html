@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Fundamentos visuales</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#58A6FF}a:hover{color:#79C0FF}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+</style>
+</helmet>
+<div style="width:1200px;min-height:1100px;box-sizing:border-box;padding:40px 44px;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;line-height:1.45;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 32px;align-content:start">
+
+  <div style="grid-column:1 / -1;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;border-bottom:1px solid #2A313B;padding-bottom:16px">
+    <div>
+      <p style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Sistema visual</p>
+      <h1 style="margin:6px 0 0;font-size:26px;font-weight:600">Heredado de energia-monitor</h1>
+      <p style="margin:4px 0 0;font-size:13px;color:#9DA7B3">Tokens de <span class="m">formulario/estatico/estilo.css</span> y <span class="m">docs/formulario-maquetas.md §3</span>. Sin fuentes externas: la CSP sigue siendo <span class="m">default-src 'self'</span>.</p>
+    </div>
+  </div>
+
+  <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+    <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Superficies y texto</h2></div>
+    <div class="m" style="padding:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:11px;color:#9DA7B3">
+      <div><div style="height:44px;border-radius:4px;background:#0D1117;border:1px solid #2A313B"></div><div style="margin-top:6px">fondo #0D1117</div></div>
+      <div><div style="height:44px;border-radius:4px;background:#11161D;border:1px solid #2A313B"></div><div style="margin-top:6px">lateral #11161D</div></div>
+      <div><div style="height:44px;border-radius:4px;background:#161B22;border:1px solid #2A313B"></div><div style="margin-top:6px">panel #161B22</div></div>
+      <div><div style="height:44px;border-radius:4px;background:#2A313B"></div><div style="margin-top:6px">borde #2A313B</div></div>
+      <div><div style="height:44px;border-radius:4px;background:#21272F"></div><div style="margin-top:6px">borde-suave #21272F</div></div>
+      <div><div style="height:44px;border-radius:4px;background:#3A424D"></div><div style="margin-top:6px">borde-control #3A424D</div></div>
+    </div>
+    <div style="padding:0 14px 14px;display:flex;flex-direction:column;gap:4px;font-size:13px">
+      <span style="color:#E6EDF3">texto #E6EDF3 · cifras y títulos</span>
+      <span style="color:#C9D1D9">texto-2 #C9D1D9 · texto normal</span>
+      <span style="color:#9DA7B3">texto-3 #9DA7B3 · secundario</span>
+      <span style="color:#8B949E">texto-4 #8B949E · etiquetas y notas</span>
+    </div>
+  </section>
+
+  <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+    <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Tipografía</h2></div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:baseline;gap:14px"><span class="m" style="width:76px;font-size:11px;color:#8B949E">26 / 600</span><span class="m" style="font-size:26px;font-weight:600">28</span><span style="font-size:12px;color:#8B949E">cifra de indicador</span></div>
+      <div style="display:flex;align-items:baseline;gap:14px"><span class="m" style="width:76px;font-size:11px;color:#8B949E">12 / 600</span><span style="font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Título de panel</span></div>
+      <div style="display:flex;align-items:baseline;gap:14px"><span class="m" style="width:76px;font-size:11px;color:#8B949E">14 sans</span><span style="color:#C9D1D9">Texto de interfaz y ayudas</span></div>
+      <div style="display:flex;align-items:baseline;gap:14px"><span class="m" style="width:76px;font-size:11px;color:#8B949E">13 mono</span><span class="m" style="font-size:13px;color:#C9D1D9">huella-burgos-db · 16:02:41</span></div>
+      <p style="margin:0;font-size:13px;color:#9DA7B3">Sans del sistema para la interfaz; mono para datos: nombres, alias, perfiles, horas, estados, ruta de la cabecera. <span class="m">tabular-nums</span> en toda la página.</p>
+    </div>
+  </section>
+
+  <section style="grid-column:1 / -1;background:#161B22;border:1px solid #2A313B;border-radius:6px">
+    <div style="padding:10px 14px;border-bottom:1px solid #2A313B;display:flex;justify-content:space-between"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Estados de cita-watcher sobre la paleta de energía</h2><span class="m" style="font-size:12px;color:#8B949E">ok · info · aviso · error · neutro</span></div>
+    <div style="padding:14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#0D1117;background:#3FB950">HAY_CITA</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">ok, en relleno sólido: lo único que destaca así.</p></div>
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#9DA7B3;background:#21272F">SIN_CITA</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">neutro, como «horario» en energía.</p></div>
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#F85149;background:#3D1418">WAF_RECHAZO</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">error: abre el breaker.</p></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start"><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">CAPTCHA</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">SESION_CADUCADA</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">DESCONOCIDO</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">ERROR_RED</span><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">PREVIA_FALLIDA</span></div>
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#58A6FF;background:#132339">ACTIVA</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">info, como «con salida».</p></div>
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#C9D1D9;background:#2A313B">PAUSADA</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">como «sin salida».</p></div>
+      <div><span style="font-size:11px;font-weight:600;border-radius:4px;padding:3px 8px;color:#D29922;background:#2B2111">SIN HORARIO</span><p style="margin:8px 0 0;font-size:12px;color:#9DA7B3">aviso: no se puede activar.</p></div>
+      <div><p style="margin:0;font-size:12px;color:#9DA7B3">Siempre con etiqueta de texto; el color nunca va solo.</p></div>
+    </div>
+  </section>
+
+  <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+    <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Controles</h2></div>
+    <div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <button style="height:40px;padding:0 16px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font:600 14px -apple-system,'Segoe UI',Roboto,sans-serif">Guardar horario</button>
+        <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font:600 12px -apple-system,'Segoe UI',Roboto,sans-serif">Pausar</button>
+        <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#F85149;font:600 12px -apple-system,'Segoe UI',Roboto,sans-serif">Dar de baja</button>
+        <button style="height:40px;padding:0 16px;border:0;border-radius:6px;background:#8E1F1A;color:#fff;font:600 14px -apple-system,'Segoe UI',Roboto,sans-serif">Confirmar baja</button>
+      </div>
+      <input class="m" aria-label="Ejemplo de campo" value="db-huella" style="height:40px;border:1px solid #3A424D;border-radius:6px;padding:0 10px;font-size:14px;font-weight:500;color:#E6EDF3;background:#0D1117">
+      <div style="display:flex;flex-wrap:wrap;gap:8px" class="m">
+        <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #2A313B;border-radius:4px;font-size:12px;color:#9DA7B3"><span style="width:8px;height:8px;border-radius:50%;background:#3FB950"></span>vigilar</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #8E1F1A;border-radius:4px;font-size:12px;color:#FFA198;background:#3D1418"><span style="width:8px;height:8px;border-radius:50%;background:#F85149"></span>breaker abierto · 14:55</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px">
+    <div style="padding:10px 14px;border-bottom:1px solid #2A313B"><h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Datos personales</h2></div>
+    <div class="m" style="padding:14px;display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px">
+      <span style="color:#8B949E">alias</span><span>db-huella</span>
+      <span style="color:#8B949E">NIE</span><span>Z12•••••R</span>
+      <span style="color:#8B949E">nombre</span><span>D•••• B•••••</span>
+    </div>
+    <div style="display:flex;gap:10px;margin:0 14px 14px;padding:12px 14px;border:1px solid #5A4316;border-radius:6px;background:#1E1A10"><p style="margin:0;font-size:13px;color:#E3C27A">Solo el alias en claro. Ninguna vista del CMS descifra: el dato en claro solo existe al rellenar acEntrada.</p></div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

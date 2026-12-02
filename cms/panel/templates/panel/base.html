@@ -1,0 +1,64 @@
+{% load cita %}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}{{ ruta|capfirst }}{% endblock %} · cita-watcher</title>
+<link rel="stylesheet" href="{% url 'estatico' 'estilo.css' %}?v={{ version_estaticos }}">
+<link rel="stylesheet" href="{% url 'estatico' 'cita.css' %}?v={{ version_estaticos }}">
+<link rel="icon" href="{% url 'estatico' 'favicon.svg' %}" type="image/svg+xml">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Secciones">
+    <div class="marca">{% icono "logo" 22 "logo" %}<div><p class="m nombre">cita-watcher</p><p class="m version">cms · v{{ version }}</p></div></div>
+    {% for s in secciones %}
+      {% if s.url %}
+        <a href="{{ s.url }}" title="{{ s.texto }}"{% if s.on %} class="on" aria-current="page"{% endif %}>{% icono s.clave %}{{ s.texto }}{% if s.clave == "actividad" and atencion %}<span class="contador aviso" aria-label="{{ atencion }} cosas piden atención">{{ atencion }}</span>{% endif %}</a>
+      {% else %}
+        <span class="pendiente" aria-disabled="true" title="Llega en la fase {{ s.fase }}">{% icono s.clave %}{{ s.texto }}<span class="m fase">{{ s.fase }}</span></span>
+      {% endif %}
+    {% endfor %}
+    <div class="hueco"></div>
+    <a href="{% url 'salud' %}" title="/salud">{% icono "salud" %}<span class="m">/salud</span></a>
+    {% if user.is_authenticated %}
+    <form method="post" action="{% url 'logout' %}" class="salir">{% csrf_token %}<button type="submit" title="Salir">{% icono "salir" %}Salir</button></form>
+    {% endif %}
+  </nav>
+  <div class="cuerpo">
+    <header class="cabecera">
+      <p class="m ruta">cms / <span>{{ ruta }}</span></p>
+      <div class="chips">
+        {% for c in chips %}<span class="chip {{ c.clase }}"{% if c.titulo %} title="{{ c.titulo }}"{% endif %}>{% if c.punto %}<span class="dot {{ c.punto }}"></span>{% endif %}{{ c.texto }}</span>{% endfor %}
+      </div>
+    </header>
+    <header class="cabecera-movil">
+      <p class="m ruta">{% icono "logo" 18 "logo" %}/ <span>{{ ruta }}</span></p>
+      <div class="acciones">
+        {% if proximo_corto %}<span class="m recalculo" title="Próximo recorrido, no antes de">{{ proximo_corto }}</span>{% endif %}
+        <span class="icono" role="img" aria-label="{{ atencion }} cosas piden atención">{% icono "campana" 20 %}{% if atencion %}<span class="contador aviso">{{ atencion }}</span>{% endif %}</span>
+      </div>
+    </header>
+    <main>
+      {% if not base_ok %}
+      <div class="banner error" role="alert">{% icono "error" 16 %}<p>La base de datos no responde. Lo que ves puede estar incompleto.</p></div>
+      {% endif %}
+      {% if messages %}
+      <div class="banners" role="status">
+        {% for m in messages %}
+        <div class="banner {% if m.level_tag == 'success' %}ok{% elif m.level_tag == 'error' %}error{% elif m.level_tag == 'warning' %}aviso{% else %}info{% endif %}">{% if m.level_tag == 'success' %}{% icono "ok" 16 %}{% elif m.level_tag == 'error' %}{% icono "error" 16 %}{% else %}{% icono "info" 16 %}{% endif %}<p>{{ m }}</p></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% block contenido %}{% endblock %}
+    </main>
+    <nav class="nav" aria-label="Secciones">
+      {% for s in nav_movil %}
+        {% if s.url %}<a href="{{ s.url }}"{% if s.on %} class="on" aria-current="page"{% endif %}>{% icono s.clave 20 %}{{ s.texto }}</a>
+        {% else %}<span class="pendiente" aria-disabled="true" title="Llega en la fase {{ s.fase }}">{% icono s.clave 20 %}{{ s.texto }}</span>{% endif %}
+      {% endfor %}
+    </nav>
+  </div>
+</div>
+</body>
+</html>

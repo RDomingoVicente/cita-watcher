@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Búsquedas · cita-watcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0D1117}
+a{color:#58A6FF;text-decoration:none}a:hover{color:#79C0FF;text-decoration:underline}
+button,select,input{font-family:inherit}
+button{cursor:pointer}
+.m{font-family:ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,monospace}
+th{text-align:left;font-weight:600;color:#8B949E;font-size:12px;padding:8px 14px;border-bottom:1px solid #2A313B;white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid #21272F;color:#C9D1D9;vertical-align:middle}
+tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height:1180px;display:flex;flex-wrap:wrap;background:#0D1117;color:#E6EDF3;font-family:-apple-system,'Segoe UI',Roboto,Inter,sans-serif;font-variant-numeric:tabular-nums;font-size:14px">
+
+<nav aria-label="Secciones" style="flex:1 1 220px;max-width:220px;box-sizing:border-box;border-right:1px solid #2A313B;background:#11161D;padding:14px 12px;display:flex;flex-direction:column;gap:4px">
+  <div style="display:flex;align-items:center;gap:10px;padding:4px 8px 16px">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2F81F7" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+    <div><div style="font-size:13px;font-weight:600">cita-watcher</div><div class="m" style="font-size:11px;color:#8B949E">cms · v0.2.0</div></div>
+  </div>
+  <a href="#" aria-current="page" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;background:#1F2630;color:#E6EDF3;box-shadow:inset 2px 0 0 #2F81F7;text-decoration:none">Búsquedas</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Horarios</a>
+  <a href="Clientes.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Clientes</a>
+  <a href="Tramites.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Trámites</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Relevo</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Consultas (todas)</a>
+  <a href="CitasReservadas.dc.html" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Citas reservadas</a>
+  <a href="Actividad.dc.html" style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Actividad del sistema<span class="m" style="margin-left:auto;min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;background:#5A4316;color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center">1</span></a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Parámetros</a>
+  <a href="#" style="display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;color:#9DA7B3;text-decoration:none">Catálogo y perfiles</a>
+  <div style="flex:1"></div>
+  <a href="#" style="display:flex;align-items:center;height:36px;padding:0 12px;color:#8B949E;font-size:13px;text-decoration:none">Grafana</a>
+  <a href="#" class="m" style="display:flex;align-items:center;height:36px;padding:0 12px;color:#8B949E;font-size:13px;text-decoration:none">/salud</a>
+</nav>
+
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="min-height:52px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:8px 24px;box-sizing:border-box;border-bottom:1px solid #2A313B">
+    <p class="m" style="margin:0;font-size:13px;color:#8B949E">cms / <span style="color:#E6EDF3">búsquedas</span></p>
+    <div class="m" style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:#9DA7B3">
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #2A313B;border-radius:4px"><span style="width:8px;height:8px;border-radius:50%;background:#3FB950"></span>vigilar</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #2A313B;border-radius:4px"><span style="width:8px;height:8px;border-radius:50%;background:#3FB950"></span>AS3352 · 16:02</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #2A313B;border-radius:4px"><span style="width:8px;height:8px;border-radius:50%;background:#3FB950"></span>breaker cerrado</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #5A4316;border-radius:4px;background:#1E1A10;color:#E3C27A">franja caliente</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid #1F6FEB;border-radius:4px;background:#132339;color:#79C0FF">próximo 16:22</span>
+    </div>
+  </header>
+
+  <main style="padding:20px 24px;display:flex;flex-direction:column;gap:16px;max-width:1240px;box-sizing:border-box;width:100%">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px">
+      <span style="font-size:12px;color:#8B949E">Periodo</span>
+      <div role="group" aria-label="Periodo" style="display:flex;gap:6px;flex-wrap:wrap">
+        <sc-for list="{{presets}}" as="p" hint-placeholder-count="4"><button aria-pressed="{{p.on}}" onClick="{{p.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{p.style}}">{{p.label}}</button></sc-for>
+      </div>
+      <sc-if value="{{esPers}}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;align-items:center;gap:8px">
+          <label for="desde" style="font-size:12px;color:#8B949E">Desde</label>
+          <input id="desde" type="date" value="{{desde}}" onChange="{{onDesde}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 8px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark">
+          <label for="hasta" style="font-size:12px;color:#8B949E">Hasta</label>
+          <input id="hasta" type="date" value="{{hasta}}" onChange="{{onHasta}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 8px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark">
+        </div>
+      </sc-if>
+      <span class="m" style="margin-left:auto;font-size:12px;color:#9DA7B3">{{rangoLabel}}</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Consultas · todas las búsquedas</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">{{k.rec}}</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">{{k.recSub}}</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">HAY_CITA</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">0</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">última: nunca</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Incidencias</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1;color:#D29922">{{k.inc}}</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">red, CAPTCHA, sesión…</p></div>
+      <div style="background:#161B22;border:1px solid #2A313B;border-radius:6px;padding:14px 16px"><p style="margin:0;font-size:12px;color:#8B949E">Aperturas del breaker</p><p class="m" style="margin:6px 0 0;font-size:26px;font-weight:600;line-height:1.1">0</p><p class="m" style="margin:4px 0 0;font-size:12px;color:#9DA7B3">ahora cerrado</p></div>
+    </div>
+
+    <section style="background:#161B22;border:1px solid #2A313B;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px">
+          <h1 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Búsquedas</h1>
+          <div role="group" aria-label="Filtrar búsquedas por estado" style="display:flex;gap:6px;flex-wrap:wrap">
+            <sc-for list="{{filtrosB}}" as="f" hint-placeholder-count="4"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for>
+          </div>
+        </div>
+        <a href="BusquedaNueva.dc.html" style="height:32px;padding:0 12px;border-radius:6px;background:#1F6FEB;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;display:flex;align-items:center;text-decoration:none">Nueva búsqueda</a>
+      </div>
+      <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:1080px">
+        <thead><tr><th>Búsqueda</th><th>Trámite</th><th>Estado</th><th>Ventana vigente</th><th style="text-align:right">Consultas</th><th style="width:240px">{{colActividad}}</th><th style="text-align:right">Acciones</th></tr></thead>
+        <tbody>
+          <tr style="{{row.db}}">
+            <td><button onClick="{{pickDb}}" aria-pressed="{{selOn.db}}" style="all:unset;cursor:pointer;display:block"><span style="font-weight:600;color:#E6EDF3">huella-burgos-db</span><span class="m" style="display:block;color:#8B949E;font-size:11px;margin-top:2px">cliente db-huella</span></button></td>
+            <td><a href="Tramites.dc.html" class="m" style="color:#C9D1D9;white-space:nowrap">huella-tie · 4010</a><span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">Burgos · cualquier oficina</span></td>
+            <td><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#58A6FF;background:#132339">ACTIVA</span></td>
+            <td class="m">L–D 07:00–23:00<span style="display:block;color:#D29922;font-size:11px;margin-top:2px">ahora: caliente · 5–8 min</span></td>
+            <td class="m" style="text-align:right">{{n.db}}<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">última 16:02</span></td>
+            <td>
+              <div style="display:flex;gap:2px;align-items:flex-end;height:24px" role="img" aria-label="{{db.aria}}"><sc-for list="{{db.cells}}" as="c" hint-placeholder-count="7"><span style="flex:1;border-radius:2px;{{c.style}}"></span></sc-for></div>
+              <div class="m" style="display:flex;justify-content:space-between;font-size:11px;color:#8B949E;margin-top:4px"><span>{{ejeIni}}</span><span>{{ejeFin}}</span></div>
+            </td>
+            <td style="text-align:right;white-space:nowrap"><button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Pausar</button> <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Horario</button></td>
+          </tr>
+          <tr style="{{row.mm}}">
+            <td><button onClick="{{pickMm}}" aria-pressed="{{selOn.mm}}" style="all:unset;cursor:pointer;display:block"><span style="font-weight:600;color:#E6EDF3">huella-burgos-mm</span><span class="m" style="display:block;color:#8B949E;font-size:11px;margin-top:2px">cliente mm-huella</span></button></td>
+            <td><a href="Tramites.dc.html" class="m" style="color:#C9D1D9;white-space:nowrap">huella-tie · 4010</a><span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">Burgos · cualquier oficina</span></td>
+            <td><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#C9D1D9;background:#2A313B">PAUSADA</span></td>
+            <td class="m">L–V 08:00–14:30<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">fuera de su ventana</span></td>
+            <td class="m" style="text-align:right">{{n.mm}}<span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">última 30/11</span></td>
+            <td>
+              <div style="display:flex;gap:2px;align-items:flex-end;height:24px" role="img" aria-label="{{mm.aria}}"><sc-for list="{{mm.cells}}" as="c" hint-placeholder-count="7"><span style="flex:1;border-radius:2px;{{c.style}}"></span></sc-for></div>
+              <div class="m" style="display:flex;justify-content:space-between;font-size:11px;color:#8B949E;margin-top:4px"><span>{{ejeIni}}</span><span>{{ejeFin}}</span></div>
+            </td>
+            <td style="text-align:right;white-space:nowrap"><button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Activar</button> <button style="height:28px;padding:0 10px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF;font-size:12px;font-weight:600">Horario</button></td>
+          </tr>
+          <tr style="{{row.as}}">
+            <td><button onClick="{{pickAs}}" aria-pressed="{{selOn.as}}" style="all:unset;cursor:pointer;display:block"><span style="font-weight:600;color:#E6EDF3">asilo-madrid-db</span><span class="m" style="display:block;color:#8B949E;font-size:11px;margin-top:2px">cliente db-huella</span></button></td>
+            <td><a href="Tramites.dc.html" class="m" style="color:#C9D1D9;white-space:nowrap">huella-tie · 4010</a><span style="display:block;color:#8B949E;font-size:11px;margin-top:2px">Madrid · cualquier oficina</span></td>
+            <td><span style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;color:#D29922;background:#2B2111">SIN HORARIO</span></td>
+            <td style="color:#8B949E">—</td>
+            <td class="m" style="text-align:right;color:#8B949E">0</td>
+            <td style="color:#8B949E;font-size:12px">nunca consultada</td>
+            <td style="text-align:right;white-space:nowrap"><button style="height:28px;padding:0 10px;border:0;border-radius:6px;background:#1F6FEB;color:#fff;font-size:12px;font-weight:600">Definir horario</button></td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding:8px 14px;border-top:1px solid #2A313B">
+        <span style="font-size:12px;color:#8B949E">Pulsa una búsqueda para ver sus consultas abajo.</span>
+        <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#8B949E">
+          <label for="tam-b">Mostrar</label>
+          <select id="tam-b" value="{{tamB}}" onChange="{{onTamB}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+          <span class="m">{{pieB}}</span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-live="polite" style="background:#161B22;border:1px solid #1F6FEB;border-radius:6px;min-width:0">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 14px;padding:10px 14px;border-bottom:1px solid #2A313B">
+        <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px">
+          <h2 style="margin:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#9DA7B3">Consultas de</h2>
+          <span class="m" style="font-size:14px;font-weight:600;color:#E6EDF3">{{selNombre}}</span>
+          <span class="m" style="font-size:12px;color:#8B949E">· {{rangoCorto}}</span>
+        </div>
+        <a href="#" style="font-size:12px;white-space:nowrap">Abrir en Consultas →</a>
+      </div>
+      <div role="group" aria-label="Filtrar consultas por estado" style="display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-bottom:1px solid #21272F">
+        <sc-for list="{{filtrosC}}" as="f" hint-placeholder-count="5"><button aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;white-space:nowrap;{{f.style}}">{{f.label}} <span class="m" style="opacity:.75">{{f.n}}</span></button></sc-for>
+      </div>
+      <sc-if value="{{hayFilas}}" hint-placeholder-val="{{ true }}">
+        <div style="overflow-x:auto"><div role="table" aria-label="Consultas" style="min-width:760px;font-size:13px">
+          <div role="row" style="display:grid;grid-template-columns:150px 140px 110px 70px minmax(0,1fr) 60px;gap:12px;align-items:center;padding:0 14px;height:34px;border-bottom:1px solid #2A313B;font-size:12px;font-weight:600;color:#8B949E"><span role="columnheader">Inicio</span><span role="columnheader">Estado</span><span role="columnheader">Paso alcanzado</span><span role="columnheader" style="text-align:right">Duración</span><span role="columnheader">Mensaje</span><span></span></div>
+          <sc-for list="{{filas}}" as="r" hint-placeholder-count="6">
+            <div role="row" style="display:grid;grid-template-columns:150px 140px 110px 70px minmax(0,1fr) 60px;gap:12px;align-items:center;padding:0 14px;min-height:40px;border-bottom:1px solid #21272F;color:#C9D1D9"><span role="cell" class="m" style="white-space:nowrap">{{r.hora}}</span><span role="cell"><span class="m" style="font-size:11px;font-weight:600;border-radius:4px;padding:2px 6px;{{r.tag}}">{{r.estado}}</span></span><span role="cell" class="m">{{r.paso}}</span><span role="cell" class="m" style="text-align:right">{{r.dur}}</span><span role="cell" style="color:#9DA7B3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.msg}}</span><span role="cell" style="text-align:right"><a href="#" style="font-size:12px">Detalle</a></span></div>
+          </sc-for>
+        </div></div>
+      </sc-if>
+      <sc-if value="{{sinFilas}}" hint-placeholder-val="{{ false }}">
+        <p style="margin:0;padding:20px 14px;font-size:13px;color:#9DA7B3">{{vacio}}</p>
+      </sc-if>
+      <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid #2A313B;font-size:12px;color:#8B949E">
+        <label for="tam-c">Mostrar</label>
+        <select id="tam-c" value="{{tamC}}" onChange="{{onTamC}}" style="height:28px;border:1px solid #3A424D;border-radius:6px;padding:0 6px;font:500 12px ui-monospace,Menlo,monospace;color:#E6EDF3;background:#0D1117;color-scheme:dark"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select>
+        <span class="m">{{pieC}}</span>
+        <button aria-label="Página anterior" disabled style="width:28px;height:28px;border:1px solid #2A313B;border-radius:6px;background:transparent;color:#3A424D;cursor:not-allowed">‹</button>
+        <button aria-label="Página siguiente" style="width:28px;height:28px;border:1px solid #3A424D;border-radius:6px;background:transparent;color:#58A6FF">›</button>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { rango: '7d', tamB: '25', tamC: '25', desde: '2026-11-16', hasta: '2026-11-22', fb: 'todas', fc: 'todos', sel: 'db' }; }
+dias(fin, n) { const out = []; const f = new Date(fin + 'T12:00:00Z'); for (let i = n - 1; i >= 0; i--) out.push(new Date(f.getTime() - i * 86400000)); return out; }
+fmt(d) { return String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
+hm(min, i) { const h = Math.floor(min / 60), m = Math.floor(min % 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String((i * 37 + 11) % 60).padStart(2, '0'); }
+chip(on) { return on ? 'background:#1F3A5F;border:1px solid #1F6FEB;color:#E6EDF3' : 'background:transparent;border:1px solid #3A424D;color:#9DA7B3'; }
+renderVals() {
+const s = this.state, r = s.rango;
+const presets = [['hoy', 'Hoy'], ['7d', '7 días'], ['30d', '30 días'], ['pers', 'Rango']].map(([id, label]) => ({ label, on: String(r === id), style: this.chip(r === id), pick: () => this.setState({ rango: id }) }));
+let dias;
+if (r === 'hoy') dias = this.dias('2026-12-01', 1);
+else if (r === '7d') dias = this.dias('2026-12-01', 7);
+else if (r === '30d') dias = this.dias('2026-12-01', 30);
+else { const a = new Date(s.desde + 'T12:00:00Z'), b = new Date(s.hasta + 'T12:00:00Z'); dias = this.dias(s.hasta, Math.max(1, Math.min(62, Math.round((b - a) / 86400000) + 1))); }
+const pausa = new Date('2026-11-30T23:00:00Z');
+const db = { cells: [], tot: 0, incDias: [] }, mm = { cells: [], tot: 0 };
+dias.forEach((d) => {
+const hoy = this.fmt(d) === '01/12';
+const n = hoy ? 28 : 48;
+const inc = hoy || (d.getUTCDate() * 7) % 11 === 0;
+if (inc) db.incDias.push(d);
+db.tot += n;
+db.cells.push({ style: 'height:' + Math.round(n / 48 * 100) + '%;background:' + (inc ? '#D29922' : '#3A424D') });
+const dow = d.getUTCDay();
+const m = dow >= 1 && dow <= 5 && d < pausa ? 32 : 0;
+mm.tot += m;
+mm.cells.push({ style: m ? 'height:' + Math.round(m / 48 * 100) + '%;background:#3A424D' : 'height:2px;background:#21272F' });
+});
+const tot = { db: db.tot, mm: mm.tot, as: 0 };
+const inc = { db: db.incDias.length, mm: 0, as: 0 };
+const estados = { db: 'activa', mm: 'pausada', as: 'sinh' };
+const fb = s.fb;
+const v = { db: fb === 'todas' || estados.db === fb, mm: fb === 'todas' || estados.mm === fb, as: fb === 'todas' || estados.as === fb };
+const nVis = [v.db, v.mm, v.as].filter(Boolean).length;
+const filtrosB = [['todas', 'Todas', 3], ['activa', 'Activas', 1], ['pausada', 'Pausadas', 1], ['sinh', 'Sin horario', 1]].map(([id, label, n]) => ({ label, n, on: String(fb === id), style: this.chip(fb === id), pick: () => this.setState({ fb: id }) }));
+const sel = s.sel;
+const nombres = { db: 'huella-burgos-db', mm: 'huella-burgos-mm', as: 'asilo-madrid-db' };
+const selStyle = (k) => sel === k ? 'background:#1F2630;box-shadow:inset 2px 0 0 #2F81F7' : '';
+// filas de la búsqueda seleccionada
+const fin = dias[dias.length - 1], ini = dias[0];
+let todas = [];
+const TAG = { SIN_CITA: 'color:#9DA7B3;background:#21272F', ERROR_RED: 'color:#D29922;background:#2B2111', SESION_CADUCADA: 'color:#D29922;background:#2B2111' };
+const fila = (d, min, i, estado) => ({ hora: this.fmt(d) + ' ' + this.hm(min, i), estado, tag: TAG[estado], paso: estado === 'SIN_CITA' ? 'acCitar' : estado === 'ERROR_RED' ? 'acEntrada' : 'acInfo', dur: estado === 'ERROR_RED' ? '60 s' : (34 + (i * 7) % 14) + ' s', msg: estado === 'SIN_CITA' ? '«En este momento no hay citas disponibles»' : estado === 'ERROR_RED' ? 'Timeout esperando acEntrada' : 'Vuelta a index tras acInfo' });
+if (sel === 'db') {
+let d = fin, min = this.fmt(fin) === '01/12' ? 962.7 : 1378.2, i = 0;
+while (todas.length < 8 && d >= ini) {
+const esInc = this.fmt(d) === '01/12' && i === 2;
+todas.push(fila(d, min, i, esInc ? 'ERROR_RED' : 'SIN_CITA'));
+i++; min -= 21.43; if (min < 420) { d = new Date(d.getTime() - 86400000); min = 1378.2; }
+}
+} else if (sel === 'mm') {
+let d = fin < pausa ? fin : new Date('2026-11-30T12:00:00Z'), min = 864.2, i = 0;
+while (todas.length < 8 && d >= ini) {
+const dow = d.getUTCDay();
+if (dow >= 1 && dow <= 5) { todas.push(fila(d, min, i, 'SIN_CITA')); i++; min -= 12.3; if (min < 480) { d = new Date(d.getTime() - 86400000); min = 864.2; } }
+else { d = new Date(d.getTime() - 86400000); min = 864.2; }
+}
+}
+const incFilas = sel === 'db' ? db.incDias.slice().reverse().slice(0, 8).map((d, i) => this.fmt(d) === '01/12' ? fila(d, 919.9, 2, 'ERROR_RED') : fila(d, 552 + i * 13, i, i % 2 ? 'SESION_CADUCADA' : 'ERROR_RED')) : [];
+const fc = s.fc;
+const cuenta = { todos: tot[sel], SIN_CITA: tot[sel] - inc[sel], HAY_CITA: 0, inc: inc[sel], WAF_RECHAZO: 0 };
+const filtrosC = [['todos', 'Todos'], ['SIN_CITA', 'SIN_CITA'], ['HAY_CITA', 'HAY_CITA'], ['inc', 'Incidencias'], ['WAF_RECHAZO', 'WAF_RECHAZO']].map(([id, label]) => ({ label, n: cuenta[id].toLocaleString('es-ES'), on: String(fc === id), style: this.chip(fc === id), pick: () => this.setState({ fc: id }) }));
+let filas = fc === 'todos' ? todas : fc === 'SIN_CITA' ? todas.filter((x) => x.estado === 'SIN_CITA') : fc === 'inc' ? incFilas : [];
+const nFilt = cuenta[fc];
+const rangoCorto = r === 'hoy' ? 'hoy' : this.fmt(ini) + '–' + this.fmt(fin);
+let vacio = 'Ninguna consulta ' + (fc === 'todos' ? '' : 'con este estado ') + 'en ' + (r === 'hoy' ? 'el día de hoy' : 'el periodo') + '.';
+if (sel === 'as') vacio = 'Esta búsqueda no se ha consultado nunca: no tiene horario.';
+const tamC = Number(s.tamC), totalGlobal = tot.db + tot.mm;
+return {
+presets, esPers: r === 'pers', desde: s.desde, hasta: s.hasta,
+onDesde: (e) => this.setState({ desde: e.target.value }), onHasta: (e) => this.setState({ hasta: e.target.value }),
+rangoLabel: r === 'hoy' ? 'hoy · 01/12' : this.fmt(ini) + ' – ' + this.fmt(fin) + ' · ' + dias.length + ' días', rangoCorto,
+colActividad: 'Consultas por día', ejeIni: this.fmt(ini), ejeFin: this.fmt(fin),
+k: { rec: totalGlobal.toLocaleString('es-ES'), recSub: Math.round(totalGlobal / dias.length) + ' por día de media', inc: inc.db },
+db: { cells: db.cells, aria: 'huella-burgos-db: ' + tot.db + ' consultas en el periodo' },
+mm: { cells: mm.cells, aria: 'huella-burgos-mm: ' + tot.mm + ' consultas en el periodo' },
+n: { db: tot.db.toLocaleString('es-ES'), mm: tot.mm.toLocaleString('es-ES') },
+v, filtrosB, pieB: nVis ? '1–' + nVis + ' de ' + nVis : '0 de 0',
+row: { db: (v.db ? '' : 'display:none;') + selStyle('db'), mm: (v.mm ? '' : 'display:none;') + selStyle('mm'), as: (v.as ? '' : 'display:none;') + selStyle('as') },
+selOn: { db: String(sel === 'db'), mm: String(sel === 'mm'), as: String(sel === 'as') },
+pickDb: () => this.setState({ sel: 'db', fc: 'todos' }), pickMm: () => this.setState({ sel: 'mm', fc: 'todos' }), pickAs: () => this.setState({ sel: 'as', fc: 'todos' }),
+selNombre: nombres[sel], filtrosC, filas, hayFilas: filas.length > 0, sinFilas: filas.length === 0, vacio,
+tamB: s.tamB, tamC: s.tamC, onTamB: (e) => this.setState({ tamB: e.target.value }), onTamC: (e) => this.setState({ tamC: e.target.value }),
+pieC: nFilt ? '1–' + Math.min(tamC, nFilt) + ' de ' + nFilt.toLocaleString('es-ES') : '0 de 0'
+};
+}
+}
+</script>
+</body>
+</html>
