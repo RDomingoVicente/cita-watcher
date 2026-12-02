@@ -1,3 +1,4 @@
 #!/bin/sh
 # Atajo: ./cita <orden> ...  →  docker compose exec watcher python -m cita_watcher <orden> ...
-cd "$(dirname "$0")" && exec docker compose exec watcher python -m cita_watcher "$@"
+# DISPLAY: el Xvfb del contenedor; sin él, `probar` no abre el navegador (02/12/2026).
+cd "$(dirname "$0")" && exec docker compose exec -e DISPLAY=:99 watcher python -m cita_watcher "$@"

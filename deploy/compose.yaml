@@ -37,6 +37,12 @@ services:
     restart: unless-stopped
     # Firefox en Docker falla con los 64 MB por defecto de /dev/shm.
     shm_size: 1g
+    # /tmp (perfil de Firefox de cada sesión) y el home, en memoria (02/12/2026): en el disco
+    # del NAS (btrfs RAID1) abrir el navegador tardaba hasta 22 s y el challenge de F5 se
+    # quedaba sin resolver (WAF_RECHAZO); en tmpfs, ~1 s y ningún WAF. Hasta 1,5 GB de RAM.
+    tmpfs:
+      - /tmp:rw,exec,mode=1777,size=1g
+      - /home/app:rw,uid=10001,gid=10001,size=512m
     # Por precaución: dentro del contenedor, el DNS solo da direcciones IPv6 que no son las
     # del NAS para el nombre del tailnet (30/11/2026). Se fija a la IP de Tailscale, por la
     # que el contenedor sí llega al 8422 con TLS válido.

@@ -51,7 +51,9 @@ Antes de cualquier cambio, leer:
   - **1e:** probado en el HP (`compose.local.yaml`) y desplegado en el NAS (v0.3.0 el
     30/11). Desde el 01/12/2026, `vigilar` corre en el NAS sobre `burgos-huella` (v0.3.4:
     breaker con memoria, sesión que se reutiliza solo en la variante de `acCitar` con
-    «Aceptar»; ritmo ≥ 5 min porque F5 limita las sesiones nuevas por IP).
+    «Aceptar»; ritmo ≥ 5 min porque F5 limita las sesiones nuevas por IP). Los
+    `WAF_RECHAZO` del NAS venían del disco: desde el 02/12/2026, perfil de Firefox en tmpfs
+    (compose) y `DISPLAY` en `./cita` (docs/contexto.md).
   - Criterios de aceptación cumplidos: 0, 1, 1b (en la PoC), 3, 4 y 5. Quedan: 2 (7 días
     de `vigilar`, ≈ 08/12), 6 (reinicio del NAS, aplazado) y el relevo del CAPTCHA desde
     el NAS antes de `reserva.automatica = true`.

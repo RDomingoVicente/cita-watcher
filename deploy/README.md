@@ -165,6 +165,10 @@ a aplicar en cada arranque. Para cambiar una contraseña, se cambia el hash y se
 
 Copiar `deploy/compose.yaml`, `deploy/cita` y `deploy/.env.example` del repo.
 
+El servicio `watcher` monta `/tmp` y `/home/app` en memoria (`tmpfs`, hasta 1,5 GB de RAM):
+con el perfil de Firefox de cada sesión en el disco del NAS, el challenge de F5 no se
+resolvía a tiempo y llegaban los `WAF_RECHAZO` (02/12/2026, docs/contexto.md). No quitarlo.
+
 ### Primera instalación (o empezar de cero)
 
 Decisión del 29/11/2026: la base de la v0.1.0 solo tenía datos de prueba del paso 1a, así
@@ -286,7 +290,8 @@ vacía, `cita_ro` queda sin login.
 
 ### Uso diario: `./cita`
 
-`./cita <orden>` equivale a `docker compose exec watcher python -m cita_watcher <orden>`.
+`./cita <orden>` equivale a `docker compose exec -e DISPLAY=:99 watcher python -m cita_watcher <orden>`
+(`DISPLAY` es el Xvfb del contenedor: sin él, `./cita probar` no abre el navegador).
 Las órdenes escriben en PostgreSQL y `vigilar` recibe el cambio al momento (`NOTIFY
 cita_busquedas`), sin reiniciar nada.
 
