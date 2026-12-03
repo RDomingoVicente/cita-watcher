@@ -18,8 +18,10 @@
     <div><dt class="k">Correo</dt><dd class="m">{% if completos %}{{ completos.email|default:"—" }}{% else %}{{ c.email|default:"—" }}{% endif %}</dd></div>
     <div><dt class="k">Consentimiento</dt><dd class="m">{% if c.consentimiento %}{{ c.consentimiento|date:"d/m/Y" }}{% else %}<span class="aviso">sin fecha (alta anterior a la 2c)</span>{% endif %}</dd></div>
     <div><dt class="k">Alta</dt><dd class="m">{{ c.alta|fecha_corta }}</dd></div>
+    {% if edicion %}<div><dt class="k">Última edición</dt><dd><span class="m">{{ edicion.cuando|fecha_corta }}</span> · {{ edicion.campos }}</dd></div>{% endif %}
   </dl>
-  <div class="relleno-pie">
+  <div class="relleno-pie acciones-ficha">
+    <a class="mod" href="{% url 'panel:cliente_editar' c.alias %}">Editar</a>
     {% if completos %}<a class="mod" href="{% url 'panel:cliente' c.alias %}">Ocultar datos</a>
     {% else %}<form method="post" action="{% url 'panel:cliente_datos' c.alias %}">{% csrf_token %}<button type="submit" class="mod">Ver datos completos</button></form>{% endif %}
   </div>

@@ -148,7 +148,7 @@ revisada por el usuario en escritorio y móvil):
 
 **Hecho (03/12/2026; decisiones del usuario ese día):**
 - **Acceso a los datos cifrados:** el CMS tiene `CITA_CLAVE_DATOS` y, en `titular`, SELECT de
-  las columnas cifradas, INSERT y DELETE (nunca UPDATE): primera migración de la lista del
+  las columnas cifradas, INSERT y DELETE (UPDATE llega con la edición, abajo): primera migración de la lista del
   CMS, `db/migrations-cms/0001_clientes.sql`, que da también lectura de `sesion_reserva` y
   `cita_reservada`. Descifra y enmascara dentro de PostgreSQL (`titulares.listar`).
   `preparar` no arranca el CMS sin la clave o si no descifra a los titulares.
@@ -173,6 +173,20 @@ revisada por el usuario en escritorio y móvil):
   siguen enmascarados. **«Ver datos completos»** en la ficha: POST
   `/clientes/<alias>/datos` con no-store, todo en claro de ese cliente; segunda excepción
   del test de datos personales (con el alta). Los logs siguen sin nombre de pila.
+- **Edición de clientes** (03/12/2026, diseño aprobado ese día): `/clientes/<alias>/editar`,
+  en dos pasos como el alta, con los campos vacíos (vacío = no cambia) y el valor actual
+  enmascarado al lado. Qué se puede cambiar (`titulares.editables`, comprobado otra vez en la
+  transacción de `titulares.editar`):
+  - con una reserva en marcha (`sesion_reserva` sin cerrar), nada;
+  - con búsquedas (activas o en pausa) o cita vigente, el móvil, el correo y la fecha del
+    consentimiento;
+  - sin nada de eso, también el NIE, el nombre y la nacionalidad (NIE no duplicado; el alias
+    no puede revelar el nombre nuevo).
+
+  El alias, nunca. Motor 0018 `titular_evento` (qué campos y cuándo, nunca valores; se
+  borra con el titular) y CMS 0002 (UPDATE de esas columnas). La ficha enseña la última
+  edición. **Pendiente de decidir:** las búsquedas no se pueden borrar, así que un cliente
+  con alguna búsqueda nunca puede corregir el NIE o el nombre desde el CMS (solo baja y alta).
 - **Alias propuesto: número de expediente** (`c-0001`, `c-0002`…; `titulares.siguiente_alias`),
   editable; en la CLI, alias vacío = el propuesto. El alias sigue sin poder llevar nada del
   cliente (sale en logs y avisos): al cliente se le encuentra por su nombre o su NIE. **Ficha** con «Trámites solicitados» (estado de la búsqueda o de su última

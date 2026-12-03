@@ -23,6 +23,7 @@ from datetime import date, datetime
 import psycopg
 
 from cita_watcher.datos import notificar_cambio
+from cita_watcher.datos.citas import tiene_cita
 from cita_watcher.datos.contacto import enmascarar_email, enmascarar_movil, validar_email, validar_movil
 from cita_watcher.datos.nie import alias_revela_datos, enmascarar_nie, normalizar_nie, sin_acentos, validar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
@@ -424,6 +425,145 @@ def busquedas_de(conn: psycopg.Connection, alias: str) -> list[str]:
     return [
         f[0] for f in conn.execute("SELECT nombre FROM busqueda WHERE titular_id = %s ORDER BY nombre", (fila[0],))
     ]
+
+
+# --- Edición (03/12/2026) ---------------------------------------------------------------
+
+# Lo que se puede cambiar siempre (no lo usa ICP para identificar al titular) y lo que solo
+# sin búsquedas ni cita vigente. El alias, nunca.
+CAMPOS_SIEMPRE = ("movil", "email", "consentimiento")
+CAMPOS_IDENTIDAD = ("nie", "nombre", "nacionalidad")
+CAMPOS_EDICION = CAMPOS_IDENTIDAD + CAMPOS_SIEMPRE
+COLUMNA = {"nie": "nie_cif", "nombre": "nombre_cif", "nacionalidad": "nacionalidad", "movil": "movil_cif",
+           "email": "email_cif", "consentimiento": "consentimiento"}
+CIFRADOS = {"nie", "nombre", "movil", "email"}
+
+
+@dataclass(frozen=True)
+class Editables:
+    campos: tuple[str, ...]
+    motivo: str = ""  # por qué no se puede cambiar el resto
+
+
+def editables(conn: psycopg.Connection, alias: str) -> Editables:
+    """Qué campos del titular se pueden cambiar ahora mismo y por qué no los demás."""
+    fila = conn.execute(
+        """
+        SELECT t.id,
+               EXISTS (SELECT 1 FROM sesion_reserva s JOIN consulta c ON c.id = s.consulta_id
+                       JOIN busqueda b ON b.id = c.busqueda_id
+                       WHERE b.titular_id = t.id AND s.cerrada IS NULL),
+               EXISTS (SELECT 1 FROM busqueda b WHERE b.titular_id = t.id)
+        FROM titular t WHERE t.alias = %s
+        """,
+        (alias,),
+    ).fetchone()
+    if not fila:
+        raise ErrorUsuario(f"no existe el titular {alias}")
+    id_titular, reserva_en_marcha, con_busquedas = fila
+    if reserva_en_marcha:
+        return Editables((), "hay una reserva en marcha: espera a que termine")
+    if con_busquedas:
+        return Editables(CAMPOS_SIEMPRE, "tiene búsquedas (activas o en pausa): el NIE, el nombre y la "
+                         "nacionalidad no se pueden cambiar")
+    # Hoy una cita siempre cuelga de una búsqueda del titular (caso anterior); se comprueba
+    # igual por si eso cambia (citas manuales, 2d).
+    if tiene_cita(conn, id_titular):
+        return Editables(CAMPOS_SIEMPRE, "tiene una cita reservada vigente: el NIE, el nombre y la "
+                         "nacionalidad no se pueden cambiar")
+    return Editables(CAMPOS_EDICION)
+
+
+def validar_edicion(
+    conn: psycopg.Connection, clave: str, alias: str, campos: Mapping[str, str], hoy: date | None = None
+) -> tuple[dict[str, object], dict[str, str]]:
+    """Valida los campos escritos (vacío = no cambia). Devuelve los cambios, o {} y un
+    error por campo. Los mensajes no repiten el valor."""
+    comprobar_clave(conn, clave)
+    permitidos = editables(conn, alias)
+    hoy = hoy or hoy_madrid()
+    catalogo = paises(conn)
+    validadores: dict[str, Callable[[str], object]] = {
+        "nie": validar_nie,
+        "nombre": validar_nombre,
+        "nacionalidad": lambda t: validar_nacionalidad(catalogo, t),
+        "movil": validar_movil,
+        "email": validar_email,
+        "consentimiento": lambda t: validar_consentimiento(t, hoy),
+    }
+    cambios: dict[str, object] = {}
+    errores: dict[str, str] = {}
+    for campo, validar in validadores.items():
+        texto = campos.get(campo, "")
+        if not texto.strip():
+            continue
+        if campo not in permitidos.campos:
+            errores[campo] = permitidos.motivo
+            continue
+        try:
+            cambios[campo] = validar(texto)
+        except ErrorUsuario as exc:
+            errores[campo] = str(exc)
+    nie, nombre = cambios.get("nie"), cambios.get("nombre")
+    if isinstance(nie, str):
+        otro = _alias_con_nie(conn, clave, nie)
+        if otro and otro != alias:
+            errores["nie"] = f"ese NIE ya está dado de alta con el alias {otro}"
+    if isinstance(nie, str) and alias_revela_datos(alias, nie, None):
+        errores["nie"] = "el alias del cliente contiene parte de ese NIE: da de baja y de alta con otro alias"
+    if isinstance(nombre, str) and alias_revela_datos(alias, None, nombre):
+        errores["nombre"] = "el alias del cliente contiene parte de ese nombre: da de baja y de alta con otro alias"
+    if not cambios and not errores:
+        errores["general"] = "no has escrito ningún cambio"
+    if errores:
+        return {}, errores
+    return cambios, {}
+
+
+def editar(
+    conn: psycopg.Connection, clave: str, alias: str, cambios: Mapping[str, object], origen: str = "cms"
+) -> list[str]:
+    """Guarda cambios ya validados (validar_edicion). Vuelve a comprobar en la misma
+    transacción qué se puede cambiar (una reserva puede haber empezado entretanto).
+    Registra en titular_evento los campos cambiados, nunca los valores."""
+    campos = [c for c in CAMPOS_EDICION if c in cambios]
+    if not campos:
+        raise ErrorUsuario("no hay ningún cambio que guardar")
+    comprobar_clave(conn, clave)
+    with conn.transaction():
+        fila = conn.execute("SELECT id FROM titular WHERE alias = %s FOR UPDATE", (alias,)).fetchone()
+        if not fila:
+            raise ErrorUsuario(f"no existe el titular {alias}")
+        permitidos = editables(conn, alias)
+        if any(c not in permitidos.campos for c in campos):
+            raise ErrorUsuario(permitidos.motivo or "ese cambio no está permitido")
+        asignaciones = ", ".join(
+            f"{COLUMNA[c]} = pgp_sym_encrypt(%({c})s, %(clave)s, %(opciones)s)" if c in CIFRADOS
+            else f"{COLUMNA[c]} = %({c})s"
+            for c in campos
+        )
+        conn.execute(
+            f"UPDATE titular SET {asignaciones} WHERE id = %(id)s",  # columnas de una lista fija
+            {**{c: cambios[c] for c in campos}, "clave": clave, "opciones": OPCIONES_CIFRADO, "id": fila[0]},
+        )
+        conn.execute(
+            "INSERT INTO titular_evento (titular_id, evento, campos, origen) VALUES (%s, 'editado', %s, %s)",
+            (fila[0], campos, origen),
+        )
+        notificar_cambio(conn)
+    log.info("titular %s editado: %s", alias, ", ".join(campos))
+    return campos
+
+
+def ultima_edicion(conn: psycopg.Connection, alias: str) -> tuple[datetime, list[str]] | None:
+    fila = conn.execute(
+        """
+        SELECT e.instante, e.campos FROM titular_evento e JOIN titular t ON t.id = e.titular_id
+        WHERE t.alias = %s ORDER BY e.instante DESC, e.id DESC LIMIT 1
+        """,
+        (alias,),
+    ).fetchone()
+    return (fila[0], list(fila[1])) if fila else None
 
 
 def borrar(conn: psycopg.Connection, alias: str, origen: str = "cli") -> list[str]:

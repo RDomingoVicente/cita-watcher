@@ -58,6 +58,16 @@ def alta_cliente(datos: titulares.DatosTitular) -> str:
         return titulares.guardar(conn, config.clave_datos(), datos)
 
 
+def validar_edicion_cliente(alias: str, campos: dict[str, str]) -> tuple[dict[str, object], dict[str, str]]:
+    with conectar() as conn:
+        return titulares.validar_edicion(conn, config.clave_datos(), alias, campos)
+
+
+def editar_cliente(alias: str, cambios: dict[str, object]) -> list[str]:
+    with conectar() as conn:
+        return titulares.editar(conn, config.clave_datos(), alias, cambios, origen=ORIGEN)
+
+
 def baja_cliente(alias: str) -> list[str]:
     """Borra el cliente y desactiva sus búsquedas (la confirmación la pide la vista)."""
     with conectar() as conn:

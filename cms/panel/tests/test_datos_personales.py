@@ -30,6 +30,7 @@ PANTALLAS = [
     f"/clientes/{datos.ALIAS}?estado={datos.NIE}&otro={datos.EMAIL}",
     f"/clientes/{datos.ALIAS}", f"/clientes/{datos.ALIAS_2}", f"/clientes/{datos.ALIAS}?estado=reservadas",
     "/clientes/nuevo", "/clientes/no-existe",
+    f"/clientes/{datos.ALIAS}/editar", f"/clientes/{datos.ALIAS_2}/editar", "/clientes/no-existe/editar",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),
@@ -52,6 +53,13 @@ ALTAS = [
      "movil": datos.MOVIL, "email": datos.EMAIL, "consentimiento": "2026-12-01"},
 ]
 
+# La edición, sin guardar nada: revisar (resumen enmascarado) y errores de cada campo.
+EDICIONES = [
+    {"paso": "revisar", "nie": datos.NIE_2, "nombre": datos.NOMBRE_2, "movil": datos.MOVIL_2, "email": datos.EMAIL_2},
+    {"paso": "guardar", "nie": datos.NIE, "nombre": datos.NIE, "movil": datos.EMAIL, "email": datos.MOVIL,
+     "nacionalidad": datos.NOMBRE, "consentimiento": datos.NIE},
+]
+
 
 class SinDatosPersonales(ConSesion):
     def comprobar(self, texto: str, donde: str, prohibidos: list[str] = datos.PROHIBIDOS_EN_PANTALLA) -> None:
@@ -71,6 +79,9 @@ class SinDatosPersonales(ConSesion):
             for cuerpo in ALTAS:
                 r = self.client.post("/clientes/nuevo", cuerpo)
                 self.assertEqual(r.status_code, 422)
+                self.assertIn("no-store", r["Cache-Control"])
+            for cuerpo in EDICIONES:  # como el alta: lo escrito vuelve, con no-store; nunca a los logs
+                r = self.client.post(f"/clientes/{datos.ALIAS_2}/editar", cuerpo)
                 self.assertIn("no-store", r["Cache-Control"])
             r = self.client.post(f"/clientes/{datos.ALIAS}/datos")
             self.assertEqual(r.status_code, 200)

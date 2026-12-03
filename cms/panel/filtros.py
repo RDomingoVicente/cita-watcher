@@ -73,6 +73,9 @@ def _fecha(texto: str | None) -> date | None:
         return None
 
 
+fecha_iso = _fecha  # para las vistas: valida un parámetro de fecha (AAAA-MM-DD)
+
+
 def leer_periodo(get: Mapping[str, str], hoy: date) -> Periodo:
     clave = get.get("periodo") or ("rango" if get.get("desde") or get.get("hasta") else PERIODO_DEFECTO)
     if clave == "hoy":

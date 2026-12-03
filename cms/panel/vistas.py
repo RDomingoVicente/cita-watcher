@@ -34,11 +34,13 @@ from cita_watcher.tiempo import MADRID
 from panel import formato, lecturas, servicios
 from panel.bd import conectar
 from panel.filtros import (
+    PERIODOS,
     Periodo,
     controles_pagina,
     enlace,
     leer_pagina,
     leer_periodo,
+    fecha_iso,
     opciones_filtro,
     opciones_periodo,
 )
@@ -65,10 +67,10 @@ def _volver(request: HttpRequest, por_defecto: str) -> str:
     return por_defecto
 
 
-def _detalle(request: HttpRequest, conn: psycopg.Connection, fila: lecturas.FilaBusqueda,
+def _detalle(get: QueryDict, conn: psycopg.Connection, fila: lecturas.FilaBusqueda,
              periodo: Periodo) -> dict[str, object]:
-    """Panel de consultas de una búsqueda: filtros con recuento, tabla y paginación."""
-    get = request.GET
+    """Panel de consultas de una búsqueda: filtros con recuento, tabla y paginación. `get`,
+    ya con solo parámetros validados."""
     claves = [c for c, _ in lecturas.FILTROS_CONSULTA]
     filtro = get.get("c_estado") if get.get("c_estado") in claves else "todos"
     cuentas = lecturas.cuentas_consultas(conn, fila.nombre, periodo)
@@ -100,13 +102,20 @@ def busquedas(request: HttpRequest) -> HttpResponse:
         indicadores = lecturas.indicadores(conn, periodo)
         claves = [c for c, _ in lecturas.FILTROS_BUSQUEDA]
         filtro = get.get("estado") if get.get("estado") in claves else "todas"
+        # Enlaces solo con parámetros validados (03/12/2026, como en clientes).
+        get = _parametros_validos(
+            get, ("b", "c"), **_periodo_valido(get),
+            estado=filtro if filtro != "todas" else "",
+            busqueda=get.get("busqueda", "") if get.get("busqueda") in {f.nombre for f in filas} else "",
+            c_estado=get.get("c_estado", "") if get.get("c_estado") in {c for c, _ in lecturas.FILTROS_CONSULTA} else "",
+        )
         cuentas = {c: sum(1 for f in filas if c == "todas" or f.estado == c) for c in claves}
         visibles = [f for f in filas if filtro == "todas" or f.estado == filtro]
         pagina = leer_pagina(get, "b", len(visibles))
         en_pagina = visibles[pagina.offset : pagina.offset + pagina.tam]
         por_nombre = {f.nombre: f for f in filas}
         seleccion = por_nombre.get(get.get("busqueda", "")) or (en_pagina[0] if en_pagina else None)
-        detalle = _detalle(request, conn, seleccion, periodo) if seleccion else None
+        detalle = _detalle(get, conn, seleccion, periodo) if seleccion else None
     solo_periodo = {k: v for k, v in get.items() if k in PARAMETROS_PERIODO}
     for f in en_pagina:
         f.url_sel = enlace(get, busqueda=f.nombre, c_estado=None, c_pag=None)  # type: ignore[attr-defined]
@@ -122,7 +131,7 @@ def busquedas(request: HttpRequest) -> HttpResponse:
         "seleccion": seleccion,
         "detalle": detalle,
         "paginacion": controles_pagina(get, "b", pagina),
-        "volver": request.get_full_path(),
+        "volver": request.path + (enlace(get) if get else ""),
     }
     return render(request, "panel/busquedas.html", contexto)
 
@@ -138,7 +147,11 @@ def consultas(request: HttpRequest, nombre: str) -> HttpResponse:
         fila = next((f for f in lecturas.busquedas_del_periodo(conn, periodo, ahora) if f.nombre == nombre), None)
         if fila is None:
             raise Http404("no existe esa búsqueda")
-        detalle = _detalle(request, conn, fila, periodo)
+        get = _parametros_validos(
+            get, ("c",), **_periodo_valido(get),
+            c_estado=get.get("c_estado", "") if get.get("c_estado") in {c for c, _ in lecturas.FILTROS_CONSULTA} else "",
+        )
+        detalle = _detalle(get, conn, fila, periodo)
     solo_periodo = {k: v for k, v in get.items() if k in PARAMETROS_PERIODO}
     contexto = {
         "ruta": f"búsquedas / {nombre}",
@@ -411,16 +424,30 @@ def clientes(request: HttpRequest) -> HttpResponse:
     return render(request, "panel/clientes.html", contexto)
 
 
-def _parametros_validos(get: QueryDict, **validos: str) -> QueryDict:
-    """Los parámetros ya validados (los vacíos se quitan) y los de paginación numéricos."""
+def _parametros_validos(get: QueryDict, paginas: tuple[str, ...] = ("p",), **validos: str) -> QueryDict:
+    """Solo parámetros validados, para enlaces y formularios: los que pasa quien llama (los
+    vacíos se quitan) y los de paginación numéricos. Cualquier otro valor de la URL (un NIE
+    puesto a mano) no se copia en la página."""
     limpio = QueryDict(mutable=True)
     for clave, valor in validos.items():
         if valor:
             limpio[clave] = valor
-    for clave in ("p_tam", "p_pag"):
-        if get.get(clave, "").isdigit():
-            limpio[clave] = get[clave]
+    for prefijo in paginas:
+        for clave in (f"{prefijo}_tam", f"{prefijo}_pag"):
+            if get.get(clave, "").isdigit():
+                limpio[clave] = get[clave]
     return limpio
+
+
+def _periodo_valido(get: QueryDict) -> dict[str, str]:
+    """Los parámetros del periodo que leer_periodo entiende, tal como vinieron."""
+    validos: dict[str, str] = {}
+    if get.get("periodo") in {c for c, _ in PERIODOS}:
+        validos["periodo"] = get["periodo"]
+    for clave in ("desde", "hasta"):
+        if fecha_iso(get.get(clave)):
+            validos[clave] = get[clave]
+    return validos
 
 
 def _campos_alta(request: HttpRequest) -> dict[str, str]:
@@ -480,27 +507,39 @@ def cliente_nuevo(request: HttpRequest) -> HttpResponse:
     return render(request, "panel/cliente_nuevo.html", contexto, status=estado)
 
 
-@require_GET
-def cliente(request: HttpRequest, alias: str) -> HttpResponse:
-    """Ficha enmascarada y «Trámites solicitados por <alias>» (§6.4), con filtro por estado."""
+def _ficha(request: HttpRequest, alias: str, filtro: str = "todos", ver_completos: bool = False) -> HttpResponse:
     request.seccion = "clientes"  # type: ignore[attr-defined]
     with conectar() as conn:
         pantalla = lecturas.cliente(conn, config.clave_datos(), alias)
-    if pantalla is None:
-        raise Http404("no existe ese cliente")
-    get = request.GET
+        if pantalla is None:
+            raise Http404("no existe ese cliente")
+        completos = titulares.descifrar(conn, config.clave_datos(), alias) if ver_completos else None
+        edicion = titulares.ultima_edicion(conn, alias)
     claves = [c for c, _ in lecturas.FILTROS_TRAMITE]
-    filtro = get.get("estado") if get.get("estado") in claves else "todos"
     cuentas = {c: sum(1 for t in pantalla.tramites if c in ("todos", t.filtro)) for c in claves}
     contexto = {
         "ruta": f"clientes / {alias}",
         "p": pantalla,
         "c": pantalla.cliente,
+        "completos": completos,
+        "edicion": edicion and {"cuando": edicion[0], "campos": ", ".join(NOMBRE_CAMPO[c] for c in edicion[1])},
         "tramites": [t for t in pantalla.tramites if filtro in ("todos", t.filtro)],
         "filtro": filtro,
         "filtros": opciones_filtro(QueryDict(), "estado", lecturas.FILTROS_TRAMITE, cuentas, filtro),
     }
     return render(request, "panel/cliente.html", contexto)
+
+
+NOMBRE_CAMPO = {"nie": "NIE", "nombre": "nombre", "nacionalidad": "nacionalidad", "movil": "móvil",
+                "email": "correo", "consentimiento": "consentimiento"}
+
+
+@require_GET
+def cliente(request: HttpRequest, alias: str) -> HttpResponse:
+    """Ficha enmascarada y «Trámites solicitados por <alias>» (§6.4), con filtro por estado."""
+    claves = [c for c, _ in lecturas.FILTROS_TRAMITE]
+    filtro = request.GET.get("estado")
+    return _ficha(request, alias, filtro if filtro in claves else "todos")
 
 
 @never_cache
@@ -510,25 +549,77 @@ def cliente_datos(request: HttpRequest, alias: str) -> HttpResponse:
     móvil y el correo en claro, para contactar con el cliente o comprobarlos. Por POST y con
     no-store: ni en la URL, ni en el historial, ni en la caché, ni en los logs. Excepción al
     test de datos personales, como el alta."""
+    return _ficha(request, alias, ver_completos=True)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def cliente_editar(request: HttpRequest, alias: str) -> HttpResponse:
+    """Edición (03/12/2026), como el alta en dos pasos. Los campos empiezan vacíos (vacío =
+    no cambia) y muestran el valor actual enmascarado: la pantalla nunca lleva datos en
+    claro salvo lo que la persona acaba de escribir (con no-store, la excepción del alta).
+    Qué se puede cambiar lo decide titulares.editables y se comprueba otra vez al guardar."""
     request.seccion = "clientes"  # type: ignore[attr-defined]
+    clave = config.clave_datos()
+    hoy = lecturas.ahora_madrid().date()
     with conectar() as conn:
-        if not titulares.existe(conn, alias):
+        pantalla = lecturas.cliente(conn, clave, alias)
+        if pantalla is None:
             raise Http404("no existe ese cliente")
-        completos = titulares.descifrar(conn, config.clave_datos(), alias)
-        pantalla = lecturas.cliente(conn, config.clave_datos(), alias)
-    assert pantalla is not None
+        permitidos = titulares.editables(conn, alias)
+        paises = sorted(set(titulares.paises(conn).values()))
+    valores = {c: "" for c in titulares.CAMPOS_EDICION}
+    errores: dict[str, str] = {}
+    general: str | None = None
+    resumen: dict[str, str] | None = None
+    if request.method == "POST":
+        valores = {c: request.POST.get(c, "") for c in titulares.CAMPOS_EDICION}
+        paso = request.POST.get("paso")
+        if paso != "corregir":
+            cambios, errores = servicios.validar_edicion_cliente(alias, valores)
+            general = errores.pop("general", None)
+            general = _mayuscula(general) + "." if general else None
+            errores = {c: _mayuscula(m) + "." for c, m in errores.items()}
+            if cambios and paso == "guardar":
+                try:
+                    campos = servicios.editar_cliente(alias, cambios)
+                except ErrorUsuario as exc:
+                    general = _mayuscula(str(exc)) + "."
+                else:
+                    messages.success(request, f"Cliente {alias}: cambiado {', '.join(NOMBRE_CAMPO[c] for c in campos)}.")
+                    return _ver_otra(reverse("panel:cliente", args=[alias]))
+            elif cambios:
+                resumen = {NOMBRE_CAMPO[c].capitalize() if c != "nie" else "NIE": _enmascarado(c, v)
+                           for c, v in cambios.items()}
     contexto = {
-        "ruta": f"clientes / {alias}",
-        "p": pantalla,
+        "ruta": f"clientes / {alias} / editar",
         "c": pantalla.cliente,
-        "completos": completos,
-        "tramites": pantalla.tramites,
-        "filtro": "todos",
-        "filtros": opciones_filtro(QueryDict(), "estado", lecturas.FILTROS_TRAMITE,
-                                   {c: sum(1 for t in pantalla.tramites if c in ("todos", t.filtro))
-                                    for c, _ in lecturas.FILTROS_TRAMITE}, "todos"),
+        "valores": valores,
+        "errores": errores,
+        "general": general,
+        "resumen": resumen,
+        "paises": paises,
+        "hoy": hoy.isoformat(),
+        "editables": permitidos.campos,
+        "motivo": permitidos.motivo,
     }
-    return render(request, "panel/cliente.html", contexto)
+    estado = 422 if errores or general else 200
+    return render(request, "panel/cliente_editar.html", contexto, status=estado)
+
+
+def _enmascarado(campo: str, valor: object) -> str:
+    if campo == "nie":
+        return enmascarar_nie(str(valor))
+    if campo == "nombre":
+        partes = str(valor).split()
+        return " ".join([*partes[:1], *(p[:1] + "***" for p in partes[1:])])
+    if campo == "movil":
+        return enmascarar_movil(str(valor))
+    if campo == "email":
+        return enmascarar_email(str(valor))
+    if campo == "consentimiento":
+        return f"{valor:%d/%m/%Y}"
+    return str(valor)
 
 
 @require_POST

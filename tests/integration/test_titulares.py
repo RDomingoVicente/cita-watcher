@@ -317,3 +317,101 @@ def test_alias_vacio_en_la_cli_es_el_propuesto(conn: psycopg.Connection) -> None
         escribir=lambda _: None,
     )
     assert alias == "c-0001"
+
+
+# --- Edición (03/12/2026) -------------------------------------------------------------------
+
+HOY_EDICION = date(2026, 12, 3)
+
+
+def _con_consulta(conn: psycopg.Connection, busqueda: str) -> int:
+    return conn.execute(
+        """
+        INSERT INTO consulta (busqueda_id, inicio, fin, estado)
+        SELECT id, now(), now(), 'HAY_CITA' FROM busqueda WHERE nombre = %s RETURNING id
+        """,
+        (busqueda,),
+    ).fetchone()[0]  # type: ignore[index]
+
+
+def test_editar_todo_sin_busquedas(conn: psycopg.Connection, oyente: Callable[[], int]) -> None:
+    alta_titular(conn)
+    assert titulares.editables(conn, "tf").campos == titulares.CAMPOS_EDICION
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf",
+        {"nie": "x1234567-l", "nombre": "Otra Persona Distinta", "nacionalidad": "colombia",
+         "movil": "", "email": "nuevo@ejemplo.test", "consentimiento": "2026-11-30"},
+        hoy=HOY_EDICION,
+    )
+    assert errores == {}
+    assert cambios == {"nie": "X1234567L", "nombre": "Otra Persona Distinta", "nacionalidad": "COLOMBIA",
+                       "email": "nuevo@ejemplo.test", "consentimiento": date(2026, 11, 30)}
+    oyente()
+    assert titulares.editar(conn, CLAVE, "tf", cambios) == ["nie", "nombre", "nacionalidad", "email", "consentimiento"]
+    assert oyente() == 1
+    datos = titulares.descifrar(conn, CLAVE, "tf")
+    assert (datos.nie, datos.nombre, datos.nacionalidad, datos.movil, datos.email) == (
+        "X1234567L", "Otra Persona Distinta", "COLOMBIA", MOVIL_FICTICIO, "nuevo@ejemplo.test",
+    )
+    instante, campos = titulares.ultima_edicion(conn, "tf")  # type: ignore[misc]
+    assert campos == ["nie", "nombre", "nacionalidad", "email", "consentimiento"]
+    # El registro no lleva valores; con la baja, se borra.
+    texto = str(conn.execute("SELECT * FROM titular_evento").fetchall())
+    assert "X1234567L" not in texto and "Otra" not in texto and "nuevo@" not in texto
+    titulares.borrar(conn, "tf")
+    assert conn.execute("SELECT count(*) FROM titular_evento").fetchone() == (0,)
+
+
+def test_con_busquedas_o_cita_solo_contacto(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+    permitidos = titulares.editables(conn, "tf")
+    assert permitidos.campos == titulares.CAMPOS_SIEMPRE and "búsquedas" in permitidos.motivo
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf", {"nie": "X1234567L", "nombre": "Otra Persona", "movil": "699000111"}, hoy=HOY_EDICION
+    )
+    assert cambios == {} and set(errores) == {"nie", "nombre"}
+    assert "X1234567L" not in str(errores)
+    # editar también lo comprueba (por si cambió entre validar y guardar).
+    with pytest.raises(ErrorUsuario, match="búsquedas"):
+        titulares.editar(conn, CLAVE, "tf", {"nie": "X1234567L"})
+    assert titulares.editar(conn, CLAVE, "tf", {"movil": "699000111"}) == ["movil"]
+    assert titulares.descifrar(conn, CLAVE, "tf").movil == "699000111"
+
+
+def test_con_reserva_en_marcha_nada(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+    consulta = _con_consulta(conn, "b1")
+    conn.execute("INSERT INTO sesion_reserva (consulta_id, abierta) VALUES (%s, now())", (consulta,))
+    permitidos = titulares.editables(conn, "tf")
+    assert permitidos.campos == () and "reserva en marcha" in permitidos.motivo
+    _, errores = titulares.validar_edicion(conn, CLAVE, "tf", {"movil": "699000111"}, hoy=HOY_EDICION)
+    assert set(errores) == {"movil"}
+    with pytest.raises(ErrorUsuario, match="reserva en marcha"):
+        titulares.editar(conn, CLAVE, "tf", {"movil": "699000111"})
+    conn.execute("UPDATE sesion_reserva SET cerrada = now(), resultado = 'cancelada'")
+    assert titulares.editables(conn, "tf").campos == titulares.CAMPOS_SIEMPRE
+
+
+def test_validar_edicion_errores(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    alta_titular(conn, alias="pedro-1", nie="X1234567L", nombre="Juan Ruiz Soto")
+    casos = [
+        ({}, {"general"}),
+        ({"nie": NIE_FICTICIO}, {"nie"}),  # ya es de tf
+        ({"nombre": "Pedro Gómez"}, {"nombre"}),  # el alias lo revelaría
+        ({"nie": "Z0000000Q"}, {"nie"}),  # letra de control
+        ({"nacionalidad": "ATLANTIDA"}, {"nacionalidad"}),
+        ({"movil": "12345"}, {"movil"}),
+        ({"email": "no-es-correo"}, {"email"}),
+        ({"consentimiento": "2026-12-25"}, {"consentimiento"}),
+    ]
+    for campos, esperado in casos:
+        cambios, errores = titulares.validar_edicion(conn, CLAVE, "pedro-1", campos, hoy=HOY_EDICION)
+        assert cambios == {} and set(errores) == esperado, campos
+    # Su propio NIE no es un duplicado.
+    cambios, errores = titulares.validar_edicion(conn, CLAVE, "pedro-1", {"nie": "X1234567L"}, hoy=HOY_EDICION)
+    assert errores == {} and cambios == {"nie": "X1234567L"}
+    with pytest.raises(ErrorUsuario, match="no existe"):
+        titulares.editables(conn, "no-existe")

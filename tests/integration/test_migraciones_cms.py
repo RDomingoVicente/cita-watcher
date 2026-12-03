@@ -138,7 +138,8 @@ def _columnas(conn: psycopg.Connection, tabla: str, privilegio: str) -> set[str]
 
 def test_permisos_de_la_2c_clientes(base_limpia: psycopg.Connection) -> None:
     """0001_clientes: el CMS lee las columnas cifradas (descifra y enmascara dentro de la
-    base), inserta y borra titulares, y lee sus reservas. Nunca los edita."""
+    base), inserta y borra titulares, y lee sus reservas. 0002: los edita (no el alias) y
+    deja constancia en titular_evento."""
     c = base_limpia
     assert _columnas(c, "titular", "SELECT") == {"id", "alias", "nacionalidad", "creado"}
     db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
@@ -148,17 +149,24 @@ def test_permisos_de_la_2c_clientes(base_limpia: psycopg.Connection) -> None:
     assert _columnas(c, "titular", "INSERT") == {
         "alias", "nie_cif", "nombre_cif", "nacionalidad", "movil_cif", "email_cif", "consentimiento",
     }
-    assert _columnas(c, "titular", "UPDATE") == set()
+    # 0002_editar_clientes (03/12/2026): edita los datos, nunca el alias ni el id.
+    assert _columnas(c, "titular", "UPDATE") == {
+        "nie_cif", "nombre_cif", "nacionalidad", "movil_cif", "email_cif", "consentimiento",
+    }
     privilegios = c.execute(
         """
         SELECT has_table_privilege('cita_cms', 'titular', 'DELETE'),
                has_table_privilege('cita_cms', 'sesion_reserva', 'SELECT'),
                has_table_privilege('cita_cms', 'cita_reservada', 'SELECT'),
                has_table_privilege('cita_cms', 'sesion_reserva', 'INSERT'),
-               has_table_privilege('cita_cms', 'cita_reservada', 'DELETE')
+               has_table_privilege('cita_cms', 'cita_reservada', 'DELETE'),
+               has_table_privilege('cita_cms', 'titular_evento', 'SELECT'),
+               has_table_privilege('cita_cms', 'titular_evento', 'INSERT'),
+               has_table_privilege('cita_cms', 'titular_evento', 'UPDATE'),
+               has_table_privilege('cita_cms', 'titular_evento', 'DELETE')
         """
     ).fetchone()
-    assert privilegios == (True, True, True, False, False)
+    assert privilegios == (True, True, True, False, False, True, True, False, False)
 
 
 def test_la_instantanea_detecta_un_cambio_en_public(conn: psycopg.Connection) -> None:

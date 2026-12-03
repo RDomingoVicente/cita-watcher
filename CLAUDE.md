@@ -113,8 +113,9 @@ Antes de cualquier cambio, leer:
   exige las dos exactas. Lo que necesite un cambio en tablas del motor va en la del motor.
 - Rol `cita_ro` de solo lectura; las vistas nuevas deben quedar legibles para él.
 - Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones. Desde
-  la 2c (03/12/2026) lee las columnas cifradas de `titular`, inserta y borra (nunca UPDATE),
-  con `CITA_CLAVE_DATOS`: descifra y enmascara dentro de PostgreSQL, con `datos.titulares`.
+  la 2c (03/12/2026) lee las columnas cifradas de `titular`, inserta, borra y edita (UPDATE
+  de columnas, nunca el alias; CMS 0002, registro en `titular_evento`, motor 0018), con
+  `CITA_CLAVE_DATOS`: descifra y enmascara dentro de PostgreSQL, con `datos.titulares`.
   Tests: lo que lee y escribe (`test_migraciones*.py`) y el de datos personales del CMS.
 - Secretos solo por variables de entorno; `.env` fuera de git.
 - El contenedor se ejecuta con usuario sin privilegios (UID/GID 10001).

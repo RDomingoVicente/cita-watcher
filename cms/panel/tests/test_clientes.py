@@ -233,3 +233,77 @@ class Baja(ConSesion):
         r = self.client.get("/clientes")
         self.assertContains(r, f"Cliente {NUEVO} dado de baja")
         self.assertContains(r, "cms-baja")
+
+
+EVENTOS = "SELECT e.campos, e.origen FROM titular_evento e JOIN titular t ON t.id = e.titular_id WHERE t.alias = %s"
+
+
+class Edicion(ConSesion):
+    """Edición (03/12/2026): campos vacíos = no cambian; sin búsquedas, todo; con búsquedas,
+    solo móvil, correo y consentimiento; el alias nunca."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        with admin() as c:
+            titulares.guardar(c, datos.CLAVE, titulares.DatosTitular(
+                NUEVO, NIE_NUEVO, "Wenceslao Ruiperez Abal", "COLOMBIA", "699111222", "nuevo@ejemplo.test",
+                lecturas.ahora_madrid().date()))
+
+    def tearDown(self) -> None:
+        borrar_cliente(NUEVO)
+        with admin() as c:
+            c.execute("DELETE FROM busqueda_evento WHERE busqueda_id = (SELECT id FROM busqueda WHERE nombre = 'cms-edicion')")
+            c.execute("DELETE FROM busqueda WHERE nombre = 'cms-edicion'")
+
+    def test_formulario_vacio_con_lo_actual_enmascarado(self) -> None:
+        r = self.client.get(f"/clientes/{NUEVO}/editar")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r["Cache-Control"])
+        self.assertEqual(r.context["editables"], titulares.CAMPOS_EDICION)
+        self.assertContains(r, f"(ahora {enmascarar_nie(NIE_NUEVO)})")
+        self.assertContains(r, "(ahora Wenceslao R*** A***)")
+        self.assertNotContains(r, NIE_NUEVO)
+        self.assertNotContains(r, "699111222")
+        self.assertNotContains(r, 'name="alias"')
+
+    def test_revisar_y_guardar(self) -> None:
+        cuerpo = {"paso": "revisar", "nie": "", "nombre": "", "nacionalidad": "", "movil": "655 444 333",
+                  "email": "", "consentimiento": ""}
+        r = self.client.post(f"/clientes/{NUEVO}/editar", cuerpo)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context["resumen"], {"Móvil": "******333"})
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {**cuerpo, "paso": "corregir"})
+        self.assertIsNone(r.context["resumen"])
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {**cuerpo, "paso": "guardar"})
+        self.assertEqual((r.status_code, r["Location"]), (303, f"/clientes/{NUEVO}"))
+        with admin() as c:
+            self.assertEqual(titulares.descifrar(c, datos.CLAVE, NUEVO).movil, "655444333")
+            self.assertEqual(c.execute(EVENTOS, (NUEVO,)).fetchall(), [(["movil"], "cms")])
+        r = self.client.get(f"/clientes/{NUEVO}")
+        self.assertContains(r, f"Cliente {NUEVO}: cambiado móvil.")
+        self.assertContains(r, "Última edición")
+
+    def test_sin_cambios_y_errores(self) -> None:
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {"paso": "revisar"})
+        self.assertContains(r, "No has escrito ningún cambio", status_code=422)
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {"paso": "guardar", "movil": "12", "nie": datos.NIE})
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(set(r.context["errores"]), {"movil", "nie"})  # el NIE ya es de otro cliente
+        with admin() as c:
+            self.assertEqual(c.execute(EVENTOS, (NUEVO,)).fetchall(), [])
+
+    def test_con_busquedas_solo_contacto(self) -> None:
+        with admin() as c:
+            busquedas.alta(c, "cms-edicion", "burgos-huella-tie", NUEVO, origen=datos.ORIGEN)
+        r = self.client.get(f"/clientes/{NUEVO}/editar")
+        self.assertEqual(r.context["editables"], titulares.CAMPOS_SIEMPRE)
+        self.assertContains(r, "Tiene búsquedas")
+        self.assertNotContains(r, 'name="nie"')
+        # Aunque se fuerce el POST, el servidor no lo deja.
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {"paso": "guardar", "nombre": "Otro Nombre Cualquiera"})
+        self.assertEqual(r.status_code, 422)
+        with admin() as c:
+            self.assertEqual(titulares.descifrar(c, datos.CLAVE, NUEVO).nombre, "Wenceslao Ruiperez Abal")
+
+    def test_no_existe(self) -> None:
+        self.assertEqual(self.client.get("/clientes/no-existe/editar").status_code, 404)
