@@ -520,17 +520,23 @@ class Reserva:
 
     def _enviar_paso3(self, pagina: Page, r: ResultadoReserva) -> None:
         """«Siguiente» y el «Sí» del diálogo jQuery, con el CAPTCHA que escribió la persona.
-        Si algo falla no se reintenta con el mismo valor: la persona puede pulsarlos."""
+        Si el diálogo ya está abierto (la persona pulsó «Siguiente»), solo el «Sí». Si algo
+        falla no se reintenta con el mismo valor: la persona puede pulsarlos."""
         r.envios_paso3 += 1
         log.warning("reserva: CAPTCHA escrito; pulsando «Siguiente» y «Sí» (envío %d)", r.envios_paso3)
         try:
-            # Tras un CAPTCHA erróneo ICP repinta el paso 3 sin hueco marcado (envia() pediría
-            # elegir una cita en vez de abrir el diálogo): se vuelve a marcar el primero.
-            if self.radio_hueco and not pagina.is_checked(f"#{self.radio_hueco}", timeout=1_000):
-                pagina.check(f"#{self.radio_hueco}", timeout=ESPERA_DIALOGO_MS)
-            pagina.click("#btnSiguiente", timeout=ESPERA_DIALOGO_MS)
             si = pagina.locator(SELECTOR_BOTONES_DIALOGO).filter(has_text=PATRON_SI)
-            si.first.wait_for(state="visible", timeout=ESPERA_DIALOGO_MS)
+            if si.first.is_visible():
+                # La persona ya pulsó «Siguiente» por noVNC y el diálogo tapa el botón: solo
+                # falta el «Sí» (03/12/2026, cita real en el NAS: el watcher se rendía).
+                log.warning("reserva: el diálogo ya está abierto (lo abrió la persona); pulsando «Sí»")
+            else:
+                # Tras un CAPTCHA erróneo ICP repinta el paso 3 sin hueco marcado (envia()
+                # pediría elegir una cita en vez de abrir el diálogo): se vuelve a marcar el primero.
+                if self.radio_hueco and not pagina.is_checked(f"#{self.radio_hueco}", timeout=1_000):
+                    pagina.check(f"#{self.radio_hueco}", timeout=ESPERA_DIALOGO_MS)
+                pagina.click("#btnSiguiente", timeout=ESPERA_DIALOGO_MS)
+                si.first.wait_for(state="visible", timeout=ESPERA_DIALOGO_MS)
             # Sin esperar a la navegación: la espera la hace el bucle de _relevo, que ve
             # llegar el paso 4 (con ICP lento, esperar aquí daría un error falso).
             si.first.click(timeout=ESPERA_DIALOGO_MS, no_wait_after=True)

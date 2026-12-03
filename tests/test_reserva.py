@@ -435,6 +435,25 @@ def test_captcha_mal_escrito_el_watcher_vuelve_a_enviar(banco: Banco) -> None:
     assert servidor.documentos().count(("POST", "/icpplus/acVerificarCita")) == 2
 
 
+def test_la_persona_abre_el_dialogo_y_el_watcher_pulsa_si(banco: Banco) -> None:
+    """Cita real del 03/12/2026 en el NAS: la persona escribió el CAPTCHA y tocó «Siguiente»
+    por noVNC; el diálogo tapaba el botón y el watcher se rendía. Ahora pulsa solo el «Sí»."""
+
+    class PersonaPulsaSiguiente(Persona):
+        def __call__(self, pagina: sync_api.Page) -> None:
+            self.lecturas += 1
+            if self.lecturas == 1:
+                pagina.fill("#captcha", self.texto)
+                pagina.click("#btnSiguiente", timeout=5_000)
+                pagina.locator(reserva.SELECTOR_BOTONES_DIALOGO).first.wait_for(state="visible", timeout=5_000)
+
+    servidor = Servidor(hay_cita="burgos")
+    r, _ = banco.reservar(servidor, al_sondear=PersonaPulsaSiguiente(), espera_persona_s=8)
+    assert r.estado == reserva.RESERVADA, (r.motivo, r.detalle)
+    assert r.envios_paso3 == 1
+    assert servidor.documentos().count(("POST", "/icpplus/acVerificarCita")) == 1
+
+
 def test_captcha_rechazado_mide_la_zona_y_avisa_otra_vez(banco: Banco) -> None:
     """ICP repinta el paso 3 (CAPTCHA erróneo): se cuenta, el foco vuelve al campo, se mide
     otra vez la zona y se avisa una sola vez por repintado; el watcher no escribe nada."""

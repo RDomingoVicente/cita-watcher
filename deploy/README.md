@@ -228,6 +228,10 @@ Cómo rellenar el `.env` del motor. La explicación de cada variable está en `.
 encendida (`reserva.automatica = true`). En el NAS se apaga hasta probar desde allí el
 relevo completo con una cita real; mientras tanto, ante `HAY_CITA` llega el aviso y la
 sesión queda para la persona. Para encenderla: `./cita parametro fijar reserva.automatica true`.
+**Encendida en el NAS el 03/12/2026** (v0.3.5): el HAY_CITA de Badajoz de las 00:00 no se
+pudo reservar a mano desde el móvil (la sede, en el desplegable de noVNC). La v0.3.5 no
+tiene el plazo de la persona (0014): tras un HAY_CITA que queda para la persona, `vigilar`
+no vuelve a consultar esa búsqueda hasta `supervisorctl … restart vigilar`.
 
 ### Comprobaciones
 

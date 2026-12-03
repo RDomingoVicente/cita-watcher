@@ -208,12 +208,42 @@ function mandarTexto(nuevo) {
 caja.addEventListener('input', () => mandarTexto(caja.value));
 caja.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); caja.blur(); } });
 
+// Borrar vacía el campo de ICP entero, no solo lo que mandó esta página: tras un CAPTCHA
+// rechazado o al recargar la página, el campo puede tener texto que esta caja no conoce
+// (03/12/2026). Fin y retrocesos de sobra: solo teclas de la persona, nunca texto.
+const RETROCESOS_BORRAR = 30;
 document.getElementById('borrar').addEventListener('click', () => {
   caja.value = '';
-  mandarTexto('');
+  if (rfb) {
+    tecla(KeyTable.XK_End);
+    for (let i = 0; i < RETROCESOS_BORRAR; i++) tecla(KeyTable.XK_BackSpace);
+  } else {
+    avisar('Sin conectar: no se ha mandado nada');
+  }
+  enviado = '';
   caja.focus();
   avisar('Borrado');
 });
+// CAPTCHA nuevo (ICP rechazó el anterior, o reserva nueva): el watcher reescribe zona.json
+// y el campo de ICP llega vacío. La caja se vacía también, para que lo que se escriba en
+// ella y lo que llega a ICP vuelvan a coincidir (03/12/2026: tres CAPTCHA rechazados
+// seguidos desde el móvil con texto viejo en la caja).
+let marcaZona;  // undefined: aún sin mirar; null: no hay zona.json
+async function vigilarZona() {
+  let marca = null;
+  try {
+    const r = await fetch('zona.json', { method: 'HEAD', cache: 'no-store' });
+    if (r.ok) marca = r.headers.get('Last-Modified') || 'sin-fecha';
+  } catch (e) { return; }  // sin red: se vuelve a mirar en el siguiente sondeo
+  if (marcaZona !== undefined && marca !== null && marca !== marcaZona) {
+    caja.value = '';
+    enviado = '';
+    ampliar().then(() => avisar('CAPTCHA nuevo: escríbelo en la caja'));
+  }
+  marcaZona = marca;
+}
+setInterval(vigilarZona, 1500);
+vigilarZona();
 document.getElementById('ampliar').addEventListener('click', ampliar);
 document.getElementById('todo').addEventListener('click', verTodo);
 

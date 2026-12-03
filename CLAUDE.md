@@ -58,8 +58,10 @@ Antes de cualquier cambio, leer:
     `WAF_RECHAZO` del NAS venían del disco: desde el 02/12/2026, perfil de Firefox en tmpfs
     (compose) y `DISPLAY` en `./cita` (docs/contexto.md).
   - Criterios de aceptación cumplidos: 0, 1, 1b (en la PoC), 3, 4 y 5. Quedan: 2 (7 días
-    de `vigilar`, ≈ 08/12), 6 (reinicio del NAS, aplazado) y el relevo del CAPTCHA desde
-    el NAS antes de `reserva.automatica = true`.
+    de `vigilar`, ≈ 08/12) y 6 (reinicio del NAS, aplazado).
+  - **Relevo del CAPTCHA desde el NAS verificado** (03/12/2026): `reserva.automatica = true`
+    y primera cita reservada desde el NAS (badajoz-huella). `reserva.captcha_quieto_s` y
+    `reserva.captcha_min_caracteres` a 5 (el CAPTCHA de ICP tiene 5 caracteres).
 - **Etapa 2, CMS** (docs/tareas/etapa-2-cms.md y docs/cms-maquetas.md; plan aprobado el
   01/12/2026). **2a** (base del CMS y búsquedas) hecha y en `main`: `cms/` (Django +
   uvicorn, rol `cita_cms`, migración 0013), desarrollo en local con `herramientas/cms.sh`.

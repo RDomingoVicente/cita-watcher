@@ -42,8 +42,10 @@ def test_no_carga_nada_de_fuera() -> None:
     assert not re.search(r"https?://", texto)
     importaciones = re.findall(r"""^\s*import\s+.*?from\s+['"]([^'"]+)['"]""", texto, re.M)
     assert importaciones and all(i.startswith("./core/") for i in importaciones), importaciones
-    # Solo pide al propio servidor: zona.json y el websocket de websockify.
-    assert re.findall(r"fetch\(\s*'([^']+)'", texto) == ["zona.json"]
+    # Solo pide al propio servidor: zona.json («Ampliar» y el aviso de CAPTCHA nuevo) y el
+    # websocket de websockify.
+    pedidos = re.findall(r"fetch\(\s*'([^']+)'", texto)
+    assert pedidos and set(pedidos) == {"zona.json"}, pedidos
 
 
 def test_la_caja_no_cambia_lo_que_se_escribe() -> None:

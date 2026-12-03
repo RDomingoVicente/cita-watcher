@@ -302,4 +302,17 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
      - Desde entonces `.env.example` trae los valores reales del NAS.
 3. **Deduplicación de avisos ahora; resumen diario más adelante.**
 4. **`reserva.automatica = false` en el NAS** hasta probar desde allí el relevo completo
-   con una cita real.
+   con una cita real. **Encendida el 03/12/2026**: el HAY_CITA de las 00:00 (badajoz-huella)
+   se perdió porque desde el móvil no se pudo elegir la sede por noVNC; la próxima cita
+   será la prueba del relevo desde el NAS. Con la v0.3.5 (sin 0014), esa sesión dejó la
+   búsqueda sin consultar 7 h 36 min, hasta reiniciar `vigilar`.
+   **Relevo verificado el 03/12/2026** con dos HAY_CITA seguidos de badajoz-huella:
+   - 07:37: el watcher llegó solo al CAPTCHA; ICP rechazó los tres CAPTCHA escritos desde
+     el móvil y se perdió la cita a los 5 min. Causa probable: la caja de `captcha.html`
+     conservaba el texto anterior y lo que llegaba a ICP no era lo que se veía. Arreglado
+     en `captcha.html`: la caja se vacía sola con cada CAPTCHA nuevo (cambia `zona.json`)
+     y «Borrar» vacía el campo de ICP entero. Además, `reserva.captcha_quieto_s` y
+     `reserva.captcha_min_caracteres` a 5.
+   - 07:47: **cita RESERVADA**. La persona tocó «Siguiente» por noVNC; el watcher, con el
+     diálogo ya abierto, se rendía, y la persona pulsó «Sí». Corregido: si el diálogo ya
+     está abierto, el watcher pulsa el «Sí».
