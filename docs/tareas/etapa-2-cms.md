@@ -185,8 +185,8 @@ revisada por el usuario en escritorio y móvil):
 
   El alias, nunca. Motor 0018 `titular_evento` (qué campos y cuándo, nunca valores; se
   borra con el titular) y CMS 0002 (UPDATE de esas columnas). La ficha enseña la última
-  edición. **Pendiente de decidir:** las búsquedas no se pueden borrar, así que un cliente
-  con alguna búsqueda nunca puede corregir el NIE o el nombre desde el CMS (solo baja y alta).
+  edición. **Decidido (03/12/2026):** con búsquedas, aunque estén todas en pausa, el NIE, el
+  nombre y la nacionalidad no se cambian; para corregirlos, baja y alta del cliente.
 - **Alias propuesto: número de expediente** (`c-0001`, `c-0002`…; `titulares.siguiente_alias`),
   editable; en la CLI, alias vacío = el propuesto. El alias sigue sin poder llevar nada del
   cliente (sale en logs y avisos): al cliente se le encuentra por su nombre o su NIE. **Ficha** con «Trámites solicitados» (estado de la búsqueda o de su última
