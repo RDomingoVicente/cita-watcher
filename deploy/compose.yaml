@@ -112,6 +112,9 @@ services:
       PGPORT: "5432"
       PGDATABASE: ${POSTGRES_DB:-cita}
       CITA_CMS_PASSWORD: ${CITA_CMS_PASSWORD:-}
+      # La misma clave que el motor (fase 2c): alta y listado enmascarado de clientes.
+      # Sin ella (o si no descifra a los titulares), preparar no deja arrancar el CMS.
+      CITA_CLAVE_DATOS: ${CITA_CLAVE_DATOS:-}
       CMS_SECRET_KEY: ${CMS_SECRET_KEY:-}
       CMS_USUARIO: ${CMS_USUARIO:-admin}
       CMS_PASSWORD: ${CMS_PASSWORD:-}

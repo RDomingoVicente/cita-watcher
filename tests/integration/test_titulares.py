@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import time
+from datetime import date, time
 
 import psycopg
 import pytest
@@ -54,6 +54,7 @@ def test_listar_enmascarado(conn: psycopg.Connection) -> None:
     assert fila.alias == "tf"
     assert fila.nie_mascara == enmascarar_nie(NIE_FICTICIO) == "Y76*****" + NIE_FICTICIO[-1]
     assert fila.nombre_mascara == "Z*** Q*** É***"
+    assert fila.nombre_parcial == "Zacarías Q*** É***"  # CMS: el nombre de pila entero
     assert fila.busquedas == 1
 
 
@@ -101,7 +102,7 @@ def test_alias_que_revela_el_nombre_se_vuelve_a_pedir(conn: psycopg.Connection) 
         conn,
         CLAVE,
         respuestas(
-            "quintanilla", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "tf", "si"
+            "quintanilla", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "tf", "si"
         ),
         escribir=lambda _: None,
     )
@@ -124,7 +125,7 @@ def test_cancelar_en_la_confirmacion(conn: psycopg.Connection) -> None:
         titulares.alta_interactiva(
             conn,
             CLAVE,
-            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "no"),
+            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "no"),
             escribir=lambda _: None,
         )
     assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
@@ -196,3 +197,123 @@ def test_baja_borra_datos_y_conserva_consultas(conn: psycopg.Connection, oyente:
     # El alias queda libre.
     alta_titular(conn)
 
+
+
+# --- Alta compartida con el CMS (fase 2c): validar_alta + guardar, y borrar ---------------
+
+HOY = date(2026, 12, 3)
+CAMPOS = {
+    "alias": "tf", "nie": NIE_FICTICIO, "nombre": NOMBRE_FICTICIO, "nacionalidad": "marruecos",
+    "movil": "+34 612 345 678", "email": EMAIL_FICTICIO, "consentimiento": "2026-12-01",
+}
+
+
+def test_validar_alta_y_guardar(conn: psycopg.Connection, oyente: Callable[[], int]) -> None:
+    datos, errores = titulares.validar_alta(conn, CLAVE, CAMPOS, HOY)
+    assert errores == {} and datos is not None
+    assert (datos.nacionalidad, datos.movil, datos.consentimiento) == ("MARRUECOS", MOVIL_FICTICIO, date(2026, 12, 1))
+    oyente()
+    assert titulares.guardar(conn, CLAVE, datos) == "tf"
+    assert oyente() == 1
+    guardado = titulares.descifrar(conn, CLAVE, "tf")
+    assert (guardado.nie, guardado.nombre, guardado.movil) == (NIE_FICTICIO, NOMBRE_FICTICIO, MOVIL_FICTICIO)
+    [fila] = titulares.listar(conn, CLAVE)
+    assert fila.consentimiento == date(2026, 12, 1)
+    # Guardar dos veces el mismo alias: error de usuario, no de la base.
+    with pytest.raises(ErrorUsuario, match="ya existe un cliente con el alias tf"):
+        titulares.guardar(conn, CLAVE, datos)
+
+
+def test_validar_alta_un_error_por_campo_sin_repetir_valores(conn: psycopg.Connection) -> None:
+    vacio, errores = titulares.validar_alta(conn, CLAVE, {}, HOY)
+    assert vacio is None and set(errores) == set(titulares.CAMPOS_ALTA)
+    malos = {
+        "alias": "Mal Alias", "nie": "Y7654321A", "nombre": " ", "nacionalidad": "Atlantis",
+        "movil": "912345678", "email": "sin-arroba", "consentimiento": "2026-12-04",
+    }
+    _, errores = titulares.validar_alta(conn, CLAVE, malos, HOY)
+    assert set(errores) == set(titulares.CAMPOS_ALTA)
+    assert "futura" in errores["consentimiento"]
+    for valor in malos.values():
+        if valor.strip():
+            assert not any(valor in m for m in errores.values()), valor
+    assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
+
+
+def test_validar_alta_con_lo_que_ya_hay_en_la_base(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    # Alias ocupado y NIE ya dado de alta (con su alias, que no es dato personal).
+    _, errores = titulares.validar_alta(conn, CLAVE, CAMPOS, HOY)
+    assert errores["alias"] == "ya existe un cliente con el alias tf"
+    assert errores["nie"] == "ese NIE ya está dado de alta con el alias tf"
+    # Alias que revela el nombre.
+    otro = {**CAMPOS, "alias": "quintanilla", "nie": "X1234567L"}
+    _, errores = titulares.validar_alta(conn, CLAVE, otro, HOY)
+    assert set(errores) == {"alias"} and "parte del NIE o del nombre" in errores["alias"]
+    with pytest.raises(ErrorConfiguracion, match="no descifra"):
+        titulares.validar_alta(conn, "otra-clave-distinta-0000", CAMPOS, HOY)
+
+
+@pytest.mark.parametrize(
+    ("texto", "mensaje"),
+    [("", "indica la fecha"), ("03/12/2026", "AAAA-MM-DD"), ("2026-12-04", "futura"), ("1999-12-31", "no válida")],
+)
+def test_consentimiento_no_valido(texto: str, mensaje: str) -> None:
+    with pytest.raises(ErrorUsuario, match=mensaje):
+        titulares.validar_consentimiento(texto, HOY)
+
+
+def test_consentimiento_en_la_cli(conn: psycopg.Connection) -> None:
+    assert titulares.validar_consentimiento("", HOY, vacio_es_hoy=True) == HOY
+    alta_titular(conn)  # la CLI con la fecha vacía: hoy
+    assert titulares.listar(conn, CLAVE)[0].consentimiento == titulares.hoy_madrid()
+
+
+def test_borrar_sin_preguntas(conn: psycopg.Connection, oyente: Callable[[], int]) -> None:
+    alta_titular(conn)
+    busquedas.alta(conn, "b2", "burgos-huella-tie", "tf")
+    busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+    assert titulares.busquedas_de(conn, "tf") == ["b1", "b2"]
+    oyente()
+    assert titulares.borrar(conn, "tf", origen="cms") == ["b1", "b2"]
+    assert oyente() == 1
+    assert not titulares.existe(conn, "tf")
+    assert conn.execute(
+        "SELECT count(*) FROM busqueda_evento WHERE evento = 'titular_baja' AND origen = 'cms'"
+    ).fetchone() == (2,)
+    with pytest.raises(ErrorUsuario, match="no existe el titular tf"):
+        titulares.borrar(conn, "tf")
+
+
+# --- Búsqueda por nombre o NIE y alias propuesto (03/12/2026) ----------------------------
+
+
+def test_buscar_por_nombre_nie_o_alias(conn: psycopg.Connection) -> None:
+    alta_titular(conn)  # tf: Zacarías Quintanilla Ébano
+    alta_titular(conn, alias="c-0001", nie="X1234567L", nombre="Eulalia Bermejo Quiñones")
+    casos = {
+        "quintanilla": ["tf"], "ZACARIAS ébano": ["tf"], "quiñones eulalia": ["c-0001"],
+        NIE_FICTICIO.lower(): ["tf"], "x 123-4567": ["c-0001"], "c-00": ["c-0001"],
+        "zacarias eulalia": [], "q": [], "12": [], "": [],
+    }
+    for texto, esperado in casos.items():
+        assert titulares.buscar(conn, CLAVE, texto) == esperado, texto
+    with pytest.raises(ErrorConfiguracion):
+        titulares.buscar(conn, "otra-clave-distinta-0000", "quintanilla")
+
+
+def test_siguiente_alias(conn: psycopg.Connection) -> None:
+    assert titulares.siguiente_alias(conn) == "c-0001"
+    alta_titular(conn, alias="c-0007")
+    alta_titular(conn, alias="c-otro", nie="X1234567L", nombre="Otra Persona")
+    assert titulares.siguiente_alias(conn) == "c-0008"
+    assert not titulares.alias_revela_datos("c-0008")
+
+
+def test_alias_vacio_en_la_cli_es_el_propuesto(conn: psycopg.Connection) -> None:
+    alias = titulares.alta_interactiva(
+        conn, CLAVE,
+        respuestas("", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
+        escribir=lambda _: None,
+    )
+    assert alias == "c-0001"

@@ -42,10 +42,10 @@
         </details>
         {% endif %}
       {% else %}
-        <p class="sub">No hay clientes. Hasta la fase 2c se dan de alta con la CLI (<span class="m">titular alta</span>).</p>
+        <p class="sub">No hay clientes: <a class="lk" href="{% url 'panel:cliente_nuevo' %}">da de alta el primero</a>.</p>
       {% endif %}
       {% if errores.cliente %}<p class="error-campo" id="error-cliente">{{ errores.cliente }}</p>{% endif %}
-      <p class="k">El alta de clientes desde el CMS llega en la fase 2c; mientras, con la CLI.</p>
+      <p class="k">¿No está? <a class="lk" href="{% url 'panel:cliente_nuevo' %}">Nuevo cliente</a>.</p>
     </fieldset>
 
     <div class="campo">

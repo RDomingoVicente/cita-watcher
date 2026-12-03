@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 # (clave, texto, ruta con nombre o None si aún no existe, fase en que llega)
 SECCIONES = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
-    ("clientes", "Clientes", None, "2c"),
+    ("clientes", "Clientes", "panel:clientes", None),
     ("tramites", "Trámites", None, "2e"),
     ("citas", "Citas reservadas", None, "2d"),
     ("relevo", "Relevo", None, "2g"),

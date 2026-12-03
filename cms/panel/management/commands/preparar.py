@@ -15,8 +15,9 @@ from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
-from cita_watcher import db
-from cita_watcher.errores import ErrorMigracion
+from cita_watcher import config, db
+from cita_watcher.datos import titulares
+from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion
 from panel.bd import conectar
 
 
@@ -32,6 +33,13 @@ class Command(BaseCommand):
                 db.comprobar_cms(conn)  # las dos listas: motor y CMS
         except ErrorMigracion as exc:
             raise CommandError(str(exc)) from None
+        # Fase 2c: el CMS da de alta y lista clientes con la misma clave que el motor.
+        try:
+            clave = config.clave_datos()
+            with conectar() as conn:
+                titulares.comprobar_clave(conn, clave)
+        except ErrorConfiguracion as exc:
+            raise CommandError(f"{exc} (la misma CITA_CLAVE_DATOS que el motor)") from None
         call_command("migrate", interactive=False, verbosity=0)
         usuario = os.environ.get("CMS_USUARIO", "admin")
         password = os.environ.get("CMS_PASSWORD", "")

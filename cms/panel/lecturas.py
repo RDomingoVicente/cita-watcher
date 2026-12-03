@@ -1,19 +1,20 @@
 """Lecturas del CMS. Solo SELECT, con el rol cita_cms; donde ya hay una función del motor
 (busquedas.listar, parametros.cargar, breaker.abierto_hasta…) se usa esa.
 
-Nada de aquí lee columnas cifradas de `titular`: el rol ni siquiera puede.
+Las columnas cifradas de `titular` solo se leen con datos.titulares.listar (fase 2c), que
+descifra y enmascara dentro de la base: el dato en claro no llega a Python.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import psycopg
 
 from cita_watcher import breaker, perfiles, planificador
-from cita_watcher.datos import busquedas, parametros
+from cita_watcher.datos import busquedas, parametros, titulares
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorConfiguracion
 from cita_watcher.tiempo import MADRID
@@ -591,3 +592,168 @@ def horario(conn: psycopg.Connection, nombre: str) -> PantallaHorario | None:
         params = None
     grupos, leyenda = _grupos_ventana(vigente.horario if vigente else None, params)
     return PantallaHorario(nombre, fila[0], vigente, programado, ventanas, grupos, leyenda, params is not None)
+
+
+# --- Clientes (fase 2c, §6.4) ----------------------------------------------------------------
+
+FILTROS_CLIENTE = (
+    ("todos", "Todos"), ("buscando", "Buscando"), ("con_cita", "Con cita"), ("sin_tramites", "Sin trámites"),
+)
+# Resultado de sesion_reserva → estado de la interfaz (decisión del 01/12/2026).
+RESULTADO_RESERVA = {"confirmada": "RESERVADA", "sin_confirmacion": "REVISAR", "cancelada": "PERDIDA"}
+FILTROS_TRAMITE = (
+    ("todos", "Todos"), ("en_curso", "En curso"), ("reservadas", "Reservadas"), ("revisar", "Revisar o perdidas"),
+)
+
+
+@dataclass(frozen=True)
+class Cita:
+    fecha: date
+    hora: time | None
+    oficina: str | None
+    localizador: str | None = None
+
+
+@dataclass
+class FilaCliente:
+    """Un cliente en el listado: alias y datos enmascarados (titulares.listar); del nombre,
+    el de pila entero y los apellidos en inicial (decisión del 03/12/2026)."""
+
+    alias: str
+    nie: str
+    nombre: str
+    movil: str | None
+    email: str | None
+    nacionalidad: str
+    nacionalidad_en_catalogo: bool
+    consentimiento: date | None
+    alta: datetime
+    buscando: int = 0
+    total: int = 0
+    proxima: Cita | None = None
+
+    @property
+    def filtros(self) -> set[str]:
+        return {"todos"} | ({"buscando"} if self.buscando else set()) | (
+            {"con_cita"} if self.proxima else set()) | (set() if self.total else {"sin_tramites"})
+
+
+def _proximas_citas(conn: psycopg.Connection) -> dict[str, Cita]:
+    """Primera cita reservada de hoy en adelante (Madrid) de cada cliente."""
+    citas: dict[str, Cita] = {}
+    for alias, fecha, hora, oficina, localizador in conn.execute(
+        """
+        SELECT DISTINCT ON (t.alias) t.alias, r.fecha_cita, r.hora_cita, r.oficina, r.localizador
+        FROM cita_reservada r
+        JOIN consulta c ON c.id = r.consulta_id
+        JOIN busqueda b ON b.id = c.busqueda_id
+        JOIN titular t ON t.id = b.titular_id
+        WHERE r.fecha_cita >= (now() AT TIME ZONE 'Europe/Madrid')::date
+        ORDER BY t.alias, r.fecha_cita, r.hora_cita NULLS LAST
+        """
+    ):
+        citas[alias] = Cita(fecha, hora, oficina, localizador)
+    return citas
+
+
+def clientes_listado(conn: psycopg.Connection, clave: str) -> list[FilaCliente]:
+    """Todos los clientes, enmascarados, con sus trámites y su próxima cita."""
+    altas = dict(conn.execute("SELECT alias, creado FROM titular").fetchall())
+    cuentas = {
+        a: (buscando, total)
+        for a, buscando, total in conn.execute(
+            """
+            SELECT t.alias, count(b.id) FILTER (WHERE b.activa), count(b.id)
+            FROM titular t LEFT JOIN busqueda b ON b.titular_id = t.id GROUP BY t.alias
+            """
+        )
+    }
+    proximas = _proximas_citas(conn)
+    filas = []
+    for t in titulares.listar(conn, clave):
+        buscando, total = cuentas.get(t.alias, (0, 0))
+        filas.append(FilaCliente(
+            t.alias, t.nie_mascara, t.nombre_parcial, t.movil_mascara, t.email_mascara, t.nacionalidad,
+            t.nacionalidad_en_catalogo, t.consentimiento, altas[t.alias], buscando, total, proximas.get(t.alias),
+        ))
+    return filas
+
+
+@dataclass
+class FilaTramite:
+    """Una búsqueda del cliente con el resultado de su última reserva (si la hubo)."""
+
+    busqueda: str
+    perfil: str
+    tramite: Tramite | None
+    solicitado: datetime
+    estado: str  # EN CURSO | PAUSADA | SIN HORARIO | RESERVADA | REVISAR | PERDIDA | PARADA
+    cita: Cita | None = None
+    reserva: datetime | None = None
+
+    @property
+    def filtro(self) -> str:
+        if self.estado == "RESERVADA":
+            return "reservadas"
+        if self.estado in ("REVISAR", "PERDIDA", "PARADA"):
+            return "revisar"
+        return "en_curso" if self.estado == "EN CURSO" else "otros"
+
+    @property
+    def clase(self) -> str:
+        return {"EN CURSO": "activa", "PAUSADA": "pausada", "SIN HORARIO": "sin-horario", "RESERVADA": "hay-cita",
+                "REVISAR": "incidencia", "PARADA": "incidencia", "PERDIDA": "waf"}[self.estado]
+
+
+@dataclass
+class PantallaCliente:
+    cliente: FilaCliente
+    tramites: list[FilaTramite]
+
+
+def cliente(conn: psycopg.Connection, clave: str, alias: str) -> PantallaCliente | None:
+    """Ficha de un cliente (datos enmascarados) y los trámites que ha solicitado."""
+    fila = next((f for f in clientes_listado(conn, clave) if f.alias == alias), None)
+    if fila is None:
+        return None
+    catalogo = tramites()
+    creadas = dict(conn.execute(
+        "SELECT b.nombre, b.creada FROM busqueda b JOIN titular t ON t.id = b.titular_id WHERE t.alias = %s", (alias,)
+    ).fetchall())
+    # Última reserva de cada búsqueda: su resultado y, si se confirmó, la cita.
+    reservas = {
+        nombre: (abierta, resultado, cerrada, Cita(fecha, hora, oficina, localizador) if fecha else None)
+        for nombre, abierta, resultado, cerrada, fecha, hora, oficina, localizador in conn.execute(
+            """
+            SELECT DISTINCT ON (b.nombre) b.nombre, s.abierta, s.resultado, s.cerrada,
+                   r.fecha_cita, r.hora_cita, r.oficina, r.localizador
+            FROM sesion_reserva s
+            JOIN consulta c ON c.id = s.consulta_id
+            JOIN busqueda b ON b.id = c.busqueda_id
+            JOIN titular t ON t.id = b.titular_id
+            LEFT JOIN cita_reservada r ON r.consulta_id = s.consulta_id
+            WHERE t.alias = %s
+            ORDER BY b.nombre, s.abierta DESC
+            """,
+            (alias,),
+        )
+    }
+    filas = []
+    for b in busquedas.listar(conn, alias):
+        if b.activa:
+            estado = "EN CURSO"
+        elif b.vigente is None and b.programado_desde is None:
+            estado = "SIN HORARIO"
+        else:
+            estado = "PAUSADA"
+        cita = reserva = None
+        if b.nombre in reservas:
+            abierta, resultado, cerrada, cita = reservas[b.nombre]
+            reserva = abierta
+            if resultado in RESULTADO_RESERVA:
+                estado = RESULTADO_RESERVA[resultado]
+            elif cerrada is not None or not b.activa:
+                estado = "PARADA"  # cerrada sin resultado (plazo de la persona) o en curso a mano
+        filas.append(FilaTramite(b.nombre, b.perfil, catalogo.get(b.perfil), creadas[b.nombre], estado, cita, reserva))
+    filas.sort(key=lambda f: f.solicitado, reverse=True)
+    return PantallaCliente(fila, filas)

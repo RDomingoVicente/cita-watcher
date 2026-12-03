@@ -1,0 +1,64 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Clientes{% endblock %}
+{% block contenido %}
+<section class="pn" aria-labelledby="titulo-clientes">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h1 id="titulo-clientes" class="pt">Clientes</h1>
+      {% include "panel/_filtros.html" with etiqueta="Filtrar clientes" %}
+    </div>
+    <a class="lk" href="{% url 'panel:cliente_nuevo' %}">Nuevo cliente</a>
+  </div>
+  <div class="relleno-x busqueda-clientes">
+    <form method="post" class="campo-busqueda" role="search" autocomplete="off">
+      {% csrf_token %}
+      <label for="buscar" class="k">Buscar por nombre, NIE o alias</label>
+      <div class="fila-busqueda">
+        <input id="buscar" name="buscar" class="inp" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="off"
+               aria-describedby="ayuda-buscar">
+        <button type="submit" class="mod">Buscar</button>
+      </div>
+    </form>
+    <form method="get" class="campo-busqueda">
+      {% if filtro != "todos" %}<input type="hidden" name="filtro" value="{{ filtro }}">{% endif %}
+      <label for="nac" class="k">Nacionalidad</label>
+      <div class="fila-busqueda">
+        <select id="nac" name="nac" class="inp">
+          <option value="">Todas</option>
+          {% for n, cuantos in nacionalidades %}<option value="{{ n }}"{% if n == nac %} selected{% endif %}>{{ n }} ({{ cuantos }})</option>{% endfor %}
+        </select>
+        <button type="submit" class="mod">Aplicar</button>
+      </div>
+    </form>
+  </div>
+  <p class="k relleno-pie" id="ayuda-buscar">{% if buscando %}Resultados de la búsqueda ({{ filas|length }}). <a class="lk" href="{{ request.get_full_path }}">Quitar la búsqueda</a>{% else %}Sin acentos ni mayúsculas; del nombre, palabras de 2 letras o más; del NIE, {{ minimo }} caracteres o más. Lo buscado no se guarda ni vuelve a la página.{% endif %}</p>
+  {% if filas %}
+  <div class="tabla-desplazable">
+  <table class="clientes tarjetas">
+    <thead><tr><th scope="col">Cliente</th><th scope="col">Nacionalidad</th><th scope="col">Móvil</th><th scope="col">Trámites</th><th scope="col">Próxima cita</th><th scope="col">Alta</th></tr></thead>
+    <tbody>
+      {% for f in filas %}
+      <tr>
+        <td data-etiqueta="Cliente"><a class="seleccionar" href="{% url 'panel:cliente' f.alias %}"><span class="nombre">{{ f.alias }}</span><span class="detalle-celda">{{ f.nombre }} · <span class="m">{{ f.nie }}</span></span></a></td>
+        <td data-etiqueta="Nacionalidad">{{ f.nacionalidad }}{% if not f.nacionalidad_en_catalogo %}<span class="detalle-celda aviso">no figura en ICP</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Móvil">{{ f.movil|default:"—" }}</td>
+        <td data-etiqueta="Trámites">{% if f.total %}<span class="m">{% if f.buscando %}<span class="verde">{{ f.buscando }} buscando</span> · {% endif %}{{ f.total }} en total</span>{% else %}<span class="tenue">sin trámites</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Próxima cita">{% if f.proxima %}{{ f.proxima.fecha|date:"d/m/Y" }}{% if f.proxima.hora %} {{ f.proxima.hora|time:"H:i" }}{% endif %}<span class="detalle-celda">{{ f.proxima.oficina|default:""|lower }}</span>{% else %}—{% endif %}</td>
+        <td class="m" data-etiqueta="Alta">{{ f.alta|fecha_corta }}{% if not f.consentimiento %}<span class="detalle-celda aviso">sin fecha de consentimiento</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">{% if buscando %}Ningún cliente coincide con la búsqueda.{% elif total %}Ningún cliente con este filtro.{% else %}Todavía no hay clientes: da de alta el primero con «Nuevo cliente».{% endif %}</p>
+  {% endif %}
+  {% if paginacion %}<div class="pie-tabla">
+    {% include "panel/_paginacion.html" with p=paginacion %}
+  </div>{% endif %}
+</section>
+<div class="banners">
+  <div class="banner info">{% icono "info" 16 %}<p>El NIE, el nombre, el móvil y el correo están cifrados en la base; aquí se ven enmascarados (del nombre, el de pila). Los datos completos de un cliente, en su ficha.</p></div>
+</div>
+{% endblock %}

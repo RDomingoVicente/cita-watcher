@@ -1,0 +1,106 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Nuevo cliente{% endblock %}
+{% block contenido %}
+<div class="formulario-ancho">
+{% if resumen %}
+<form method="post" class="pn" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h1 class="pt">Revisa el nuevo cliente</h1></div>
+  <div class="relleno">
+    <dl class="ficha">
+      {% for k, v in resumen.items %}<div><dt class="k">{{ k }}</dt><dd class="m">{{ v }}</dd></div>{% endfor %}
+    </dl>
+    <p class="k">Enmascarado: comprueba que es el cliente correcto. Si algo está mal, vuelve atrás y corrígelo.</p>
+    {% for k, v in valores.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  </div>
+  <div class="ph pie-formulario">
+    <button type="submit" name="paso" value="corregir" class="mod">Corregir</button>
+    <button type="submit" name="paso" value="guardar" class="btn boton-corto">Guardar cliente</button>
+  </div>
+</form>
+{% else %}
+<form method="post" class="pn" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="paso" value="revisar">
+  <div class="ph"><h1 class="pt">Nuevo cliente</h1></div>
+  <div class="relleno">
+    {% if errores or general %}
+    <div class="banner error" role="alert" id="errores">{% icono "error" 16 %}
+      <div>
+        <p>{% if general %}{{ general }}{% else %}Revisa estos campos:{% endif %}</p>
+        {% if errores %}<ul class="lista-errores">
+          {% if errores.alias %}<li><a href="#alias">Alias: {{ errores.alias }}</a></li>{% endif %}
+          {% if errores.nie %}<li><a href="#nie">NIE: {{ errores.nie }}</a></li>{% endif %}
+          {% if errores.nombre %}<li><a href="#nombre">Nombre: {{ errores.nombre }}</a></li>{% endif %}
+          {% if errores.nacionalidad %}<li><a href="#nacionalidad">Nacionalidad: {{ errores.nacionalidad }}</a></li>{% endif %}
+          {% if errores.movil %}<li><a href="#movil">Móvil: {{ errores.movil }}</a></li>{% endif %}
+          {% if errores.email %}<li><a href="#email">Correo: {{ errores.email }}</a></li>{% endif %}
+          {% if errores.consentimiento %}<li><a href="#consentimiento">Consentimiento: {{ errores.consentimiento }}</a></li>{% endif %}
+        </ul>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="campo">
+      <label for="alias" class="k">Alias</label>
+      <input id="alias" name="alias" class="inp medio" value="{{ valores.alias }}" maxlength="40" autocomplete="off" spellcheck="false" autocapitalize="off"
+             aria-describedby="ayuda-alias{% if errores.alias %} error-alias{% endif %}"{% if errores.alias %} aria-invalid="true"{% endif %}>
+      {% if errores.alias %}<p class="error-campo" id="error-alias">{{ errores.alias }}</p>{% endif %}
+      <p class="k" id="ayuda-alias">Propuesto: el siguiente número de expediente. Aparece en logs y avisos, así que nunca lleva parte del NIE ni del nombre; al cliente lo encuentras buscando por su nombre o su NIE.</p>
+    </div>
+    <div class="campo">
+      <label for="nie" class="k">NIE</label>
+      <input id="nie" name="nie" class="inp medio m" value="{{ valores.nie }}" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters"
+             {% if errores.nie %}aria-invalid="true" aria-describedby="error-nie"{% endif %}>
+      {% if errores.nie %}<p class="error-campo" id="error-nie">{{ errores.nie }}</p>{% endif %}
+    </div>
+    <div class="campo">
+      <label for="nombre" class="k">Nombre y apellidos</label>
+      <input id="nombre" name="nombre" class="inp" value="{{ valores.nombre }}" maxlength="200" autocomplete="off" spellcheck="false"
+             aria-describedby="ayuda-nombre{% if errores.nombre %} error-nombre{% endif %}"{% if errores.nombre %} aria-invalid="true"{% endif %}>
+      {% if errores.nombre %}<p class="error-campo" id="error-nombre">{{ errores.nombre }}</p>{% endif %}
+      <p class="k" id="ayuda-nombre">Tal como figura en el documento: ICP exige que coincida.</p>
+    </div>
+    <div class="campo">
+      <label for="nacionalidad" class="k">Nacionalidad</label>
+      <input id="nacionalidad" name="nacionalidad" class="inp medio" list="paises" value="{{ valores.nacionalidad }}" autocomplete="off" spellcheck="false"
+             aria-describedby="ayuda-nacionalidad{% if errores.nacionalidad %} error-nacionalidad{% endif %}"{% if errores.nacionalidad %} aria-invalid="true"{% endif %}>
+      <datalist id="paises">{% for p in paises %}<option value="{{ p }}">{% endfor %}</datalist>
+      {% if errores.nacionalidad %}<p class="error-campo" id="error-nacionalidad">{{ errores.nacionalidad }}</p>{% endif %}
+      <p class="k" id="ayuda-nacionalidad">Escribe y elige de la lista: es el desplegable de ICP ({{ paises|length }} países).</p>
+    </div>
+    <div class="horas">
+      <div class="campo">
+        <label for="movil" class="k">Móvil</label>
+        <input id="movil" name="movil" type="tel" inputmode="tel" class="inp medio m" value="{{ valores.movil }}" maxlength="20" autocomplete="off"
+               aria-describedby="ayuda-movil{% if errores.movil %} error-movil{% endif %}"{% if errores.movil %} aria-invalid="true"{% endif %}>
+        {% if errores.movil %}<p class="error-campo" id="error-movil">{{ errores.movil }}</p>{% endif %}
+        <p class="k" id="ayuda-movil">Español: 9 cifras que empiezan por 6 o 7 (+34 opcional).</p>
+      </div>
+      <div class="campo">
+        <label for="email" class="k">Correo</label>
+        <input id="email" name="email" type="email" inputmode="email" class="inp" value="{{ valores.email }}" maxlength="254" autocomplete="off" spellcheck="false" autocapitalize="off"
+               {% if errores.email %}aria-invalid="true" aria-describedby="error-email"{% endif %}>
+        {% if errores.email %}<p class="error-campo" id="error-email">{{ errores.email }}</p>{% endif %}
+      </div>
+    </div>
+    <div class="campo">
+      <label for="consentimiento" class="k">Fecha del consentimiento</label>
+      <input id="consentimiento" name="consentimiento" type="date" class="inp medio" max="{{ hoy }}" value="{{ valores.consentimiento }}"
+             aria-describedby="ayuda-consentimiento{% if errores.consentimiento %} error-consentimiento{% endif %}"{% if errores.consentimiento %} aria-invalid="true"{% endif %}>
+      {% if errores.consentimiento %}<p class="error-campo" id="error-consentimiento">{{ errores.consentimiento }}</p>{% endif %}
+      <p class="k" id="ayuda-consentimiento">Día en que el cliente aceptó el tratamiento de sus datos; no puede ser futura.</p>
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <a class="lk" href="{% url 'panel:clientes' %}">Cancelar</a>
+    <button type="submit" class="btn boton-corto">Revisar</button>
+  </div>
+</form>
+{% endif %}
+<div class="banners">
+  <div class="banner info">{% icono "info" 16 %}<p>Todos los campos son obligatorios. El NIE, el nombre, el móvil y el correo se guardan cifrados; nada de esto queda en la sesión ni en los logs.</p></div>
+</div>
+</div>
+{% endblock %}

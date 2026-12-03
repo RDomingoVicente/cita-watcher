@@ -6,6 +6,7 @@ esquema `public` (solo permisos de cita_cms y objetos del esquema `cms`).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -97,14 +98,67 @@ def test_el_cms_no_arranca_ni_migra_si_el_motor_no_es_el_suyo(
     assert conn.execute("SELECT to_regclass('public.schema_migrations_cms')").fetchone() == (None,)
 
 
-def test_las_migraciones_del_cms_no_cambian_el_esquema_public(conn: psycopg.Connection) -> None:
-    """La regla de db/migrations-cms/README.md, con las migraciones reales del CMS."""
-    antes = instantanea(conn)
+@pytest.fixture
+def base_limpia(nombre_bd: str) -> Iterator[psycopg.Connection]:
+    """Base propia con la lista del motor: los GRANT de las migraciones reales del CMS no
+    se deshacen al borrar schema_migrations_cms y no deben llegar a la base compartida
+    (test_cita_cms_permisos_justos mira la del motor sola)."""
+    nombre = f"{nombre_bd}_cms"
+    with psycopg.connect(autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{nombre}"')
     try:
-        db.migrar(conn, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
-        assert instantanea(conn) == antes
+        with psycopg.connect(dbname=nombre, autocommit=True) as c:
+            db.migrar(c, MIGRACIONES)
+            yield c
     finally:
-        conn.execute("DROP TABLE IF EXISTS schema_migrations_cms")
+        with psycopg.connect(autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{nombre}" WITH (FORCE)')
+
+
+def test_las_migraciones_del_cms_no_cambian_el_esquema_public(base_limpia: psycopg.Connection) -> None:
+    """La regla de db/migrations-cms/README.md, con las migraciones reales del CMS."""
+    antes = instantanea(base_limpia)
+    assert db.migrar(base_limpia, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert instantanea(base_limpia) == antes
+    db.comprobar_cms(base_limpia, MIGRACIONES, MIGRACIONES_CMS)
+
+
+def _columnas(conn: psycopg.Connection, tabla: str, privilegio: str) -> set[str]:
+    return {
+        c for (c,) in conn.execute(
+            """
+            SELECT a.attname FROM pg_attribute a
+            WHERE a.attrelid = %(t)s::regclass AND a.attnum > 0 AND NOT a.attisdropped
+              AND has_column_privilege('cita_cms', %(t)s::regclass, a.attname, %(p)s)
+            """,
+            {"t": tabla, "p": privilegio},
+        )
+    }
+
+
+def test_permisos_de_la_2c_clientes(base_limpia: psycopg.Connection) -> None:
+    """0001_clientes: el CMS lee las columnas cifradas (descifra y enmascara dentro de la
+    base), inserta y borra titulares, y lee sus reservas. Nunca los edita."""
+    c = base_limpia
+    assert _columnas(c, "titular", "SELECT") == {"id", "alias", "nacionalidad", "creado"}
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert _columnas(c, "titular", "SELECT") == {
+        "id", "alias", "nacionalidad", "creado", "nie_cif", "nombre_cif", "movil_cif", "email_cif", "consentimiento",
+    }
+    assert _columnas(c, "titular", "INSERT") == {
+        "alias", "nie_cif", "nombre_cif", "nacionalidad", "movil_cif", "email_cif", "consentimiento",
+    }
+    assert _columnas(c, "titular", "UPDATE") == set()
+    privilegios = c.execute(
+        """
+        SELECT has_table_privilege('cita_cms', 'titular', 'DELETE'),
+               has_table_privilege('cita_cms', 'sesion_reserva', 'SELECT'),
+               has_table_privilege('cita_cms', 'cita_reservada', 'SELECT'),
+               has_table_privilege('cita_cms', 'sesion_reserva', 'INSERT'),
+               has_table_privilege('cita_cms', 'cita_reservada', 'DELETE')
+        """
+    ).fetchone()
+    assert privilegios == (True, True, True, False, False)
 
 
 def test_la_instantanea_detecta_un_cambio_en_public(conn: psycopg.Connection) -> None:

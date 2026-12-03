@@ -1,0 +1,70 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Cliente {{ c.alias }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:clientes' %}">‹ Clientes</a></p>
+
+<section class="pn" aria-labelledby="titulo-ficha">
+  <div class="ph"><h1 id="titulo-ficha" class="pt">Cliente <span class="m">{{ c.alias }}</span></h1>
+    <a class="lk" href="{% url 'panel:nueva' %}?cliente={{ c.alias }}">Nueva búsqueda</a></div>
+  {% if completos %}
+  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>Datos completos del cliente: no hagas capturas de esta pantalla. Al salir de ella vuelven a verse enmascarados.</p></div>
+  {% endif %}
+  <dl class="ficha relleno">
+    <div><dt class="k">NIE</dt><dd class="m">{% if completos %}{{ completos.nie }}{% else %}{{ c.nie }}{% endif %}</dd></div>
+    <div><dt class="k">Nombre</dt><dd>{% if completos %}{{ completos.nombre }}{% else %}{{ c.nombre }}{% endif %}</dd></div>
+    <div><dt class="k">Nacionalidad</dt><dd>{{ c.nacionalidad }}{% if not c.nacionalidad_en_catalogo %} <span class="aviso">(no figura en ICP)</span>{% endif %}</dd></div>
+    <div><dt class="k">Móvil</dt><dd class="m">{% if completos %}{{ completos.movil|default:"—" }}{% else %}{{ c.movil|default:"—" }}{% endif %}</dd></div>
+    <div><dt class="k">Correo</dt><dd class="m">{% if completos %}{{ completos.email|default:"—" }}{% else %}{{ c.email|default:"—" }}{% endif %}</dd></div>
+    <div><dt class="k">Consentimiento</dt><dd class="m">{% if c.consentimiento %}{{ c.consentimiento|date:"d/m/Y" }}{% else %}<span class="aviso">sin fecha (alta anterior a la 2c)</span>{% endif %}</dd></div>
+    <div><dt class="k">Alta</dt><dd class="m">{{ c.alta|fecha_corta }}</dd></div>
+  </dl>
+  <div class="relleno-pie">
+    {% if completos %}<a class="mod" href="{% url 'panel:cliente' c.alias %}">Ocultar datos</a>
+    {% else %}<form method="post" action="{% url 'panel:cliente_datos' c.alias %}">{% csrf_token %}<button type="submit" class="mod">Ver datos completos</button></form>{% endif %}
+  </div>
+</section>
+
+<section class="pn" aria-labelledby="titulo-tramites">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h2 id="titulo-tramites" class="pt">Trámites solicitados por <span class="m">{{ c.alias }}</span></h2>
+      {% include "panel/_filtros.html" with etiqueta="Filtrar trámites por estado" %}
+    </div>
+  </div>
+  {% if tramites %}
+  <div class="tabla-desplazable">
+  <table class="tramites-cliente tarjetas">
+    <thead><tr><th scope="col">Trámite · búsqueda</th><th scope="col">Solicitado</th><th scope="col">Estado</th><th scope="col">Cita</th><th scope="col" class="r">Acciones</th></tr></thead>
+    <tbody>
+      {% for t in tramites %}
+      <tr>
+        <td data-etiqueta="Trámite"><span class="m">{% if t.tramite %}{{ t.tramite.etiqueta }}{% else %}{{ t.perfil }}{% endif %}</span><span class="detalle-celda">{{ t.busqueda }}{% if t.tramite %} · {{ t.tramite.provincia }}{% endif %}</span></td>
+        <td class="m" data-etiqueta="Solicitado">{{ t.solicitado|fecha_corta }}</td>
+        <td data-etiqueta="Estado"><span class="tag {{ t.clase }}">{{ t.estado }}</span>{% if t.reserva %}<span class="detalle-celda m">reserva {{ t.reserva|fecha_corta }}</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Cita">{% if t.cita %}{{ t.cita.fecha|date:"d/m/Y" }}{% if t.cita.hora %} {{ t.cita.hora|time:"H:i" }}{% endif %}<span class="detalle-celda">{{ t.cita.oficina|default:""|lower }}{% if t.cita.localizador %} · {{ t.cita.localizador }}{% endif %}</span>{% else %}—{% endif %}</td>
+        <td class="r" data-etiqueta="Acciones"><a class="mod" href="{% url 'panel:busquedas' %}?busqueda={{ t.busqueda }}">Ver búsqueda</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">{% if p.tramites %}Ningún trámite con este estado.{% else %}Este cliente aún no tiene trámites: crea una búsqueda con «Nueva búsqueda».{% endif %}</p>
+  {% endif %}
+  <p class="k relleno-pie">«Confirmación» y «Anular» llegan en la fase 2d.</p>
+</section>
+
+<form method="post" action="{% url 'panel:cliente_baja' c.alias %}" class="pn formulario-ancho">
+  {% csrf_token %}
+  <div class="ph"><h2 class="pt">Dar de baja</h2></div>
+  <div class="relleno">
+    <p class="sub">Borra los datos del cliente (no se puede deshacer).{% if p.tramites %} Sus búsquedas se desactivan y quedan sin cliente, con su historial.{% endif %}</p>
+    <div class="campo">
+      <label for="confirmacion" class="k">Escribe el alias (<span class="m">{{ c.alias }}</span>) para confirmar</label>
+      <input id="confirmacion" name="confirmacion" class="inp medio" autocomplete="off" spellcheck="false" maxlength="40">
+    </div>
+  </div>
+  <div class="ph pie-formulario"><span></span><button type="submit" class="del">Dar de baja</button></div>
+</form>
+{% endblock %}

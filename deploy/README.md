@@ -341,6 +341,20 @@ La referencia completa está en `docs/tareas/etapa-1-monitor.md` (E1.1 y E1.8).
 un borrado seguro**: puede quedar rastro en el WAL, en el disco o en las copias de
 seguridad. La protección de los datos es el cifrado.
 
+### Cita anulada en ICP: volver a vigilar
+
+Tras una reserva, las búsquedas del titular quedan en pausa y el motor no reserva otra cita
+mientras le conste una de hoy en adelante (`cita_reservada`). Si la cita se anula en ICP,
+hasta la fase 2d del CMS («Anular», que la marcará como ANULADA) se borra a mano esa fila;
+el registro de la reserva (`sesion_reserva`) y el justificante de `citas/` se quedan:
+
+```sh
+docker compose exec -T db pg_dump -U cita -Fc cita > copias/cita-$(date +%F-%H%M).dump
+docker compose exec -T db psql -U cita -d cita -c "SELECT r.id, r.fecha_cita, r.hora_cita, r.oficina FROM cita_reservada r JOIN consulta c ON c.id = r.consulta_id JOIN busqueda b ON b.id = c.busqueda_id WHERE b.nombre = '<búsqueda>'"
+docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WHERE id = <id>"
+./cita busqueda activar <búsqueda>
+```
+
 ### Datos personales en disco
 
 - `citas/`: los justificantes, que son los únicos ficheros con datos personales. Dueño
@@ -365,7 +379,9 @@ primera vez van juntos (v0.4.0: las migraciones 0013–0016 son del motor); desp
 cambios solo del CMS se despliegan con `./actualizar cms`, sin reiniciar `vigilar`.
 
 El CMS nunca habla con ICP: lee la base con el rol `cita_cms` y escribe con las mismas
-funciones que la CLI (`cita_watcher.datos`). Escucha solo en la IP del tailnet, con TLS
+funciones que la CLI (`cita_watcher.datos`). Desde la fase 2c da de alta y de baja clientes:
+usa la misma `CITA_CLAVE_DATOS` que el motor (compose se la pasa del `.env`) y no arranca
+sin ella o si no descifra a los titulares. Escucha solo en la IP del tailnet, con TLS
 (el certificado de `certs/`, el mismo que noVNC); sin certificado no arranca.
 
 El servicio va en el perfil `cms` de compose: mientras el `.env` no tenga

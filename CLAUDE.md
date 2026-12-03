@@ -65,7 +65,9 @@ Antes de cualquier cambio, leer:
 - **Etapa 2, CMS** (docs/tareas/etapa-2-cms.md y docs/cms-maquetas.md; plan aprobado el
   01/12/2026). **2a** (base del CMS y búsquedas) hecha y en `main`: `cms/` (Django +
   uvicorn, rol `cita_cms`, migración 0013), desarrollo en local con `herramientas/cms.sh`.
-  **2b** (horario de cada búsqueda, migración 0016) hecha y en `main`. Despliegue en el NAS después del 08/12, con la v0.4.0 del motor (las
+  **2b** (horario de cada búsqueda, migración 0016) hecha y en `main`. **2c** (clientes:
+  alta en dos pasos, listado enmascarado, ficha y baja; motor 0017 `consentimiento` y CMS
+  `0001_clientes`) escrita el 03/12/2026, pendiente de tests. Despliegue en el NAS después del 08/12, con la v0.4.0 del motor (las
   migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).
@@ -110,8 +112,10 @@ Antes de cualquier cambio, leer:
   y objetos del esquema `cms`; **nunca** cambian el esquema `public`, hay un test). El CMS
   exige las dos exactas. Lo que necesite un cambio en tablas del motor va en la del motor.
 - Rol `cita_ro` de solo lectura; las vistas nuevas deben quedar legibles para él.
-- Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones; nunca
-  las columnas cifradas de `titular`. Un test lista lo que lee y escribe.
+- Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones. Desde
+  la 2c (03/12/2026) lee las columnas cifradas de `titular`, inserta y borra (nunca UPDATE),
+  con `CITA_CLAVE_DATOS`: descifra y enmascara dentro de PostgreSQL, con `datos.titulares`.
+  Tests: lo que lee y escribe (`test_migraciones*.py`) y el de datos personales del CMS.
 - Secretos solo por variables de entorno; `.env` fuera de git.
 - El contenedor se ejecuta con usuario sin privilegios (UID/GID 10001).
 - El CI no llama a servicios externos ni a ICP.

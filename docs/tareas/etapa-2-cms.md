@@ -1,7 +1,8 @@
 # Etapa 2: CMS (gestión desde el navegador)
 
 **Estado: plan aprobado (01/12/2026), con las maquetas revisadas ese día
-(`docs/cms-maquetas.md`). Fases 2a y 2b hechas (en `main`); despliegue con la v0.4.0.**
+(`docs/cms-maquetas.md`). Fases 2a y 2b hechas (en `main`); 2c escrita (03/12/2026);
+despliegue con la v0.4.0.**
 
 ## Objetivo
 
@@ -145,6 +146,40 @@ revisada por el usuario en escritorio y móvil):
 - Lo más delicado de la etapa: formulario sin autocompletado, sin datos en la sesión ni en
   los logs, y el test de datos personales.
 
+**Hecho (03/12/2026; decisiones del usuario ese día):**
+- **Acceso a los datos cifrados:** el CMS tiene `CITA_CLAVE_DATOS` y, en `titular`, SELECT de
+  las columnas cifradas, INSERT y DELETE (nunca UPDATE): primera migración de la lista del
+  CMS, `db/migrations-cms/0001_clientes.sql`, que da también lectura de `sesion_reserva` y
+  `cita_reservada`. Descifra y enmascara dentro de PostgreSQL (`titulares.listar`).
+  `preparar` no arranca el CMS sin la clave o si no descifra a los titulares.
+- **Fecha del consentimiento** (pregunta 9): columna `titular.consentimiento` (motor,
+  `0017`), obligatoria y no futura en cada alta (CLI: vacío = hoy; CMS: hoy por defecto).
+  Las altas anteriores quedan sin fecha y el CMS lo indica.
+- **Alta en dos pasos sin sesión:** «Revisar» valida (`titulares.validar_alta`, un error por
+  campo, el mismo código que la CLI) y enseña el resumen enmascarado; los datos viajan en
+  campos ocultos y «Guardar» valida otra vez (`titulares.guardar`). Excepción al test de
+  datos personales: solo esas respuestas, con `Cache-Control: no-store`; sus logs sí se
+  comprueban.
+- **Nacionalidad** con `<datalist>` de `pais_icp` (el desplegable de ICP): autocompleta al
+  escribir, sin JavaScript; el servidor valida igual.
+- **Listado** (§6.4): alias y NIE enmascarado, nacionalidad, móvil enmascarado, trámites
+  («n buscando · m en total»), próxima cita y alta; filtros Todos · Buscando · Con cita ·
+  Sin trámites, y por nacionalidad. **Búsqueda por nombre, NIE o alias** (03/12/2026, con
+  cientos de clientes el alias no basta): por POST (ni en la URL ni en los logs),
+  `titulares.buscar` descifra y compara dentro de PostgreSQL, sin acentos ni mayúsculas, y
+  lo buscado no vuelve a la página.
+- **Nombre de pila visible** (03/12/2026): listado y ficha enseñan el nombre de pila entero y
+  los apellidos en inicial («Zacarías Q*** É***», `SQL_NOMBRE_PARCIAL`); NIE, móvil y correo
+  siguen enmascarados. **«Ver datos completos»** en la ficha: POST
+  `/clientes/<alias>/datos` con no-store, todo en claro de ese cliente; segunda excepción
+  del test de datos personales (con el alta). Los logs siguen sin nombre de pila.
+- **Alias propuesto: número de expediente** (`c-0001`, `c-0002`…; `titulares.siguiente_alias`),
+  editable; en la CLI, alias vacío = el propuesto. El alias sigue sin poder llevar nada del
+  cliente (sale en logs y avisos): al cliente se le encuentra por su nombre o su NIE. **Ficha** con «Trámites solicitados» (estado de la búsqueda o de su última
+  reserva: RESERVADA, REVISAR, PERDIDA, PARADA) y filtro por estado; «Confirmación» y
+  «Anular», en la 2d. **Baja** escribiendo el alias (`titulares.borrar`, sin
+  `SELECT … FOR UPDATE`).
+
 ### 2d. Citas, actividad y parámetros
 
 - Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
@@ -254,4 +289,5 @@ revisada por el usuario en escritorio y móvil):
 8. **Verificación real de móvil y correo** (código por SMS o correo): hoy solo se valida
    el formato; verificar exige un servicio externo.
 9. **Consentimiento del cliente:** con clientes terceros, registrar en el alta la fecha
-   del consentimiento para el tratamiento de sus datos.
+   del consentimiento para el tratamiento de sus datos. **Decidido el 03/12/2026:** sí,
+   obligatoria en cada alta (`titular.consentimiento`, 0017).

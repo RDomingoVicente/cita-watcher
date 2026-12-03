@@ -35,11 +35,15 @@ NOMBRE_2 = "Eulalia Bermejo Quiñones"
 MOVIL_2 = "712345678"
 EMAIL_2 = "otra@ejemplo.test"
 
-# Lo que nunca puede aparecer en el HTML ni en los logs del CMS.
+# Lo que nunca puede aparecer en los logs del CMS (sin acentos ni mayúsculas).
 PROHIBIDOS = [
     NIE, NIE[1:8], *palabras_nombre(NOMBRE), MOVIL, EMAIL,
     NIE_2, NIE_2[1:8], *palabras_nombre(NOMBRE_2), MOVIL_2, EMAIL_2,
 ]
+# Ni en el HTML, salvo el nombre de pila: el CMS lo enseña para reconocer al cliente
+# (decisión del 03/12/2026); los apellidos van en inicial.
+NOMBRES_DE_PILA = [palabras_nombre(NOMBRE)[0], palabras_nombre(NOMBRE_2)[0]]
+PROHIBIDOS_EN_PANTALLA = [d for d in PROHIBIDOS if d not in NOMBRES_DE_PILA]
 
 ACTIVA = "burgos-ficticia"
 SIN_HORARIO = "badajoz-ficticia"
@@ -70,7 +74,7 @@ def crear(conn: psycopg.Connection) -> None:
         (ALIAS, NIE, NOMBRE, MOVIL, EMAIL), (ALIAS_2, NIE_2, NOMBRE_2, MOVIL_2, EMAIL_2),
     ):
         titulares.alta_interactiva(
-            conn, CLAVE, _respuestas(alias, nie, nombre, NACIONALIDAD, movil, email, "si"), escribir=lambda _: None
+            conn, CLAVE, _respuestas(alias, nie, nombre, NACIONALIDAD, movil, email, "2026-11-30", "si"), escribir=lambda _: None
         )
     for nombre, perfil in ((ACTIVA, "burgos-huella-tie"), (SIN_HORARIO, "badajoz-huella-tie"),
                            (PAUSADA, "burgos-huella-tie")):

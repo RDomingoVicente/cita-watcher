@@ -50,6 +50,7 @@ class RunnerCita(DiscoverRunner):
             db.configurar_rol(c, db.ROL_CMS, PASSWORD_CMS)
             datos.crear(c)
         os.environ["CMS_BASE_TEST"] = self.base_test
+        os.environ["CITA_CLAVE_DATOS"] = datos.CLAVE  # fase 2c: el CMS cifra y enmascara clientes
         connections["default"].close()
         for ajustes in (settings.DATABASES["default"], connections["default"].settings_dict):
             ajustes.update(NAME=self.base_test, USER=db.ROL_CMS, PASSWORD=PASSWORD_CMS)

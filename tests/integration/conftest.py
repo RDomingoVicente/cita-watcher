@@ -116,6 +116,6 @@ def alta_titular(
     return titulares.alta_interactiva(
         conn,
         CLAVE,
-        respuestas(alias, nie, nombre, nacionalidad, movil, email, "si"),
+        respuestas(alias, nie, nombre, nacionalidad, movil, email, "", "si"),  # "": consentimiento hoy
         escribir=lambda _: None,
     )

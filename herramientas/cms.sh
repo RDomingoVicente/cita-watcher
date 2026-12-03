@@ -17,7 +17,8 @@
 #
 # Seguridad:
 #   - Solo la base cita_cms_dev, con los datos ficticios de cms/panel/tests/datos.py. La de
-#     la PoC (cita) no se toca y su CITA_CLAVE_DATOS no se usa.
+#     la PoC (cita) no se toca y su CITA_CLAVE_DATOS no se usa: el CMS local cifra con la
+#     clave ficticia de esos datos (CLAVE_DEV, que no es secreta).
 #   - Contra esta base no corre ningún motor: activar una búsqueda aquí nunca llega a ICP.
 #     El CMS tampoco habla con ICP.
 #   - Escucha solo en 127.0.0.1 o, con --tailscale, solo en la IP de Tailscale del HP (nunca
@@ -32,6 +33,7 @@ BD=cita_cms_dev
 PUERTO=8424
 PASSWORD_ROL=cms-local-no-secreta
 NOMBRE_CONTENEDOR=cita-cms-local
+CLAVE_DEV=clave-ficticia-tests-cms-0123456789  # = panel/tests/datos.CLAVE
 
 # Contenedores que publican el puerto del CMS (también los de antes del nombre fijo).
 en_el_puerto() {
@@ -52,7 +54,7 @@ contenedor() {
   if [ "${1:-}" = "-it" ]; then extra=(-it); shift; fi
   docker run --rm "${extra[@]}" --network cita-prueba --security-opt label=disable \
     -e PGHOST=$BD_CONTENEDOR -e PGUSER=postgres -e PGPASSWORD=prueba -e PGDATABASE=$BD \
-    -e CITA_CMS_PASSWORD=$PASSWORD_ROL -e CMS_SECRET_KEY="${CMS_SECRET_KEY:-$(head -c 32 /dev/urandom | base64)}" \
+    -e CITA_CMS_PASSWORD=$PASSWORD_ROL -e CITA_CLAVE_DATOS=$CLAVE_DEV -e CMS_SECRET_KEY="${CMS_SECRET_KEY:-$(head -c 32 /dev/urandom | base64)}" \
     -e PYTHONPATH=/app/src -e HOME=/tmp \
     -v "$REPO/src:/app/src:ro" -v "$REPO/db:/app/db:ro" -v "$REPO/perfiles:/app/perfiles:ro" \
     -v "$REPO/cms:/app/cms:ro" \

@@ -1,5 +1,5 @@
-"""Vistas de las fases 2a y 2b: búsquedas (§6.1), consultas de una búsqueda (móvil), nueva
-búsqueda (§6.2), activar y pausar, y horario de una búsqueda (§6.3).
+"""Vistas de las fases 2a a 2c: búsquedas (§6.1), consultas de una búsqueda (móvil), nueva
+búsqueda (§6.2), activar y pausar, horario de una búsqueda (§6.3) y clientes (§6.4, §6.5).
 
 Formularios con POST + 303 (PRG); errores de validación con 422 y el formulario relleno.
 Toda escritura va por panel.servicios (cita_watcher.datos).
@@ -17,13 +17,17 @@ import psycopg
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
-from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse, HttpResponseRedirect, QueryDict
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from cita_watcher import db
+from cita_watcher import config, db
+from cita_watcher.datos import titulares
+from cita_watcher.datos.contacto import enmascarar_email, enmascarar_movil
+from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import MADRID
@@ -351,6 +355,201 @@ def cancelar_programado(request: HttpRequest, nombre: str) -> HttpResponse:
     else:
         messages.success(request, f"{nombre}: cancelado el cambio programado para el {formato.fecha_corta(desde)}.")
     return _ver_otra(reverse("panel:horario", args=[nombre]))
+
+
+# --- Clientes (fase 2c, §6.4 y §6.5) --------------------------------------------------------
+
+LONGITUD_BUSQUEDA = 100
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def clientes(request: HttpRequest) -> HttpResponse:
+    """Listado (§6.4): alias y datos enmascarados; filtros por estado y nacionalidad (GET) y
+    búsqueda por alias, NIE o nombre (POST, 03/12/2026).
+
+    Lo buscado puede ser un dato personal: va por POST (ni en la URL ni en el historial ni
+    en los logs), se compara dentro de la base (titulares.buscar) y no vuelve a la página."""
+    request.seccion = "clientes"  # type: ignore[attr-defined]
+    get = request.GET
+    clave = config.clave_datos()
+    texto = request.POST.get("buscar", "")[:LONGITUD_BUSQUEDA] if request.method == "POST" else ""
+    with conectar() as conn:
+        filas = lecturas.clientes_listado(conn, clave)
+        encontrados = set(titulares.buscar(conn, clave, texto)) if texto.strip() else None
+    nacionalidades = sorted({f.nacionalidad for f in filas})
+    nac = get.get("nac") if get.get("nac") in nacionalidades else ""
+    claves = [c for c, _ in lecturas.FILTROS_CLIENTE]
+    filtro = get.get("filtro") if get.get("filtro") in claves else "todos"
+    # Enlaces y formularios solo con parámetros válidos: un valor desconocido (un NIE puesto
+    # a mano en la URL) no se copia en ellos.
+    get = _parametros_validos(get, filtro=filtro if filtro != "todos" else "", nac=nac)
+    base = [f for f in filas if (not nac or f.nacionalidad == nac)
+            and (encontrados is None or f.alias in encontrados)]
+    cuentas = {c: sum(1 for f in base if c in f.filtros) for c in claves}
+    visibles = [f for f in base if filtro in f.filtros]
+    pagina = leer_pagina(get, "p", len(visibles))
+    if encontrados is not None:  # resultados de una búsqueda: todos en una página (sin enlaces que la pierdan)
+        en_pagina = visibles
+    else:
+        en_pagina = visibles[pagina.offset : pagina.offset + pagina.tam]
+    por_nac: dict[str, int] = {}
+    for f in filas:
+        por_nac[f.nacionalidad] = por_nac.get(f.nacionalidad, 0) + 1
+    contexto = {
+        "ruta": "clientes",
+        "filas": en_pagina,
+        "total": len(filas),
+        "buscando": encontrados is not None,
+        "filtro": filtro,
+        "nac": nac,
+        "nacionalidades": [(n, por_nac[n]) for n in nacionalidades],
+        "filtros": opciones_filtro(get, "filtro", lecturas.FILTROS_CLIENTE, cuentas, filtro, quitar=("p_pag",)),
+        "paginacion": None if encontrados is not None else controles_pagina(get, "p", pagina),
+        "minimo": titulares.MINIMO_NIE,
+    }
+    return render(request, "panel/clientes.html", contexto)
+
+
+def _parametros_validos(get: QueryDict, **validos: str) -> QueryDict:
+    """Los parámetros ya validados (los vacíos se quitan) y los de paginación numéricos."""
+    limpio = QueryDict(mutable=True)
+    for clave, valor in validos.items():
+        if valor:
+            limpio[clave] = valor
+    for clave in ("p_tam", "p_pag"):
+        if get.get(clave, "").isdigit():
+            limpio[clave] = get[clave]
+    return limpio
+
+
+def _campos_alta(request: HttpRequest) -> dict[str, str]:
+    return {c: request.POST.get(c, "") for c in titulares.CAMPOS_ALTA}
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def cliente_nuevo(request: HttpRequest) -> HttpResponse:
+    """Alta (§6.5) en dos pasos sin guardar nada en la sesión: «Revisar» valida y enseña el
+    resumen enmascarado (los datos viajan en campos ocultos) y «Guardar» valida otra vez y
+    guarda. Única excepción al test de datos personales (decisión del 03/12/2026): estas
+    respuestas devuelven al navegador lo que la persona acaba de escribir, con no-store."""
+    request.seccion = "clientes"  # type: ignore[attr-defined]
+    hoy = lecturas.ahora_madrid().date()
+    valores = {c: "" for c in titulares.CAMPOS_ALTA}
+    valores["consentimiento"] = hoy.isoformat()
+    with conectar() as conn:
+        valores["alias"] = titulares.siguiente_alias(conn)  # número de expediente (03/12/2026)
+    errores: dict[str, str] = {}
+    general: str | None = None
+    resumen: dict[str, str] | None = None
+    if request.method == "POST" and request.POST.get("paso") == "corregir":
+        valores = _campos_alta(request)  # vuelve al formulario con lo escrito, sin validar
+    elif request.method == "POST":
+        valores = _campos_alta(request)
+        datos, errores = servicios.validar_cliente(valores)
+        errores = {c: _mayuscula(m) + "." for c, m in errores.items()}
+        if datos is not None and request.POST.get("paso") == "guardar":
+            try:
+                alias = servicios.alta_cliente(datos)
+            except ErrorUsuario as exc:
+                general = _mayuscula(str(exc)) + "."
+            else:
+                messages.success(request, f"Cliente {alias} dado de alta. Ya puedes crearle una búsqueda.")
+                return _ver_otra(reverse("panel:cliente", args=[alias]))
+        elif datos is not None:
+            resumen = {
+                "Alias": datos.alias, "NIE": enmascarar_nie(datos.nie),
+                "Nombre": " ".join([*datos.nombre.split()[:1], *(p[:1] + "***" for p in datos.nombre.split()[1:])]),
+                "Nacionalidad": datos.nacionalidad, "Móvil": enmascarar_movil(datos.movil or ""),
+                "Correo": enmascarar_email(datos.email or ""),
+                "Consentimiento": f"{datos.consentimiento:%d/%m/%Y}" if datos.consentimiento else "—",
+            }
+    with conectar() as conn:
+        paises = sorted(set(titulares.paises(conn).values()))
+    contexto = {
+        "ruta": "clientes / nuevo",
+        "valores": valores,
+        "errores": errores,
+        "general": general,
+        "resumen": resumen,
+        "paises": paises,
+        "hoy": hoy.isoformat(),
+    }
+    estado = 422 if errores or general else 200
+    return render(request, "panel/cliente_nuevo.html", contexto, status=estado)
+
+
+@require_GET
+def cliente(request: HttpRequest, alias: str) -> HttpResponse:
+    """Ficha enmascarada y «Trámites solicitados por <alias>» (§6.4), con filtro por estado."""
+    request.seccion = "clientes"  # type: ignore[attr-defined]
+    with conectar() as conn:
+        pantalla = lecturas.cliente(conn, config.clave_datos(), alias)
+    if pantalla is None:
+        raise Http404("no existe ese cliente")
+    get = request.GET
+    claves = [c for c, _ in lecturas.FILTROS_TRAMITE]
+    filtro = get.get("estado") if get.get("estado") in claves else "todos"
+    cuentas = {c: sum(1 for t in pantalla.tramites if c in ("todos", t.filtro)) for c in claves}
+    contexto = {
+        "ruta": f"clientes / {alias}",
+        "p": pantalla,
+        "c": pantalla.cliente,
+        "tramites": [t for t in pantalla.tramites if filtro in ("todos", t.filtro)],
+        "filtro": filtro,
+        "filtros": opciones_filtro(QueryDict(), "estado", lecturas.FILTROS_TRAMITE, cuentas, filtro),
+    }
+    return render(request, "panel/cliente.html", contexto)
+
+
+@never_cache
+@require_POST
+def cliente_datos(request: HttpRequest, alias: str) -> HttpResponse:
+    """«Ver datos completos» (opción 2 del 03/12/2026): la ficha con el NIE, el nombre, el
+    móvil y el correo en claro, para contactar con el cliente o comprobarlos. Por POST y con
+    no-store: ni en la URL, ni en el historial, ni en la caché, ni en los logs. Excepción al
+    test de datos personales, como el alta."""
+    request.seccion = "clientes"  # type: ignore[attr-defined]
+    with conectar() as conn:
+        if not titulares.existe(conn, alias):
+            raise Http404("no existe ese cliente")
+        completos = titulares.descifrar(conn, config.clave_datos(), alias)
+        pantalla = lecturas.cliente(conn, config.clave_datos(), alias)
+    assert pantalla is not None
+    contexto = {
+        "ruta": f"clientes / {alias}",
+        "p": pantalla,
+        "c": pantalla.cliente,
+        "completos": completos,
+        "tramites": pantalla.tramites,
+        "filtro": "todos",
+        "filtros": opciones_filtro(QueryDict(), "estado", lecturas.FILTROS_TRAMITE,
+                                   {c: sum(1 for t in pantalla.tramites if c in ("todos", t.filtro))
+                                    for c, _ in lecturas.FILTROS_TRAMITE}, "todos"),
+    }
+    return render(request, "panel/cliente.html", contexto)
+
+
+@require_POST
+def cliente_baja(request: HttpRequest, alias: str) -> HttpResponse:
+    """Baja con confirmación: hay que escribir el alias (como en la CLI)."""
+    with conectar() as conn:
+        if not titulares.existe(conn, alias):
+            raise Http404("no existe ese cliente")
+    if request.POST.get("confirmacion", "").strip() != alias:
+        messages.error(request, "Para dar de baja, escribe el alias del cliente tal cual: no se ha borrado nada.")
+        return _ver_otra(reverse("panel:cliente", args=[alias]))
+    try:
+        afectadas = servicios.baja_cliente(alias)
+    except ErrorUsuario as exc:
+        messages.error(request, _mayuscula(str(exc)) + ".")
+        return _ver_otra(reverse("panel:clientes"))
+    texto = f"Cliente {alias} dado de baja y sus datos borrados."
+    if afectadas:
+        texto += " Búsquedas desactivadas y sin cliente: " + ", ".join(afectadas) + "."
+    messages.success(request, texto)
+    return _ver_otra(reverse("panel:clientes"))
 
 
 @login_not_required

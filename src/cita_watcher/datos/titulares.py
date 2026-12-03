@@ -1,4 +1,5 @@
-"""Titulares: alta interactiva, listado enmascarado, baja y descifrado.
+"""Titulares: alta (interactiva en la CLI; validar_alta + guardar para el CMS), listado
+enmascarado, baja y descifrado.
 
 El NIE y el nombre se cifran con pgp_sym_encrypt dentro de PostgreSQL; la clave y
 los datos viajan como parámetros, nunca interpolados en el SQL. El listado descifra
@@ -6,21 +7,26 @@ y enmascara dentro de la base: el valor en claro no llega a Python.
 
 El nombre solo se muestra en claro en la confirmación interactiva del alta (lo
 comprueba quien acaba de escribirlo); nunca en logs ni listados.
+
+La validación es una sola para la CLI y el CMS (fase 2c): cada campo con su función, y
+`validar_alta` las reúne con los mensajes por campo. Ningún mensaje repite el valor.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 
 import psycopg
 
 from cita_watcher.datos import notificar_cambio
 from cita_watcher.datos.contacto import enmascarar_email, enmascarar_movil, validar_email, validar_movil
-from cita_watcher.datos.nie import alias_revela_datos, enmascarar_nie, validar_nie
+from cita_watcher.datos.nie import alias_revela_datos, enmascarar_nie, normalizar_nie, sin_acentos, validar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
+from cita_watcher.tiempo import MADRID
 
 log = logging.getLogger(__name__)
 
@@ -28,10 +34,25 @@ PATRON_ALIAS = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 LONGITUD_MAXIMA_NOMBRE = 200
 INTENTOS = 3
 OPCIONES_CIFRADO = "cipher-algo=aes256"
+# Campos del alta, en el orden del formulario (CMS) y de las preguntas (CLI).
+CAMPOS_ALTA = ("alias", "nie", "nombre", "nacionalidad", "movil", "email", "consentimiento")
+PRIMER_ANIO_CONSENTIMIENTO = 2000
+# Alias propuesto (03/12/2026): número de expediente, sin nada del cliente (c-0001, c-0002…).
+PATRON_ALIAS_NUMERADO = re.compile(r"^c-(\d+)$")
+# Búsqueda por nombre o NIE (CMS): mínimo de caracteres por palabra y de cifras del NIE.
+MINIMO_PALABRA = 2
+MINIMO_NIE = 3
+MAXIMO_RESULTADOS = 200
+# Quitar acentos dentro de PostgreSQL sin la extensión unaccent (mayúsculas y minúsculas:
+# con collation C, lower() solo pasa a minúsculas las letras ASCII).
+ACENTOS_DE = "ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇáàâäãéèêëíìîïóòôöõúùûüñç"
+ACENTOS_A = "aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc"
 
 # Enmascarado dentro de PostgreSQL (mismo formato que nie/contacto.enmascarar_*).
 SQL_NIE_MASCARA = "left(d.nie, 3) || repeat('*', greatest(length(d.nie) - 4, 0)) || right(d.nie, 1)"
 SQL_NOMBRE_MASCARA = r"regexp_replace(d.nombre, '(\S)\S*', '\1***', 'g')"
+# CMS (03/12/2026): nombre de pila entero y apellidos en inicial, para reconocer al cliente.
+SQL_NOMBRE_PARCIAL = r"regexp_replace(d.nombre, '(\s)(\S)\S*', '\1\2***', 'g')"
 SQL_MOVIL_MASCARA = "repeat('*', greatest(length(d.movil) - 3, 0)) || right(d.movil, 3)"
 SQL_EMAIL_MASCARA = "left(d.email, 1) || '***@' || split_part(d.email, '@', 2)"
 
@@ -49,6 +70,7 @@ class DatosTitular:
     nacionalidad: str
     movil: str | None = None
     email: str | None = None
+    consentimiento: date | None = None  # 0017; None en altas anteriores
 
     def __repr__(self) -> str:
         movil = enmascarar_movil(self.movil) if self.movil else "***"
@@ -71,6 +93,8 @@ class FilaTitular:
     nacionalidad: str
     busquedas: int
     nacionalidad_en_catalogo: bool = True
+    consentimiento: date | None = None
+    nombre_parcial: str = ""  # «Zacarías Q*** É***»: solo para el CMS
 
 
 def validar_alias(alias: str) -> str:
@@ -82,6 +106,90 @@ def validar_alias(alias: str) -> str:
     if alias_revela_datos(alias):
         raise ErrorUsuario("el alias no puede parecer un número de documento")
     return alias
+
+
+def validar_nombre(texto: str) -> str:
+    nombre = texto.strip()  # sin más normalización: ICP exige coincidencia exacta
+    if not nombre:
+        raise ErrorUsuario("el nombre no puede estar vacío")
+    if len(nombre) > LONGITUD_MAXIMA_NOMBRE:
+        raise ErrorUsuario(f"el nombre supera {LONGITUD_MAXIMA_NOMBRE} caracteres")
+    return nombre
+
+
+def validar_nacionalidad(catalogo: Mapping[str, str], texto: str) -> str:
+    """Nombre o código del desplegable de ICP (`paises`); devuelve el nombre tal cual."""
+    nacionalidad = texto.strip()
+    if not nacionalidad:
+        raise ErrorUsuario("la nacionalidad no puede estar vacía")
+    if nacionalidad.casefold() not in catalogo:
+        raise ErrorUsuario("esa nacionalidad no figura en el desplegable de ICP (pais_icp)")
+    return catalogo[nacionalidad.casefold()]
+
+
+def hoy_madrid() -> date:
+    return datetime.now(MADRID).date()
+
+
+def validar_consentimiento(texto: str, hoy: date, vacio_es_hoy: bool = False) -> date:
+    """Fecha del consentimiento (AAAA-MM-DD, la del `<input type=date>`): obligatoria y no
+    futura. En la CLI, vacío es hoy."""
+    texto = texto.strip()
+    if not texto:
+        if vacio_es_hoy:
+            return hoy
+        raise ErrorUsuario("indica la fecha del consentimiento del cliente")
+    try:
+        fecha = date.fromisoformat(texto)
+    except ValueError:
+        raise ErrorUsuario("fecha no válida: el formato es AAAA-MM-DD") from None
+    if fecha > hoy:
+        raise ErrorUsuario("la fecha del consentimiento no puede ser futura")
+    if fecha.year < PRIMER_ANIO_CONSENTIMIENTO:
+        raise ErrorUsuario("fecha del consentimiento no válida")
+    return fecha
+
+
+def siguiente_alias(conn: psycopg.Connection) -> str:
+    """El siguiente número de expediente libre (c-0001…): el alias que se propone al dar
+    de alta, que nunca lleva nada del cliente."""
+    numeros = [
+        int(m.group(1)) for (a,) in conn.execute("SELECT alias FROM titular WHERE alias LIKE 'c-%'")
+        if (m := PATRON_ALIAS_NUMERADO.match(a))
+    ]
+    return f"c-{max(numeros, default=0) + 1:04d}"
+
+
+def buscar(conn: psycopg.Connection, clave: str, texto: str) -> list[str]:
+    """Alias de los titulares cuyo alias o NIE contiene `texto`, o cuyo nombre contiene todas
+    sus palabras (sin acentos ni mayúsculas). Descifra y compara dentro de PostgreSQL: ni el
+    nombre ni el NIE en claro llegan a Python, y el texto buscado no va a ningún log."""
+    palabras = [p for p in sin_acentos(texto).split() if len(p) >= MINIMO_PALABRA]
+    nie = normalizar_nie(texto)
+    alias = texto.strip().lower()
+    if not palabras and len(nie) < MINIMO_NIE:
+        return []
+    try:
+        filas = conn.execute(
+            """
+            SELECT t.alias FROM titular t
+            CROSS JOIN LATERAL (
+                SELECT lower(translate(pgp_sym_decrypt(t.nombre_cif, %(clave)s), %(de)s, %(a)s)) AS nombre,
+                       upper(pgp_sym_decrypt(t.nie_cif, %(clave)s)) AS nie
+            ) d
+            WHERE strpos(t.alias, %(alias)s) > 0
+               OR (length(%(nie)s) >= %(minimo_nie)s AND strpos(d.nie, %(nie)s) > 0)
+               OR (cardinality(%(palabras)s::text[]) > 0
+                   AND NOT EXISTS (SELECT 1 FROM unnest(%(palabras)s::text[]) p WHERE strpos(d.nombre, p) = 0))
+            ORDER BY t.alias
+            LIMIT %(maximo)s
+            """,
+            {"clave": clave, "de": ACENTOS_DE, "a": ACENTOS_A, "alias": alias, "nie": nie,
+             "minimo_nie": MINIMO_NIE, "palabras": palabras, "maximo": MAXIMO_RESULTADOS},
+        ).fetchall()
+    except psycopg.Error as exc:
+        raise ErrorConfiguracion("CITA_CLAVE_DATOS no descifra los titulares") from exc
+    return [a for (a,) in filas]
 
 
 def comprobar_clave(conn: psycopg.Connection, clave: str) -> None:
@@ -131,47 +239,116 @@ def _preguntar_hasta_valido(
     raise ErrorUsuario("demasiados intentos: no se ha guardado nada")
 
 
+def validar_alta(
+    conn: psycopg.Connection, clave: str, campos: Mapping[str, str], hoy: date | None = None
+) -> tuple[DatosTitular | None, dict[str, str]]:
+    """Valida un alta completa (CMS). Devuelve los datos, o None y un error por campo.
+
+    Comprueba también lo que depende de la base: alias libre, NIE no dado de alta ya y
+    que el alias no revele el NIE ni el nombre. Los mensajes no repiten el valor."""
+    comprobar_clave(conn, clave)
+    catalogo = paises(conn)
+    if not catalogo:
+        raise ErrorConfiguracion("catálogo pais_icp vacío: ¿falta migrar?")
+    hoy = hoy or hoy_madrid()
+    validadores: dict[str, Callable[[str], object]] = {
+        "alias": validar_alias,
+        "nie": validar_nie,
+        "nombre": validar_nombre,
+        "nacionalidad": lambda t: validar_nacionalidad(catalogo, t),
+        "movil": validar_movil,
+        "email": validar_email,
+        "consentimiento": lambda t: validar_consentimiento(t, hoy),
+    }
+    valores: dict[str, object] = {}
+    errores: dict[str, str] = {}
+    for campo, validar in validadores.items():
+        try:
+            valores[campo] = validar(campos.get(campo, ""))
+        except ErrorUsuario as exc:
+            errores[campo] = str(exc)
+    alias, nie, nombre = valores.get("alias"), valores.get("nie"), valores.get("nombre")
+    if isinstance(alias, str) and existe(conn, alias):
+        errores["alias"] = f"ya existe un cliente con el alias {alias}"
+    if isinstance(nie, str):
+        otro = _alias_con_nie(conn, clave, nie)
+        if otro:
+            errores["nie"] = f"ese NIE ya está dado de alta con el alias {otro}"
+    if "alias" not in errores and isinstance(alias, str) and alias_revela_datos(
+        alias, nie if isinstance(nie, str) else None, nombre if isinstance(nombre, str) else None
+    ):
+        errores["alias"] = "el alias contiene parte del NIE o del nombre; elige otro"
+    if errores:
+        return None, errores
+    return DatosTitular(**valores), {}  # type: ignore[arg-type]
+
+
+def guardar(conn: psycopg.Connection, clave: str, datos: DatosTitular) -> str:
+    """Inserta un titular ya validado (validar_alta o la CLI) y avisa a `vigilar`."""
+    comprobar_clave(conn, clave)
+    try:
+        with conn.transaction():
+            conn.execute(
+                """
+                INSERT INTO titular (alias, nie_cif, nombre_cif, nacionalidad, movil_cif, email_cif,
+                                     consentimiento)
+                VALUES (%(alias)s,
+                        pgp_sym_encrypt(%(nie)s, %(clave)s, %(opciones)s),
+                        pgp_sym_encrypt(%(nombre)s, %(clave)s, %(opciones)s),
+                        %(nacionalidad)s,
+                        pgp_sym_encrypt(%(movil)s, %(clave)s, %(opciones)s),
+                        pgp_sym_encrypt(%(email)s, %(clave)s, %(opciones)s),
+                        %(consentimiento)s)
+                """,
+                {
+                    "alias": datos.alias,
+                    "nie": datos.nie,
+                    "nombre": datos.nombre,
+                    "nacionalidad": datos.nacionalidad,
+                    "movil": datos.movil,
+                    "email": datos.email,
+                    "consentimiento": datos.consentimiento,
+                    "clave": clave,
+                    "opciones": OPCIONES_CIFRADO,
+                },
+            )
+            notificar_cambio(conn)
+    except psycopg.errors.UniqueViolation:
+        raise ErrorUsuario(f"ya existe un cliente con el alias {datos.alias}") from None
+    log.info("titular %s dado de alta", datos.alias)
+    return datos.alias
+
+
 def alta_interactiva(
     conn: psycopg.Connection,
     clave: str,
     preguntar: Preguntar | None = None,
     escribir: Escribir | None = None,
+    hoy: date | None = None,
 ) -> str:
-    """Pide alias, NIE, nombre y nacionalidad por consola, confirma y guarda.
+    """Pide alias, NIE, nombre, nacionalidad, móvil, correo y fecha del consentimiento
+    por consola, confirma y guarda.
 
     Devuelve el alias. Los datos personales nunca se aceptan como argumentos.
     """
     preguntar = preguntar or input
     escribir = escribir or print
+    hoy = hoy or hoy_madrid()
     comprobar_clave(conn, clave)
     catalogo = paises(conn)
     if not catalogo:
         raise ErrorConfiguracion("catálogo pais_icp vacío: ¿falta migrar?")
 
+    sugerido = siguiente_alias(conn)
+
     def validar_alias_nuevo(texto: str) -> str:
-        alias = validar_alias(texto)
+        alias = validar_alias(texto or sugerido)
         if existe(conn, alias):
             raise ErrorUsuario(f"ya existe un titular con el alias {alias}")
         return alias
 
-    def validar_nombre(texto: str) -> str:
-        nombre = texto.strip()  # sin más normalización: ICP exige coincidencia exacta
-        if not nombre:
-            raise ErrorUsuario("el nombre no puede estar vacío")
-        if len(nombre) > LONGITUD_MAXIMA_NOMBRE:
-            raise ErrorUsuario(f"el nombre supera {LONGITUD_MAXIMA_NOMBRE} caracteres")
-        return nombre
-
-    def validar_nacionalidad(texto: str) -> str:
-        nacionalidad = texto.strip()
-        if not nacionalidad:
-            raise ErrorUsuario("la nacionalidad no puede estar vacía")
-        if nacionalidad.casefold() not in catalogo:
-            raise ErrorUsuario("esa nacionalidad no figura en el desplegable de ICP (pais_icp)")
-        return catalogo[nacionalidad.casefold()]
-
     escribir("Alta de titular. Escribe los datos tal como figuran en el documento.")
-    alias = _preguntar_hasta_valido(preguntar, escribir, "Alias: ", validar_alias_nuevo)
+    alias = _preguntar_hasta_valido(preguntar, escribir, f"Alias (vacío = {sugerido}): ", validar_alias_nuevo)
     nie = _preguntar_hasta_valido(preguntar, escribir, "NIE: ", validar_nie)
     otro = _alias_con_nie(conn, clave, nie)
     if otro:
@@ -180,10 +357,15 @@ def alta_interactiva(
         preguntar, escribir, "Nombre y apellidos (como en el documento): ", validar_nombre
     )
     nacionalidad = _preguntar_hasta_valido(
-        preguntar, escribir, "Nacionalidad (nombre o código, como en ICP): ", validar_nacionalidad
+        preguntar, escribir, "Nacionalidad (nombre o código, como en ICP): ",
+        lambda t: validar_nacionalidad(catalogo, t),
     )
     movil = _preguntar_hasta_valido(preguntar, escribir, "Móvil (español, 9 cifras): ", validar_movil)
     email = _preguntar_hasta_valido(preguntar, escribir, "Email: ", validar_email)
+    consentimiento = _preguntar_hasta_valido(
+        preguntar, escribir, "Fecha del consentimiento del titular (AAAA-MM-DD; vacío = hoy): ",
+        lambda t: validar_consentimiento(t, hoy, vacio_es_hoy=True),
+    )
 
     intentos = 0
     while alias_revela_datos(alias, nie, nombre):
@@ -194,41 +376,17 @@ def alta_interactiva(
         alias = _preguntar_hasta_valido(preguntar, escribir, "Alias: ", validar_alias_nuevo)
 
     escribir("")
-    escribir(f"  Alias:        {alias}")
-    escribir(f"  NIE:          {enmascarar_nie(nie)}")
-    escribir(f"  Nombre:       {nombre}")
-    escribir(f"  Nacionalidad: {nacionalidad}")
-    escribir(f"  Móvil:        {movil}")
-    escribir(f"  Email:        {email}")
+    escribir(f"  Alias:          {alias}")
+    escribir(f"  NIE:            {enmascarar_nie(nie)}")
+    escribir(f"  Nombre:         {nombre}")
+    escribir(f"  Nacionalidad:   {nacionalidad}")
+    escribir(f"  Móvil:          {movil}")
+    escribir(f"  Email:          {email}")
+    escribir(f"  Consentimiento: {consentimiento:%d/%m/%Y}")
     respuesta = preguntar("¿Guardar? Escribe «si» para confirmar: ").strip().lower()
     if respuesta not in ("si", "sí"):
         raise ErrorUsuario("cancelado: no se ha guardado nada")
-
-    with conn.transaction():
-        conn.execute(
-            """
-            INSERT INTO titular (alias, nie_cif, nombre_cif, nacionalidad, movil_cif, email_cif)
-            VALUES (%(alias)s,
-                    pgp_sym_encrypt(%(nie)s, %(clave)s, %(opciones)s),
-                    pgp_sym_encrypt(%(nombre)s, %(clave)s, %(opciones)s),
-                    %(nacionalidad)s,
-                    pgp_sym_encrypt(%(movil)s, %(clave)s, %(opciones)s),
-                    pgp_sym_encrypt(%(email)s, %(clave)s, %(opciones)s))
-            """,
-            {
-                "alias": alias,
-                "nie": nie,
-                "nombre": nombre,
-                "nacionalidad": nacionalidad,
-                "movil": movil,
-                "email": email,
-                "clave": clave,
-                "opciones": OPCIONES_CIFRADO,
-            },
-        )
-        notificar_cambio(conn)
-    log.info("titular %s dado de alta", alias)
-    return alias
+    return guardar(conn, clave, DatosTitular(alias, nie, nombre, nacionalidad, movil, email, consentimiento))
 
 
 def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
@@ -238,7 +396,8 @@ def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
             SELECT t.alias, {SQL_NIE_MASCARA}, {SQL_NOMBRE_MASCARA}, {SQL_MOVIL_MASCARA}, {SQL_EMAIL_MASCARA},
                    t.nacionalidad,
                    (SELECT count(*) FROM busqueda b WHERE b.titular_id = t.id),
-                   EXISTS (SELECT 1 FROM pais_icp p WHERE p.nombre = t.nacionalidad)
+                   EXISTS (SELECT 1 FROM pais_icp p WHERE p.nombre = t.nacionalidad),
+                   t.consentimiento, {SQL_NOMBRE_PARCIAL}
             FROM titular t
             CROSS JOIN LATERAL (
                 SELECT pgp_sym_decrypt(t.nie_cif, %(clave)s)    AS nie,
@@ -257,38 +416,33 @@ def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
     return [FilaTitular(*f) for f in filas]
 
 
-def baja(
-    conn: psycopg.Connection,
-    alias: str,
-    preguntar: Preguntar | None = None,
-    escribir: Escribir | None = None,
-    origen: str = "cli",
-) -> list[str]:
-    """Borra el titular (DELETE real) y desactiva sus búsquedas.
-
-    Las búsquedas y sus consultas se conservan con titular_id a NULL. Devuelve los
-    nombres de las búsquedas afectadas.
-    """
-    preguntar = preguntar or input
-    escribir = escribir or print
+def busquedas_de(conn: psycopg.Connection, alias: str) -> list[str]:
+    """Nombres de las búsquedas del titular; ErrorUsuario si no existe."""
     fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
     if not fila:
         raise ErrorUsuario(f"no existe el titular {alias}")
-    titular_id = fila[0]
-    busquedas = [
-        f[0]
-        for f in conn.execute(
-            "SELECT nombre FROM busqueda WHERE titular_id = %s ORDER BY nombre", (titular_id,)
-        )
+    return [
+        f[0] for f in conn.execute("SELECT nombre FROM busqueda WHERE titular_id = %s ORDER BY nombre", (fila[0],))
     ]
-    escribir(f"Se borrarán los datos del titular {alias} (no se puede deshacer).")
-    if busquedas:
-        escribir("Búsquedas que se desactivan y quedan sin titular: " + ", ".join(busquedas))
-    if preguntar("Escribe el alias para confirmar: ").strip() != alias:
-        raise ErrorUsuario("confirmación incorrecta: no se ha borrado nada")
 
+
+def borrar(conn: psycopg.Connection, alias: str, origen: str = "cli") -> list[str]:
+    """Borra el titular (DELETE real) y desactiva sus búsquedas, sin preguntar: la
+    confirmación la pide quien llama (la CLI en `baja`, el CMS con el alias escrito).
+
+    Las búsquedas y sus consultas se conservan con titular_id a NULL. Devuelve los
+    nombres de las búsquedas afectadas. Sin `SELECT … FOR UPDATE` (pediría UPDATE sobre
+    `titular` al rol del CMS): el DELETE ya bloquea la fila."""
     with conn.transaction():
-        conn.execute("SELECT 1 FROM titular WHERE id = %s FOR UPDATE", (titular_id,))
+        fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
+        if not fila:
+            raise ErrorUsuario(f"no existe el titular {alias}")
+        titular_id = fila[0]
+        busquedas = [
+            f[0] for f in conn.execute(
+                "UPDATE busqueda SET activa = false WHERE titular_id = %s RETURNING nombre", (titular_id,)
+            )
+        ]
         conn.execute(
             """
             INSERT INTO busqueda_evento (busqueda_id, evento, origen)
@@ -296,13 +450,14 @@ def baja(
             """,
             (origen, titular_id),
         )
-        conn.execute("UPDATE busqueda SET activa = false WHERE titular_id = %s", (titular_id,))
         conn.execute("DELETE FROM titular WHERE id = %s", (titular_id,))
         notificar_cambio(conn)
+    busquedas.sort()
     log.info("titular %s dado de baja; búsquedas desactivadas: %d", alias, len(busquedas))
 
     # Limpieza de las tuplas muertas. No es un borrado seguro (pueden quedar copias en
-    # el WAL, en copias de seguridad o en el disco): la protección es el cifrado.
+    # el WAL, en copias de seguridad o en el disco): la protección es el cifrado. Con el
+    # rol del CMS (no es dueño de la tabla) PostgreSQL solo avisa y no limpia.
     try:
         conn.execute("VACUUM titular")
     except psycopg.Error as exc:
@@ -310,8 +465,28 @@ def baja(
     return busquedas
 
 
+def baja(
+    conn: psycopg.Connection,
+    alias: str,
+    preguntar: Preguntar | None = None,
+    escribir: Escribir | None = None,
+    origen: str = "cli",
+) -> list[str]:
+    """Baja por consola: avisa de lo que se desactiva, pide el alias y llama a `borrar`."""
+    preguntar = preguntar or input
+    escribir = escribir or print
+    busquedas = busquedas_de(conn, alias)
+    escribir(f"Se borrarán los datos del titular {alias} (no se puede deshacer).")
+    if busquedas:
+        escribir("Búsquedas que se desactivan y quedan sin titular: " + ", ".join(busquedas))
+    if preguntar("Escribe el alias para confirmar: ").strip() != alias:
+        raise ErrorUsuario("confirmación incorrecta: no se ha borrado nada")
+    return borrar(conn, alias, origen)
+
+
 def descifrar(conn: psycopg.Connection, clave: str, alias: str) -> DatosTitular:
-    """Datos en claro del titular. Solo para rellenar acEntrada y para ofuscar."""
+    """Datos en claro del titular. Solo para rellenar acEntrada, para ofuscar y para «Ver
+    datos completos» del CMS (POST con no-store, 03/12/2026)."""
     try:
         fila = conn.execute(
             """

@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from cita_watcher.datos import busquedas, horarios
+from cita_watcher import config
+from cita_watcher.datos import busquedas, horarios, titulares
 
 from panel.bd import conectar
 
@@ -44,6 +45,23 @@ def cancelar_programado(nombre: str) -> datetime:
     """Borra la ventana programada que no llegó a regir. Devuelve desde cuándo iba a regir."""
     with conectar() as conn:
         return horarios.cancelar_programado(conn, nombre)
+
+
+def validar_cliente(campos: dict[str, str]) -> tuple[titulares.DatosTitular | None, dict[str, str]]:
+    """Las reglas del alta de la CLI (fase 2c): un error por campo, sin repetir valores."""
+    with conectar() as conn:
+        return titulares.validar_alta(conn, config.clave_datos(), campos)
+
+
+def alta_cliente(datos: titulares.DatosTitular) -> str:
+    with conectar() as conn:
+        return titulares.guardar(conn, config.clave_datos(), datos)
+
+
+def baja_cliente(alias: str) -> list[str]:
+    """Borra el cliente y desactiva sus búsquedas (la confirmación la pide la vista)."""
+    with conectar() as conn:
+        return titulares.borrar(conn, alias, origen=ORIGEN)
 
 
 def nombre_sugerido(perfil: str, alias: str) -> str:

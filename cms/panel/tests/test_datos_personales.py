@@ -1,11 +1,20 @@
 """Datos personales (principio 4 de docs/tareas/etapa-2-cms.md): ninguna pantalla ni log
 del CMS lleva el NIE, el nombre, el móvil ni el correo de un cliente, ni siquiera en los
-errores. Como el test del motor, con titulares ficticios."""
+errores. Como el test del motor, con titulares ficticios.
+
+Decisiones del 03/12/2026:
+- El nombre de pila sí se ve en las pantallas (los apellidos, en inicial); en los logs, no.
+- Excepciones, siempre por POST y con no-store: las respuestas del alta de cliente (POST
+  /clientes/nuevo), que devuelven lo que la persona acaba de escribir, y «Ver datos
+  completos» (POST /clientes/<alias>/datos). Sus logs sí se comprueban."""
 
 from __future__ import annotations
 
+import re
+
 from django.urls import reverse
 
+from cita_watcher.datos.nie import letra_control, sin_acentos
 from panel.tests import datos
 from panel.tests.base import ConSesion, logs_capturados
 
@@ -17,6 +26,10 @@ PANTALLAS = [
     "/busquedas/nueva", f"/busquedas/nueva?cliente={datos.ALIAS}",
     "/busquedas/no-existe/consultas", "/no-existe", "/salud",
     f"/busquedas/{datos.ACTIVA}/horario", f"/busquedas/{datos.SIN_HORARIO}/horario", "/busquedas/no-existe/horario",
+    "/clientes", "/clientes?filtro=con_cita", f"/clientes?nac={datos.NOMBRE}", f"/clientes?filtro={datos.NIE}&p_tam={datos.MOVIL}x",
+    f"/clientes/{datos.ALIAS}?estado={datos.NIE}&otro={datos.EMAIL}",
+    f"/clientes/{datos.ALIAS}", f"/clientes/{datos.ALIAS_2}", f"/clientes/{datos.ALIAS}?estado=reservadas",
+    "/clientes/nuevo", "/clientes/no-existe",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),
@@ -26,13 +39,25 @@ POSTS = [
     (f"/busquedas/{datos.ACTIVA}/horario", {"dias": [datos.NIE], "desde": datos.NOMBRE, "hasta": datos.MOVIL,
                                             "efectiva": "programar", "cuando": datos.EMAIL}),
     (f"/busquedas/{datos.SIN_HORARIO}/horario/cancelar", {}),
+    (f"/clientes/{datos.ALIAS_2}/baja", {"confirmacion": datos.NIE_2}),
+    ("/clientes", {"buscar": datos.NIE}),
+    ("/clientes", {"buscar": datos.NOMBRE_2}),
+    ("/clientes?filtro=buscando", {"buscar": datos.MOVIL}),
+]
+# El alta: lo escrito vuelve al navegador (excepción), pero nunca a los logs.
+ALTAS = [
+    {"paso": "revisar", "alias": datos.NIE_2.lower(), "nie": datos.NIE_2, "nombre": datos.NOMBRE_2,
+     "nacionalidad": datos.NOMBRE, "movil": datos.MOVIL_2, "email": datos.EMAIL_2, "consentimiento": datos.NIE},
+    {"paso": "guardar", "alias": "x", "nie": datos.NIE, "nombre": datos.NOMBRE, "nacionalidad": "MARRUECOS",
+     "movil": datos.MOVIL, "email": datos.EMAIL, "consentimiento": "2026-12-01"},
 ]
 
 
 class SinDatosPersonales(ConSesion):
-    def comprobar(self, texto: str, donde: str) -> None:
-        for dato in datos.PROHIBIDOS:
-            self.assertNotIn(dato.lower(), texto.lower(), f"{dato!r} aparece en {donde}")
+    def comprobar(self, texto: str, donde: str, prohibidos: list[str] = datos.PROHIBIDOS_EN_PANTALLA) -> None:
+        texto = sin_acentos(texto)
+        for dato in prohibidos:
+            self.assertNotIn(sin_acentos(dato), texto, f"{dato!r} aparece en {donde}")
 
     def test_pantallas_y_logs(self) -> None:
         with logs_capturados() as logs:
@@ -43,7 +68,44 @@ class SinDatosPersonales(ConSesion):
             for ruta, cuerpo in POSTS:
                 r = self.client.post(ruta, cuerpo, follow=True)
                 self.comprobar(r.content.decode(), f"POST {ruta}")
-        self.comprobar("\n".join(logs.textos), "los logs")
+            for cuerpo in ALTAS:
+                r = self.client.post("/clientes/nuevo", cuerpo)
+                self.assertEqual(r.status_code, 422)
+                self.assertIn("no-store", r["Cache-Control"])
+            r = self.client.post(f"/clientes/{datos.ALIAS}/datos")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("no-store", r["Cache-Control"])
+        self.comprobar("\n".join(logs.textos), "los logs", datos.PROHIBIDOS)
+
+    def test_nombre_de_pila_si_apellidos_no(self) -> None:
+        r = self.client.get("/clientes")
+        self.assertContains(r, "Zacarías Q*** É***")
+        self.assertContains(r, "Eulalia B*** Q***")
+
+    def test_ver_datos_completos(self) -> None:
+        """Solo por POST, con no-store; la ficha normal vuelve a enmascarar."""
+        self.assertEqual(self.client.get(f"/clientes/{datos.ALIAS}/datos").status_code, 405)
+        r = self.client.post(f"/clientes/{datos.ALIAS}/datos")
+        for dato in (datos.NIE, datos.NOMBRE, datos.MOVIL, datos.EMAIL):
+            self.assertContains(r, dato)
+        self.assertNotContains(r, datos.NIE_2)  # solo los de ese cliente
+        self.assertIn("no-store", r["Cache-Control"])
+        self.comprobar(self.client.get(f"/clientes/{datos.ALIAS}").content.decode(), "la ficha")
+        self.assertEqual(self.client.post("/clientes/no-existe/datos").status_code, 404)
+
+    def test_resumen_del_alta_enmascarado(self) -> None:
+        """Paso «Revisar»: lo visible va enmascarado; los datos solo en los campos ocultos."""
+        cuerpo = {"paso": "revisar", "alias": "cms-resumen", "nie": "Z1234567" + letra_control("Z1234567"),
+                  "nombre": datos.NOMBRE, "nacionalidad": "MARRUECOS", "movil": "699111222",
+                  "email": "resumen@ejemplo.test", "consentimiento": "2026-12-01"}
+        with logs_capturados() as logs:
+            r = self.client.post("/clientes/nuevo", cuerpo)
+        self.assertEqual(r.status_code, 200, r.context.get("errores"))
+        visible = re.sub(r'<input type="hidden"[^>]*>', "", r.content.decode())
+        for dato in (cuerpo["nie"], *datos.NOMBRE.split()[1:], cuerpo["movil"], cuerpo["email"]):
+            self.assertNotIn(dato, visible)
+            self.assertNotIn(dato, "\n".join(logs.textos))
+        self.assertIn("no-store", r["Cache-Control"])
 
     def test_los_datos_del_formulario_no_vuelven_si_son_de_otro_campo(self) -> None:
         # Un NIE escrito por error en «cliente» no se repite en la página de error.

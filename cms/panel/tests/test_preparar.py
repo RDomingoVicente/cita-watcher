@@ -33,6 +33,15 @@ class Preparar(TransactionTestCase):
         self.assertTrue(get_user_model().objects.get(username="admin").check_password("ocho-car"))
 
 
+    def test_clave_de_datos_obligatoria_y_la_del_motor(self) -> None:
+        """Fase 2c: el CMS da de alta y enmascara clientes con CITA_CLAVE_DATOS."""
+        base = {"CMS_SECRET_KEY": "clave-de-test", "CMS_USUARIO": "admin", "CMS_PASSWORD": "ocho-car"}
+        with self.assertRaisesMessage(CommandError, "falta CITA_CLAVE_DATOS"):
+            preparar(**base, CITA_CLAVE_DATOS="")
+        with self.assertRaisesMessage(CommandError, "no descifra"):
+            preparar(**base, CITA_CLAVE_DATOS="otra-clave-distinta-0000")
+
+
 class DosListasDeMigraciones(TransactionTestCase):
     """El CMS exige exactas la lista del motor y la suya (db/migrations-cms, 02/12/2026)."""
 
