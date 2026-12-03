@@ -27,7 +27,7 @@
 
 /* --- Periodo, filtros y paginación (§5) ---------------------------------------------------- */
 .periodo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.periodo .rango { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
+.periodo .rango, .titulo-filtros .rango { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
 .periodo .inp.corto { height: 32px; max-width: 160px; }
 .etiqueta-periodo { margin-left: auto; }
 .fl .n { color: var(--texto-4); font-weight: 500; margin-left: 4px; }
@@ -242,3 +242,15 @@ main.centrado { min-height: 100vh; align-items: center; justify-content: center;
 .dias .h-0{height:0%} .dias .h-1{height:1%} .dias .h-2{height:2%} .dias .h-3{height:3%} .dias .h-4{height:4%} .dias .h-5{height:5%} .dias .h-6{height:6%} .dias .h-7{height:7%} .dias .h-8{height:8%} .dias .h-9{height:9%} .dias .h-10{height:10%} .dias .h-11{height:11%} .dias .h-12{height:12%} .dias .h-13{height:13%} .dias .h-14{height:14%} .dias .h-15{height:15%} .dias .h-16{height:16%} .dias .h-17{height:17%} .dias .h-18{height:18%} .dias .h-19{height:19%} .dias .h-20{height:20%} .dias .h-21{height:21%} .dias .h-22{height:22%} .dias .h-23{height:23%} .dias .h-24{height:24%} .dias .h-25{height:25%} .dias .h-26{height:26%} .dias .h-27{height:27%} .dias .h-28{height:28%} .dias .h-29{height:29%} .dias .h-30{height:30%} .dias .h-31{height:31%} .dias .h-32{height:32%} .dias .h-33{height:33%} .dias .h-34{height:34%} .dias .h-35{height:35%} .dias .h-36{height:36%} .dias .h-37{height:37%} .dias .h-38{height:38%} .dias .h-39{height:39%} .dias .h-40{height:40%} .dias .h-41{height:41%} .dias .h-42{height:42%} .dias .h-43{height:43%} .dias .h-44{height:44%} .dias .h-45{height:45%} .dias .h-46{height:46%} .dias .h-47{height:47%} .dias .h-48{height:48%} .dias .h-49{height:49%} .dias .h-50{height:50%} .dias .h-51{height:51%} .dias .h-52{height:52%} .dias .h-53{height:53%} .dias .h-54{height:54%} .dias .h-55{height:55%} .dias .h-56{height:56%} .dias .h-57{height:57%} .dias .h-58{height:58%} .dias .h-59{height:59%} .dias .h-60{height:60%} .dias .h-61{height:61%} .dias .h-62{height:62%} .dias .h-63{height:63%} .dias .h-64{height:64%} .dias .h-65{height:65%} .dias .h-66{height:66%} .dias .h-67{height:67%} .dias .h-68{height:68%} .dias .h-69{height:69%} .dias .h-70{height:70%} .dias .h-71{height:71%} .dias .h-72{height:72%} .dias .h-73{height:73%} .dias .h-74{height:74%} .dias .h-75{height:75%} .dias .h-76{height:76%} .dias .h-77{height:77%} .dias .h-78{height:78%} .dias .h-79{height:79%} .dias .h-80{height:80%} .dias .h-81{height:81%} .dias .h-82{height:82%} .dias .h-83{height:83%} .dias .h-84{height:84%} .dias .h-85{height:85%} .dias .h-86{height:86%} .dias .h-87{height:87%} .dias .h-88{height:88%} .dias .h-89{height:89%} .dias .h-90{height:90%} .dias .h-91{height:91%} .dias .h-92{height:92%} .dias .h-93{height:93%} .dias .h-94{height:94%} .dias .h-95{height:95%} .dias .h-96{height:96%} .dias .h-97{height:97%} .dias .h-98{height:98%} .dias .h-99{height:99%} .dias .h-100{height:100%}
 
 .acciones-ficha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* --- Citas (fase 2d-1) --------------------------------------------------------------------- */
+.linea-tiempo { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--texto-2); }
+.zona-roja { border-color: var(--error); }
+/* «Ver el justificante»: un <summary> con aspecto de botón, como «Descargar PDF». */
+.ver-justificante > summary { list-style: none; width: fit-content; }
+.ver-justificante > summary::-webkit-details-marker { display: none; }
+.ver-justificante > summary:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.ver-justificante .si-abierto, .ver-justificante[open] .si-cerrado { display: none; }
+.ver-justificante[open] .si-abierto { display: inline; }
+.justificante { display: block; max-width: 100%; height: auto; margin-top: 12px; border: 1px solid var(--borde); border-radius: 6px; }
+.mod[aria-pressed="true"] { background: var(--info-fondo); }

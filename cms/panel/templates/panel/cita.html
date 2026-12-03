@@ -1,0 +1,93 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}{% if f.cita %}Cita{% else %}Intento de reserva{% endif %} · {{ f.busqueda }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:citas' %}">‹ Citas</a></p>
+
+<section class="pn" aria-labelledby="titulo-cita">
+  <div class="ph"><h1 id="titulo-cita" class="pt">{% if f.cita %}Cita{% else %}Intento de reserva{% endif %} · <span class="m">{{ f.busqueda }}</span></h1>
+    <span class="tag {{ f.clase }}">{{ f.estado }}{% if f.sin_cerrar %} · sin cerrar{% endif %}</span></div>
+  <dl class="ficha relleno">
+    {% if f.cita %}
+    <div><dt class="k">Fecha y hora</dt><dd class="m">{{ f.cita.fecha|date:"l d/m/Y"|lower }}{% if f.cita.hora %} · {{ f.cita.hora|time:"H:i" }}{% endif %}</dd></div>
+    <div><dt class="k">Oficina</dt><dd>{{ f.cita.oficina|default:"—" }}</dd></div>
+    <div><dt class="k">Localizador</dt><dd class="m">{{ f.cita.localizador|default:"—" }}</dd></div>
+    <div><dt class="k">Origen</dt><dd class="m">{{ f.origen }}</dd></div>
+    {% elif f.hueco %}
+    <div><dt class="k">Hueco visto</dt><dd>{{ f.hueco }}</dd></div>
+    {% endif %}
+    <div><dt class="k">Trámite</dt><dd>{% if f.tramite %}<span class="m">{{ f.tramite.etiqueta }}</span> · {{ f.tramite.provincia }}{% else %}<span class="m">{{ f.perfil }}</span>{% endif %}</dd></div>
+    <div><dt class="k">Cliente</dt><dd class="m">{% if f.cliente %}<a class="lk" href="{% url 'panel:cliente' f.cliente %}">{{ f.cliente }}</a>{% else %}sin cliente (baja){% endif %}</dd></div>
+    {% if f.asistencia %}<div><dt class="k">Asistencia</dt><dd>{{ asistencia_texto }}</dd></div>{% endif %}
+    {% if f.anulada %}<div><dt class="k">Anulada</dt><dd><span class="m">{{ f.anulada|fecha_corta }}</span> · {{ motivo_texto }}</dd></div>{% endif %}
+  </dl>
+</section>
+
+<section class="pn" aria-labelledby="titulo-como">
+  <div class="ph"><h2 id="titulo-como" class="pt">Cómo se consiguió</h2></div>
+  <ol class="relleno linea-tiempo">
+    <li><span class="m">{{ f.visto|fecha_corta }}</span> · HAY_CITA en la consulta {{ f.consulta_id }}</li>
+    {% if f.abierta %}<li><span class="m">{{ f.abierta|fecha_corta }}</span> · reserva {% if f.modo == "automatica" %}automática{% else %}para la persona{% endif %}{% if f.paso %} · llegó a <span class="m">{{ f.paso }}</span>{% endif %}</li>{% endif %}
+    {% if f.motivo_parada and f.estado != "RESERVADA" %}<li>{{ f.motivo_parada }}</li>{% endif %}
+    {% if f.cerrada %}<li><span class="m">{{ f.cerrada|fecha_corta }}</span> · {{ f.estado|lower }}</li>{% elif f.estado == "EN CURSO" %}<li>en curso (la lleva el motor)</li>{% endif %}
+    {% if f.anulada %}<li><span class="m">{{ f.anulada|fecha_corta }}</span> · anulada</li>{% endif %}
+  </ol>
+  {% if f.se_puede_cerrar %}
+  <form method="post" action="{% url 'panel:cita_cerrar' f.consulta_id %}" class="relleno-pie">{% csrf_token %}
+    <p class="k">{% if f.sin_cerrar %}El motor no la cerró (¿se reinició?).{% else %}Quedó para la persona.{% endif %} Cerrarla solo la marca como cerrada en la base: no toca ICP ni el navegador del motor.</p>
+    <button type="submit" class="mod">Cerrar la reserva</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if justificante %}
+<section class="pn" aria-labelledby="titulo-justificante">
+  <div class="ph"><h2 id="titulo-justificante" class="pt">Justificante</h2>
+    <a class="mod" href="{% url 'panel:cita_justificante' f.consulta_id 'pdf' %}">Descargar PDF</a></div>
+  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>El justificante lleva los datos del cliente en claro: es la única pantalla del CMS que los enseña. No hagas capturas.</p></div>
+  <details class="relleno ver-justificante">
+    <summary class="mod"><span class="si-cerrado">Ver el justificante</span><span class="si-abierto">Ocultar el justificante</span></summary>
+    <a href="{% url 'panel:cita_justificante' f.consulta_id 'png' %}" target="_blank" rel="noopener"><img class="justificante" src="{% url 'panel:cita_justificante' f.consulta_id 'png' %}" alt="Justificante de la cita (imagen)" loading="lazy"></a>
+  </details>
+</section>
+{% endif %}
+
+{% if puede_asistencia %}
+<section class="pn" aria-labelledby="titulo-asistencia">
+  <div class="ph"><h2 id="titulo-asistencia" class="pt">Asistencia</h2></div>
+  <form method="post" action="{% url 'panel:cita_asistencia' f.consulta_id %}" class="relleno acciones-ficha">{% csrf_token %}
+    {% for clave, texto in asistencias %}<button type="submit" name="asistencia" value="{{ clave }}" class="mod"{% if f.asistencia == clave %} aria-pressed="true"{% endif %}>{{ texto|capfirst }}</button>{% endfor %}
+    {% if f.asistencia %}<button type="submit" name="asistencia" value="" class="mod">Sin marcar</button>{% endif %}
+  </form>
+</section>
+{% endif %}
+
+{% if f.busqueda_anulada and not f.busqueda_archivada %}
+<section class="pn" aria-labelledby="titulo-busqueda-anulada">
+  <div class="ph"><h2 id="titulo-busqueda-anulada" class="pt">Búsqueda <span class="m">{{ f.busqueda }}</span>: ANULADA</h2></div>
+  <p class="k relleno-x">No vuelve sola a buscar. Pásala a pausada (y actívala después a mano) o bórrala.</p>
+  <div class="relleno acciones-ficha">
+    <form method="post" action="{% url 'panel:reabrir' f.busqueda %}">{% csrf_token %}<input type="hidden" name="volver" value="{% url 'panel:cita' f.consulta_id %}"><button type="submit" class="mod">Pasar a pausada</button></form>
+    <a class="del" href="{% url 'panel:borrar' f.busqueda %}">Borrar la búsqueda</a>
+  </div>
+</section>
+{% endif %}
+
+{% if f.se_puede_anular %}
+<section class="pn zona-roja" aria-labelledby="titulo-anular">
+  <div class="ph"><h2 id="titulo-anular" class="pt">Anular</h2></div>
+  <form method="post" action="{% url 'panel:cita_anular' f.consulta_id %}" class="relleno" autocomplete="off">{% csrf_token %}
+    <p class="k">Anúlala antes en ICP (noVNC u otro navegador). Aquí solo se registra: la cita deja de contar y la búsqueda queda ANULADA (nunca vuelve sola a buscar).</p>
+    <div class="campo">
+      <label for="motivo" class="k">Motivo</label>
+      <select id="motivo" name="motivo" class="inp medio">{% for clave, texto in motivos %}<option value="{{ clave }}">{{ texto|capfirst }}</option>{% endfor %}</select>
+    </div>
+    <div class="campo">
+      <label for="confirmacion" class="k">Escribe <span class="m">{{ confirmar_con }}</span> para confirmar</label>
+      <input id="confirmacion" name="confirmacion" class="inp medio m" autocomplete="off" spellcheck="false" autocapitalize="off">
+    </div>
+    <button type="submit" class="del">Ya la anulé en ICP: registrarlo</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

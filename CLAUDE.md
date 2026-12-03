@@ -67,7 +67,9 @@ Antes de cualquier cambio, leer:
   uvicorn, rol `cita_cms`, migración 0013), desarrollo en local con `herramientas/cms.sh`.
   **2b** (horario de cada búsqueda, migración 0016) hecha y en `main`. **2c** (clientes:
   alta en dos pasos, listado enmascarado, ficha y baja; motor 0017 `consentimiento` y CMS
-  `0001_clientes`) escrita el 03/12/2026, pendiente de tests. Despliegue en el NAS después del 08/12, con la v0.4.0 del motor (las
+  `0001_clientes`) y edición de clientes (0018, CMS 0002) en `main` el 03/12/2026. **2d**
+  dividida en 2d-1 citas, 2d-2 parámetros y 2d-3 actividad; **2d-1** (0019, CMS 0003)
+  en `main` el 03/12/2026 (listado por periodos con histórico, justificante PNG/PDF). Despliegue en el NAS después del 08/12, con la v0.4.0 del motor (las
   migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).

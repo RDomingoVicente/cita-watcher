@@ -3,11 +3,20 @@
 #
 #   herramientas/cms.sh construir   imágenes cita-cms:test y cita-cms:dev (cms/Dockerfile)
 #   herramientas/cms.sh base        crea la base cita_cms_dev (migraciones + datos ficticios); si ya existe, la migra
+#   herramientas/cms.sh ejemplos    añade a cita_cms_dev citas ficticias en cada estado (fase 2d-1)
 #   herramientas/cms.sh test        tests del CMS (base temporal test_cita_cms_dev)
 #   herramientas/cms.sh arrancar    CMS en http://127.0.0.1:8424/ (pide la contraseña)
 #   herramientas/cms.sh arrancar --tailscale
 #                                   CMS en http://<IP de Tailscale del HP>:8424/, solo en esa IP
 #                                   (para probarlo desde el móvil o el PC por el tailnet)
+#   CMS_CITAS=<dir> herramientas/cms.sh arrancar
+#                                   monta <dir> (solo lectura) como la carpeta citas/ del NAS:
+#                                   justificante de ejemplo-reservada en
+#                                   <dir>/20261203-090000-ejemplo-reservada/justificante.png
+#                                   Docker sin root: el 10001 del contenedor es en el HP el
+#                                   <inicio de /etc/subuid> + 10000 (534288 en el HP). Permiso
+#                                   solo para él, con ACL: setfacl -m u:534288:x en ~, <dir> y
+#                                   la carpeta; setfacl -m u:534288:r en el PNG (0600).
 #   herramientas/cms.sh parar       para el CMS local (y cualquier contenedor que ocupe el 8424)
 #   herramientas/cms.sh borrar      borra la base cita_cms_dev (pide confirmación)
 #
@@ -94,6 +103,14 @@ with psycopg.connect(autocommit=True) as c:
     datos.crear(c)
 print('base $BD con datos ficticios')
 " ;;
+  ejemplos)
+    servidor
+    contenedor cita-cms:test python -c "
+import psycopg
+from panel.tests import datos
+with psycopg.connect(autocommit=True) as c:
+    print('citas de ejemplo:', ', '.join(datos.crear_citas(c)) or 'ya estaban')
+" ;;
   test)
     servidor
     contenedor cita-cms:test python manage.py test panel -v 2 ;;
@@ -135,6 +152,11 @@ print('base $BD con datos ficticios')
     echo "comprobando esquema y usuario (manage.py preparar)…"
     contenedor cita-cms:dev python manage.py preparar \
       || { echo "error: preparar ha fallado (mensaje justo encima); el CMS no se arranca" >&2; exit 1; }
+    if [ -n "${CMS_CITAS:-}" ]; then
+      [ -d "$CMS_CITAS" ] || { echo "error: CMS_CITAS=$CMS_CITAS no es un directorio" >&2; exit 1; }
+      ENTORNO+=(-e CITA_CITAS_DIR=/citas -v "$(cd "$CMS_CITAS" && pwd):/citas:ro")
+      echo "justificantes desde $CMS_CITAS (solo lectura)"
+    fi
     PUBLICAR=(--name "$NOMBRE_CONTENEDOR" -p "$IP:$PUERTO:8000")
     echo "CMS local en http://$IP:$PUERTO/   (usuario admin; Ctrl-C para parar)"
     [ -n "${NOMBRE:-}" ] && echo "  también: http://$NOMBRE:$PUERTO/"

@@ -23,7 +23,7 @@ SECCIONES = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
     ("clientes", "Clientes", "panel:clientes", None),
     ("tramites", "Trámites", None, "2e"),
-    ("citas", "Citas reservadas", None, "2d"),
+    ("citas", "Citas reservadas", "panel:citas", None),
     ("relevo", "Relevo", None, "2g"),
     ("consultas", "Consultas (todas)", None, "2d"),
     ("actividad", "Actividad del sistema", None, "2d"),
@@ -32,6 +32,7 @@ SECCIONES = (
 )
 NAV_MOVIL = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
+    ("citas", "Citas", "panel:citas", None),
     ("consultas", "Consultas", None, "2d"),
     ("relevo", "Relevo", None, "2g"),
     ("ajustes", "Ajustes", None, "2d"),

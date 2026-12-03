@@ -120,10 +120,14 @@ services:
       CMS_PASSWORD: ${CMS_PASSWORD:-}
       # Nombre con que se llama al CMS (MagicDNS del NAS e IP del tailnet).
       CMS_HOSTS: ${CMS_HOSTS:-rdv-nas.tail1aac93.ts.net,${NOVNC_BIND}}
+      # Justificantes (2d-1): el CMS los enseña y genera el PDF; solo lectura.
+      CITA_CITAS_DIR: /citas
       TZ: Europe/Madrid
     volumes:
       # El mismo certificado de Tailscale que noVNC (server.crt y server.key).
       - ./certs:/certs:ro
+      # Datos personales (justificantes): solo lectura; el CMS corre con el mismo UID 10001.
+      - ./citas:/citas:ro
     ports:
       # Solo en la IP del NAS en el tailnet (nunca 0.0.0.0), como ntfy y noVNC.
       - "${CMS_BIND:-${NOVNC_BIND}}:${CMS_PUERTO:-8424}:8000"

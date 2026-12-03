@@ -186,3 +186,18 @@ def test_migrar_cms_desde_la_cli(
     assert cli.main(["migrar", "--cms"]) == 0
     assert "ninguna (al día)" in capsys.readouterr().out
     db.comprobar_migraciones(conn, MIGRACIONES)  # el motor sigue al día
+
+
+def test_permisos_de_la_2d_citas(base_limpia: psycopg.Connection) -> None:
+    """0003_citas: anulación y asistencia de la cita, cerrar una reserva parada y los
+    estados ANULADA y archivada de la búsqueda. Nada más de esas tablas."""
+    c = base_limpia
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert _columnas(c, "cita_reservada", "UPDATE") == {"anulada", "motivo_anulacion", "origen_anulacion", "asistencia"}
+    assert _columnas(c, "sesion_reserva", "UPDATE") == {"cerrada", "detalle"}
+    assert _columnas(c, "busqueda", "UPDATE") == {"activa", "anulada", "archivada"}
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'cita_reservada', 'INSERT'), "
+        "has_table_privilege('cita_cms', 'cita_reservada', 'DELETE'), "
+        "has_table_privilege('cita_cms', 'sesion_reserva', 'DELETE')"
+    ).fetchone() == (False, False, False)

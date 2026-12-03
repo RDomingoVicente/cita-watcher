@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import psycopg
 
@@ -27,7 +27,10 @@ FILTROS_CONSULTA = (
     ("todos", "Todos"), ("SIN_CITA", "SIN_CITA"), ("HAY_CITA", "HAY_CITA"), ("inc", "Incidencias"),
     ("WAF_RECHAZO", "WAF_RECHAZO"),
 )
-FILTROS_BUSQUEDA = (("todas", "Todas"), ("activa", "Activas"), ("pausada", "Pausadas"), ("sin_horario", "Sin horario"))
+FILTROS_BUSQUEDA = (
+    ("todas", "Todas"), ("activa", "Activas"), ("pausada", "Pausadas"), ("sin_horario", "Sin horario"),
+    ("anulada", "Anuladas"),
+)
 DIAS_LETRA = {1: "L", 2: "M", 3: "X", 4: "J", 5: "V", 6: "S", 7: "D"}
 
 
@@ -100,7 +103,7 @@ class FilaBusqueda:
     perfil: str
     tramite: Tramite | None
     activa: bool
-    estado: str  # activa | pausada | sin_horario
+    estado: str  # activa | pausada | sin_horario | anulada (su cita se anuló, 0019)
     ventana: str | None
     nota_ventana: str
     programado_desde: datetime | None
@@ -130,7 +133,7 @@ def busquedas_del_periodo(conn: psycopg.Connection, periodo: Periodo, ahora: dat
         bid = ids[b.nombre]
         # Vigente o programado: lo mismo que exige busquedas.activar.
         con_horario = b.vigente is not None or b.programado_desde is not None
-        estado = "activa" if b.activa else ("pausada" if con_horario else "sin_horario")
+        estado = "activa" if b.activa else ("anulada" if b.anulada else ("pausada" if con_horario else "sin_horario"))
         nota = ""
         if b.vigente is not None:
             if not planificador.en_ventana(b.vigente, ahora):
@@ -603,6 +606,7 @@ FILTROS_CLIENTE = (
 RESULTADO_RESERVA = {"confirmada": "RESERVADA", "sin_confirmacion": "REVISAR", "cancelada": "PERDIDA"}
 FILTROS_TRAMITE = (
     ("todos", "Todos"), ("en_curso", "En curso"), ("reservadas", "Reservadas"), ("revisar", "Revisar o perdidas"),
+    ("anuladas", "Anuladas"),
 )
 
 
@@ -648,7 +652,7 @@ def _proximas_citas(conn: psycopg.Connection) -> dict[str, Cita]:
         JOIN consulta c ON c.id = r.consulta_id
         JOIN busqueda b ON b.id = c.busqueda_id
         JOIN titular t ON t.id = b.titular_id
-        WHERE r.fecha_cita >= (now() AT TIME ZONE 'Europe/Madrid')::date
+        WHERE r.fecha_cita >= (now() AT TIME ZONE 'Europe/Madrid')::date AND r.anulada IS NULL
         ORDER BY t.alias, r.fecha_cita, r.hora_cita NULLS LAST
         """
     ):
@@ -664,7 +668,7 @@ def clientes_listado(conn: psycopg.Connection, clave: str) -> list[FilaCliente]:
         for a, buscando, total in conn.execute(
             """
             SELECT t.alias, count(b.id) FILTER (WHERE b.activa), count(b.id)
-            FROM titular t LEFT JOIN busqueda b ON b.titular_id = t.id GROUP BY t.alias
+            FROM titular t LEFT JOIN busqueda b ON b.titular_id = t.id AND b.archivada IS NULL GROUP BY t.alias
             """
         )
     }
@@ -687,7 +691,7 @@ class FilaTramite:
     perfil: str
     tramite: Tramite | None
     solicitado: datetime
-    estado: str  # EN CURSO | PAUSADA | SIN HORARIO | RESERVADA | REVISAR | PERDIDA | PARADA
+    estado: str  # EN CURSO | PAUSADA | SIN HORARIO | RESERVADA | REVISAR | PERDIDA | PARADA | ANULADA
     cita: Cita | None = None
     reserva: datetime | None = None
 
@@ -697,12 +701,14 @@ class FilaTramite:
             return "reservadas"
         if self.estado in ("REVISAR", "PERDIDA", "PARADA"):
             return "revisar"
+        if self.estado == "ANULADA":
+            return "anuladas"
         return "en_curso" if self.estado == "EN CURSO" else "otros"
 
     @property
     def clase(self) -> str:
         return {"EN CURSO": "activa", "PAUSADA": "pausada", "SIN HORARIO": "sin-horario", "RESERVADA": "hay-cita",
-                "REVISAR": "incidencia", "PARADA": "incidencia", "PERDIDA": "waf"}[self.estado]
+                "REVISAR": "incidencia", "PARADA": "incidencia", "PERDIDA": "sin-cita", "ANULADA": "waf"}[self.estado]
 
 
 @dataclass
@@ -722,11 +728,11 @@ def cliente(conn: psycopg.Connection, clave: str, alias: str) -> PantallaCliente
     ).fetchall())
     # Última reserva de cada búsqueda: su resultado y, si se confirmó, la cita.
     reservas = {
-        nombre: (abierta, resultado, cerrada, Cita(fecha, hora, oficina, localizador) if fecha else None)
-        for nombre, abierta, resultado, cerrada, fecha, hora, oficina, localizador in conn.execute(
+        nombre: (abierta, resultado, cerrada, Cita(fecha, hora, oficina, localizador) if fecha else None, anulada)
+        for nombre, abierta, resultado, cerrada, fecha, hora, oficina, localizador, anulada in conn.execute(
             """
             SELECT DISTINCT ON (b.nombre) b.nombre, s.abierta, s.resultado, s.cerrada,
-                   r.fecha_cita, r.hora_cita, r.oficina, r.localizador
+                   r.fecha_cita, r.hora_cita, r.oficina, r.localizador, r.anulada
             FROM sesion_reserva s
             JOIN consulta c ON c.id = s.consulta_id
             JOIN busqueda b ON b.id = c.busqueda_id
@@ -748,12 +754,187 @@ def cliente(conn: psycopg.Connection, clave: str, alias: str) -> PantallaCliente
             estado = "PAUSADA"
         cita = reserva = None
         if b.nombre in reservas:
-            abierta, resultado, cerrada, cita = reservas[b.nombre]
+            abierta, resultado, cerrada, cita, anulada = reservas[b.nombre]
             reserva = abierta
-            if resultado in RESULTADO_RESERVA:
+            if b.activa:
+                pass  # reactivada después de esa reserva: manda EN CURSO
+            elif anulada is not None:
+                estado = "ANULADA"
+            elif resultado in RESULTADO_RESERVA:
                 estado = RESULTADO_RESERVA[resultado]
             elif cerrada is not None or not b.activa:
                 estado = "PARADA"  # cerrada sin resultado (plazo de la persona) o en curso a mano
+        if b.anulada is not None:
+            estado = "ANULADA"
         filas.append(FilaTramite(b.nombre, b.perfil, catalogo.get(b.perfil), creadas[b.nombre], estado, cita, reserva))
     filas.sort(key=lambda f: f.solicitado, reverse=True)
     return PantallaCliente(fila, filas)
+
+
+# --- Citas e intentos de reserva (fase 2d-1, §6.7 y §6.8) ------------------------------------
+
+FILTROS_CITA = (
+    ("todos", "Todos"), ("reservada", "Reservadas"), ("revisar", "Por revisar"), ("en_curso", "En curso"),
+    ("perdida", "Perdidas"), ("anulada", "Anuladas"),
+)
+# Listado de citas (decisión del usuario, 03/12/2026): nada se archiva a mano; lo viejo y
+# lo de búsquedas archivadas pasa solo al histórico. «Rango» busca en todo, por fecha.
+RECIENTES_DIAS = 30
+PERIODOS_CITA = (("proximas", "Próximas"), ("recientes", f"Últimos {RECIENTES_DIAS} días"),
+                 ("historico", "Histórico"), ("rango", "Rango"))
+# Enlaces de antes de existir el histórico; «todas» sigue valiendo (sin botón).
+ALIAS_PERIODO_CITA = {"pasadas": "recientes"}
+CLASE_CITA = {"RESERVADA": "hay-cita", "REVISAR": "incidencia", "PARADA": "incidencia", "EN CURSO": "activa",
+              "PERDIDA": "sin-cita", "ANULADA": "waf"}
+FILTRO_DE_ESTADO = {"RESERVADA": "reservada", "REVISAR": "revisar", "PARADA": "revisar", "EN CURSO": "en_curso",
+                    "PERDIDA": "perdida", "ANULADA": "anulada"}
+
+
+def plazo_reserva_s(conn: psycopg.Connection) -> float:
+    """Pasado esto desde `abierta`, una reserva sin cerrar ya no la lleva el motor: se ve
+    como PARADA «sin cerrar» y se puede cerrar a mano (decisión del usuario, 03/12/2026)."""
+    try:
+        p = parametros.cargar(conn)
+    except ErrorConfiguracion:
+        return 3600.0
+    return p.reserva_max_s + p.reserva_espera_persona_s + p.reserva_relevo_max_s
+
+
+@dataclass
+class FilaCita:
+    """Un intento de reserva (sesion_reserva) o una cita (cita_reservada) de una consulta.
+    Sin datos personales: alias del cliente, hueco ofuscado, oficina y localizador."""
+
+    consulta_id: int
+    busqueda: str
+    perfil: str
+    tramite: Tramite | None
+    cliente: str | None
+    visto: datetime  # cuándo se vio el hueco (inicio de la consulta)
+    abierta: datetime | None
+    cerrada: datetime | None
+    resultado: str | None
+    modo: str | None
+    paso: str | None
+    detalle: dict | None
+    dir_capturas: str | None
+    cita_id: int | None
+    cita: Cita | None
+    origen: str | None
+    anulada: datetime | None
+    motivo_anulacion: str | None
+    asistencia: str | None
+    busqueda_anulada: bool
+    busqueda_archivada: bool
+    estado: str = ""
+    sin_cerrar: bool = False  # PARADA porque pasó el plazo sin que el motor la cerrara
+
+    @property
+    def clase(self) -> str:
+        return CLASE_CITA[self.estado]
+
+    @property
+    def filtro(self) -> str:
+        return FILTRO_DE_ESTADO[self.estado]
+
+    @property
+    def hueco(self) -> str | None:
+        """Texto del hueco visto (ofuscado por el motor), para las que no llegaron a cita."""
+        return (self.detalle or {}).get("hueco")
+
+    @property
+    def fecha_ref(self) -> date:
+        """La fecha de la cita o, si no la hay, el día en que se vio el hueco."""
+        return self.cita.fecha if self.cita else self.visto.astimezone(MADRID).date()
+
+    @property
+    def motivo_parada(self) -> str | None:
+        d = self.detalle or {}
+        return d.get("cierre") or d.get("motivo") or d.get("parada_en")
+
+    @property
+    def se_puede_cerrar(self) -> bool:
+        return self.estado == "PARADA" and self.cerrada is None
+
+    @property
+    def se_puede_anular(self) -> bool:
+        return self.cita_id is not None and self.anulada is None
+
+
+def periodo_cita(f: FilaCita, hoy: date) -> str:
+    """Próximas: de hoy en adelante y lo que pide atención (en curso o parada sin cerrar).
+    Histórico: lo de búsquedas archivadas y lo de hace más de RECIENTES_DIAS días."""
+    if f.busqueda_archivada:
+        return "historico"
+    if f.fecha_ref >= hoy or f.estado == "EN CURSO" or (f.estado == "PARADA" and f.cerrada is None):
+        return "proximas"
+    if f.fecha_ref >= hoy - timedelta(days=RECIENTES_DIAS):
+        return "recientes"
+    return "historico"
+
+
+def _estado_cita(f: FilaCita, ahora: datetime, plazo_s: float) -> None:
+    if f.anulada is not None:
+        f.estado = "ANULADA"
+    elif f.cita_id is not None or f.resultado == "confirmada":
+        f.estado = "RESERVADA"
+    elif f.resultado in RESULTADO_RESERVA:
+        f.estado = RESULTADO_RESERVA[f.resultado]
+    elif f.cerrada is not None or f.detalle is not None:
+        f.estado = "PARADA"
+    elif f.abierta is not None and (ahora - f.abierta).total_seconds() > plazo_s:
+        f.estado, f.sin_cerrar = "PARADA", True
+    else:
+        f.estado = "EN CURSO"
+
+
+SQL_CITAS = """
+SELECT c.id, b.nombre, b.perfil, t.alias, c.inicio, s.abierta, s.cerrada, s.resultado, s.modo, s.paso,
+       s.detalle, s.dir_capturas, r.id, r.fecha_cita, r.hora_cita, r.oficina, r.localizador, r.origen,
+       r.anulada, r.motivo_anulacion, r.asistencia, b.anulada IS NOT NULL, b.archivada IS NOT NULL
+FROM consulta c
+JOIN busqueda b ON b.id = c.busqueda_id
+LEFT JOIN titular t ON t.id = b.titular_id
+LEFT JOIN sesion_reserva s ON s.consulta_id = c.id
+LEFT JOIN cita_reservada r ON r.consulta_id = c.id
+WHERE (s.consulta_id IS NOT NULL OR r.id IS NOT NULL) {filtro}
+ORDER BY coalesce(s.abierta, r.reservada) DESC
+"""
+
+
+def _filas_citas(conn: psycopg.Connection, filtro: str = "", args: tuple = ()) -> list[FilaCita]:
+    catalogo = tramites()
+    ahora = datetime.now(MADRID)
+    plazo = plazo_reserva_s(conn)
+    filas = []
+    for (cid, nombre, perfil, alias, inicio, abierta, cerrada, resultado, modo, paso, detalle, dir_capturas,
+         rid, fecha, hora, oficina, localizador, origen, anulada, motivo, asistencia, b_anulada,
+         b_archivada) in conn.execute(SQL_CITAS.format(filtro=filtro), args):
+        f = FilaCita(
+            cid, nombre, perfil, catalogo.get(perfil), alias, inicio, abierta, cerrada, resultado, modo, paso,
+            detalle, dir_capturas, rid, Cita(fecha, hora, oficina, localizador) if fecha else None, origen,
+            anulada, motivo, asistencia, b_anulada, b_archivada,
+        )
+        _estado_cita(f, ahora, plazo)
+        filas.append(f)
+    return filas
+
+
+def citas_listado(conn: psycopg.Connection) -> list[FilaCita]:
+    return _filas_citas(conn)
+
+
+def cita(conn: psycopg.Connection, consulta_id: int) -> FilaCita | None:
+    filas = _filas_citas(conn, "AND c.id = %s", (consulta_id,))
+    return filas[0] if filas else None
+
+
+def indicadores_citas(filas: list[FilaCita], hoy: date) -> dict[str, int]:
+    reservadas = [f for f in filas if f.estado == "RESERVADA" and f.cita]
+    return {
+        "semana": sum(1 for f in reservadas if hoy <= f.cita.fecha <= hoy.fromordinal(hoy.toordinal() + 7)),
+        "pendientes": sum(1 for f in reservadas if f.cita.fecha >= hoy),
+        "total": len(reservadas),
+        "revisar": sum(1 for f in filas if f.estado == "REVISAR" or (f.estado == "PARADA" and f.cerrada is None)),
+        "perdidas": sum(1 for f in filas if f.estado == "PERDIDA"),
+    }

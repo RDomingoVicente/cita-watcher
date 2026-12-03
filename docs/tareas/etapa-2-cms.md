@@ -196,6 +196,34 @@ revisada por el usuario en escritorio y móvil):
 
 ### 2d. Citas, actividad y parámetros
 
+**Dividida en tres** (03/12/2026, aprobado por el usuario, que quiere verla en marcha antes
+de dar cada parte por buena): 2d-1 citas → 2d-2 parámetros → 2d-3 actividad.
+
+**2d-1 hecha (03/12/2026), tests en verde; pendiente de verla en el NAS con la v0.4.0.** Decisiones del usuario ese día:
+- **Anular** («Ya la anulé en ICP: registrarlo», motivo de una lista cerrada y el alias):
+  la cita queda ANULADA y `citas.tiene_cita` la ignora; **su búsqueda queda ANULADA, nunca
+  activa**: no se puede activar hasta «Pasar a pausada» (luego, activarla a mano) o
+  «Borrar». Motivo sin texto libre (podría llevar datos personales).
+- **Borrar una búsqueda = archivarla**: desaparece de Búsquedas y de la ficha del cliente,
+  no se reactiva, el nombre queda ocupado; consultas, reservas, cita y justificante se
+  conservan y se ven en Citas.
+- **Reserva PARADA**: botón «Cerrar la reserva» (solo en la base: no toca ICP ni el
+  navegador del motor). Una reserva sin cerrar pasado `reserva.max_s` +
+  `reserva.espera_persona_s` + `reserva.relevo_max_s` se ve como PARADA «sin cerrar».
+- Motor 0019 (anulación y asistencia en `cita_reservada`; `anulada` y `archivada` en
+  `busqueda`; eventos `cita_anulada`, `reabierta`, `archivada`); CMS 0003 (UPDATE de esas
+  columnas y de `sesion_reserva.cerrada`/`detalle`). Pantallas `/citas` y `/citas/<consulta>`
+  con el justificante (PNG de `citas/`, PDF con Pillow en la imagen del CMS; `citas/` en
+  solo lectura en el compose). Pendiente tras verlo: agrupar por fecha, trámite o
+  provincia (§6.7) y el admin de Django en solo lectura.
+- **Listado de Citas por periodo** (sin archivar nada a mano ni migración): «Próximas» (de
+  hoy en adelante, más las EN CURSO y las PARADAS sin cerrar), «Últimos 30 días»,
+  «Histórico» (más de 30 días y todo lo de búsquedas archivadas) y «Rango» desde–hasta por
+  fecha de la cita o del hueco visto, en todo. Los 30 días, constante del CMS
+  (`lecturas.RECIENTES_DIAS`). En el HP: `cms.sh ejemplos` (una cita por estado) y
+  `CMS_CITAS=<dir> cms.sh arrancar` para ver un justificante.
+- **Parámetros (2d-2):** los que no son franjas solo se muestran, con su historial.
+
 - Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
   PDF bajo demanda, anulación registrada a mano, asistencia marcada a mano.
   Migración: campos de anulación y asistencia en `cita_reservada`.

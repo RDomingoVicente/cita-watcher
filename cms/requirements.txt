@@ -3,3 +3,4 @@
 Django==5.2.19             # 5.2 LTS
 uvicorn==0.55.0            # ASGI (sin extras: h11 y click)
 psycopg[binary]==3.3.9     # la misma familia que el motor (>=3.2,<4)
+Pillow==11.3.0             # 2d-1: PDF del justificante a partir de su PNG

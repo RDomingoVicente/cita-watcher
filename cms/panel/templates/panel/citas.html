@@ -1,0 +1,72 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Citas reservadas{% endblock %}
+{% block contenido %}
+<div class="resumen indicadores">
+  <div class="pn indicador"><p class="k">Próximos 7 días</p><p class="big m{% if indicadores.semana %} verde{% endif %}">{{ indicadores.semana }}</p><p class="sub m">citas reservadas</p></div>
+  <div class="pn indicador"><p class="k">Pendientes · total</p><p class="big m">{{ indicadores.pendientes }} · {{ indicadores.total }}</p><p class="sub m">de hoy en adelante · todas</p></div>
+  <div class="pn indicador"><p class="k">Por revisar</p><p class="big m{% if indicadores.revisar %} aviso{% endif %}">{{ indicadores.revisar }}</p><p class="sub m">revisar y paradas sin cerrar</p></div>
+  <div class="pn indicador"><p class="k">Perdidas</p><p class="big m">{{ indicadores.perdidas }}</p><p class="sub m">nadie escribió el CAPTCHA a tiempo</p></div>
+</div>
+
+<section class="pn" aria-labelledby="titulo-citas">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h1 id="titulo-citas" class="pt">Citas e intentos</h1>
+      {% include "panel/_filtros.html" with filtros=periodos etiqueta="Periodo" %}
+      {% if periodo == "rango" %}
+      <form method="get" class="rango">
+        <input type="hidden" name="periodo" value="rango">
+        {% if filtro != "todos" %}<input type="hidden" name="estado" value="{{ filtro }}">{% endif %}
+        {% if busqueda %}<input type="hidden" name="busqueda" value="{{ busqueda }}">{% endif %}
+        <label for="desde" class="k">Desde</label>
+        <input id="desde" name="desde" type="date" class="inp corto" value="{{ desde|date:'Y-m-d' }}">
+        <label for="hasta" class="k">Hasta</label>
+        <input id="hasta" name="hasta" type="date" class="inp corto" value="{{ hasta|date:'Y-m-d' }}">
+        <button type="submit" class="mod">Aplicar</button>
+      </form>
+      {% elif periodo == "historico" %}
+      <p class="k">Citas de hace más de {{ recientes_dias }} días y las de búsquedas borradas.</p>
+      {% endif %}
+      {% include "panel/_filtros.html" with etiqueta="Filtrar por estado" %}
+    </div>
+    {% if busquedas %}
+    <form method="get" class="fila-busqueda">
+      {% if periodo != "proximas" %}<input type="hidden" name="periodo" value="{{ periodo }}">{% endif %}
+      {% if periodo == "rango" %}<input type="hidden" name="desde" value="{{ desde|date:'Y-m-d' }}"><input type="hidden" name="hasta" value="{{ hasta|date:'Y-m-d' }}">{% endif %}
+      {% if filtro != "todos" %}<input type="hidden" name="estado" value="{{ filtro }}">{% endif %}
+      <label for="busqueda" class="k">Búsqueda</label>
+      <select id="busqueda" name="busqueda" class="inp medio">
+        <option value="">Todas</option>
+        {% for b in busquedas %}<option value="{{ b }}"{% if b == busqueda %} selected{% endif %}>{{ b }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="mod">Aplicar</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if filas %}
+  <div class="tabla-desplazable">
+  <table class="citas tarjetas">
+    <thead><tr><th scope="col">Fecha</th><th scope="col">Búsqueda · cliente</th><th scope="col">Trámite</th><th scope="col">Estado</th><th scope="col">Oficina · localizador</th><th scope="col" class="r">Acciones</th></tr></thead>
+    <tbody>
+      {% for f in filas %}
+      <tr>
+        <td class="m" data-etiqueta="Fecha">{% if f.cita %}{{ f.cita.fecha|date:"D d/m/Y"|lower }}{% if f.cita.hora %} {{ f.cita.hora|time:"H:i" }}{% endif %}{% else %}<span class="tenue">hueco visto</span> {{ f.visto|fecha_corta }}{% if f.hueco %}<span class="detalle-celda">{{ f.hueco }}</span>{% endif %}{% endif %}</td>
+        <td data-etiqueta="Búsqueda"><a class="seleccionar" href="{% url 'panel:cita' f.consulta_id %}"><span class="nombre">{{ f.busqueda }}</span><span class="m detalle-celda">{% if f.cliente %}cliente {{ f.cliente }}{% else %}sin cliente (baja){% endif %}</span></a></td>
+        <td data-etiqueta="Trámite">{% if f.tramite %}<span class="m">{{ f.tramite.etiqueta }}</span><span class="detalle-celda">{{ f.tramite.provincia }}</span>{% else %}<span class="m">{{ f.perfil }}</span>{% endif %}</td>
+        <td data-etiqueta="Estado"><span class="tag {{ f.clase }}">{{ f.estado }}</span>{% if f.sin_cerrar %}<span class="detalle-celda aviso">sin cerrar</span>{% elif f.asistencia %}<span class="detalle-celda">{% if f.asistencia == "acudio" %}acudió{% else %}no acudió{% endif %}</span>{% endif %}</td>
+        <td data-etiqueta="Oficina">{% if f.cita %}{{ f.cita.oficina|default:"—" }}<span class="m detalle-celda">{{ f.cita.localizador|default:"sin localizador" }}</span>{% else %}—{% endif %}</td>
+        <td class="r" data-etiqueta="Acciones"><a class="mod" href="{% url 'panel:cita' f.consulta_id %}">{% if f.estado == "RESERVADA" %}Ver cita{% elif f.estado == "REVISAR" or f.estado == "PARADA" %}Revisar{% else %}Ver intento{% endif %}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="pie-tabla">
+    {% include "panel/_paginacion.html" with p=paginacion %}
+  </div>
+  {% else %}
+  <p class="vacio">{% if filtros.0.n %}Ninguna con este estado.{% else %}Nada en este periodo.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -31,6 +31,9 @@ PANTALLAS = [
     f"/clientes/{datos.ALIAS}", f"/clientes/{datos.ALIAS_2}", f"/clientes/{datos.ALIAS}?estado=reservadas",
     "/clientes/nuevo", "/clientes/no-existe",
     f"/clientes/{datos.ALIAS}/editar", f"/clientes/{datos.ALIAS_2}/editar", "/clientes/no-existe/editar",
+    "/citas", "/citas?periodo=todas", f"/citas?estado={datos.NIE}&busqueda={datos.EMAIL}&periodo={datos.MOVIL}",
+    "/citas?periodo=historico", f"/citas?periodo=rango&desde={datos.NIE}&hasta={datos.MOVIL}",
+    "/citas?periodo=rango&desde=2026-01-01&hasta=2027-01-01", "/citas/999999999", f"/busquedas/{datos.PAUSADA}/borrar", "/?estado=anulada",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),
@@ -44,6 +47,9 @@ POSTS = [
     ("/clientes", {"buscar": datos.NIE}),
     ("/clientes", {"buscar": datos.NOMBRE_2}),
     ("/clientes?filtro=buscando", {"buscar": datos.MOVIL}),
+    (f"/busquedas/{datos.PAUSADA}/borrar", {"confirmacion": datos.NIE}),
+    (f"/busquedas/{datos.PAUSADA}/reabrir", {"volver": f"/?q={datos.NIE}"}),
+    ("/citas/999999999/anular", {"confirmacion": datos.NIE, "motivo": datos.NOMBRE}),
 ]
 # El alta: lo escrito vuelve al navegador (excepción), pero nunca a los logs.
 ALTAS = [

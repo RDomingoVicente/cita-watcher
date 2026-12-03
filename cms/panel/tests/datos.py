@@ -111,3 +111,65 @@ def _consulta(conn: psycopg.Connection, busqueda: str, hace: str, estado: str, p
         "UPDATE busqueda SET ultima_consulta = (SELECT max(inicio) FROM consulta c WHERE c.busqueda_id = busqueda.id) "
         "WHERE nombre = %s", (busqueda,),
     )
+
+
+# --- Citas de ejemplo (fase 2d-1), solo para ver la pantalla en local ----------------------
+# `herramientas/cms.sh ejemplos`; los tests no las usan. Una búsqueda por estado, todas
+# inactivas (como las deja el motor tras reservar). `ejemplo-reservada` apunta a la carpeta
+# CARPETA_EJEMPLO: con `CMS_CITAS=<dir> herramientas/cms.sh arrancar`, el CMS local enseña
+# <dir>/CARPETA_EJEMPLO/justificante.png si existe (nunca en el repositorio).
+CARPETA_EJEMPLO = "20261203-090000-ejemplo-reservada"
+# (búsqueda, cliente, hace, sesión: (cerrada, resultado, paso, detalle) o None, cita: días o None, anular)
+EJEMPLOS_CITAS = [
+    ("ejemplo-reservada", ALIAS_2, "3 hours", (True, "confirmada", "acReservar", None), 4, False),
+    ("ejemplo-pasada", ALIAS, "12 days", (True, "confirmada", "acReservar", None), -2, False),
+    ("ejemplo-anulada", ALIAS, "6 days", (True, "confirmada", "acReservar", None), 9, True),
+    ("ejemplo-perdida", ALIAS, "1 day", (True, "cancelada", "acVerFormulario",
+                                         {"hueco": "Día 05/12/2026 a las 10:20", "motivo": "nadie escribió el CAPTCHA"}),
+     None, False),
+    ("ejemplo-parada", ALIAS, "5 hours", (False, None, "acOfertarCita",
+                                          {"motivo": "la página no cuadra con lo esperado"}), None, False),
+    ("ejemplo-sin-cerrar", ALIAS_2, "2 hours", (False, None, None, None), None, False),
+]
+
+
+def crear_citas(conn: psycopg.Connection) -> list[str]:
+    from psycopg.types.json import Jsonb
+
+    from cita_watcher.datos import citas
+
+    hechas = []
+    for nombre, alias, hace, sesion, dias, anular in EJEMPLOS_CITAS:
+        if conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone():
+            continue
+        busquedas.alta(conn, nombre, "burgos-huella-tie", alias, origen=ORIGEN)
+        consulta = conn.execute(
+            "INSERT INTO consulta (busqueda_id, inicio, fin, estado, paso_alcanzado, mensaje, asn) "
+            "SELECT id, now() - %s::interval, now() - %s::interval + interval '20 seconds', 'HAY_CITA', "
+            "'acCitar', 'Paso 1 de 5', 3352 FROM busqueda WHERE nombre = %s RETURNING id",
+            (hace, hace, nombre),
+        ).fetchone()[0]
+        cerrada, resultado, paso, detalle = sesion
+        conn.execute(
+            "INSERT INTO sesion_reserva (consulta_id, abierta, cerrada, resultado, modo, paso, detalle) "
+            "VALUES (%s, now() - %s::interval, CASE WHEN %s THEN now() - %s::interval + interval '4 minutes' END, "
+            "%s, 'automatica', %s, %s)",
+            (consulta, hace, cerrada, hace, resultado, paso, Jsonb(detalle) if detalle else None),
+        )
+        if dias is not None:
+            cita = conn.execute(
+                "INSERT INTO cita_reservada (consulta_id, localizador, fecha_cita, hora_cita, oficina, origen, reservada) "
+                "VALUES (%s, %s, current_date + %s, '09:40', 'CNP BURGOS FICTICIA', 'automatica', "
+                "now() - %s::interval + interval '4 minutes') RETURNING id",
+                (consulta, f"EJ{consulta:05d}", dias, hace),
+            ).fetchone()[0]
+            if anular:
+                citas.anular(conn, cita, "otra_via", origen="cms")
+        hechas.append(nombre)
+    # También en una base con los ejemplos de antes de existir la carpeta.
+    conn.execute(
+        "UPDATE sesion_reserva SET dir_capturas = %s WHERE consulta_id IN "
+        "(SELECT c.id FROM consulta c JOIN busqueda b ON b.id = c.busqueda_id WHERE b.nombre = 'ejemplo-reservada')",
+        (f"/citas/{CARPETA_EJEMPLO}",),
+    )
+    return hechas

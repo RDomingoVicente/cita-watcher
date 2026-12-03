@@ -31,7 +31,7 @@
           <a class="seleccionar solo-movil" href="{{ f.url_movil }}"><span class="nombre">{{ f.nombre }}</span><span class="m detalle-celda">{% if f.cliente %}cliente {{ f.cliente }}{% else %}sin cliente (baja){% endif %}</span></a>
         </td>
         <td data-etiqueta="Trámite">{% if f.tramite %}<span class="m">{{ f.tramite.etiqueta }}</span><span class="detalle-celda">{{ f.tramite.provincia }} · {{ f.tramite.oficina|lower }}</span>{% else %}<span class="m">{{ f.perfil }}</span><span class="detalle-celda aviso">perfil no válido o ausente</span>{% endif %}</td>
-        <td data-etiqueta="Estado">{% if f.estado == "activa" %}<span class="tag activa">ACTIVA</span>{% elif f.estado == "pausada" %}<span class="tag pausada">PAUSADA</span>{% else %}<span class="tag sin-horario">SIN HORARIO</span>{% endif %}</td>
+        <td data-etiqueta="Estado">{% if f.estado == "activa" %}<span class="tag activa">ACTIVA</span>{% elif f.estado == "pausada" %}<span class="tag pausada">PAUSADA</span>{% elif f.estado == "anulada" %}<span class="tag waf">ANULADA</span><span class="detalle-celda">su cita se anuló</span>{% else %}<span class="tag sin-horario">SIN HORARIO</span>{% endif %}</td>
         <td class="m" data-etiqueta="Ventana">{% if f.ventana %}{{ f.ventana }}{% elif f.programado_desde %}desde {{ f.programado_desde|fecha_corta }}{% else %}—{% endif %}{% if f.nota_ventana %}<span class="detalle-celda">{{ f.nota_ventana }}</span>{% endif %}</td>
         <td class="m r" data-etiqueta="Consultas">{{ f.consultas|miles }}{% if f.ultima_consulta %}<span class="detalle-celda">última {{ f.ultima_consulta|relativa }}</span>{% endif %}</td>
         <td data-etiqueta="Por día">
@@ -46,7 +46,10 @@
             <form method="post" action="{% url 'panel:pausar' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Pausar</button></form>
           {% elif f.estado == "pausada" %}
             <form method="post" action="{% url 'panel:activar' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Activar</button></form>
+          {% elif f.estado == "anulada" %}
+            <form method="post" action="{% url 'panel:reabrir' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Pasar a pausada</button></form>
           {% endif %}
+          {% if f.estado != "activa" %}<a class="del" href="{% url 'panel:borrar' f.nombre %}">Borrar</a>{% endif %}
           <a class="mod" href="{% url 'panel:horario' f.nombre %}">{% if f.estado == "sin_horario" %}Definir horario{% else %}Horario{% endif %}</a>
           </div>
         </td>

@@ -25,7 +25,7 @@ class Listado(ConSesion):
     def test_filtros_de_busqueda_con_recuento(self) -> None:
         r = self.client.get("/")
         cuentas = {f["clave"]: f["n"] for f in r.context["filtros"]}
-        self.assertEqual(cuentas, {"todas": 3, "activa": 1, "pausada": 1, "sin_horario": 1})
+        self.assertEqual(cuentas, {"todas": 3, "activa": 1, "pausada": 1, "sin_horario": 1, "anulada": 0})
         r = self.client.get("/?estado=pausada")
         self.assertEqual([f.nombre for f in r.context["filas"]], [datos.PAUSADA])
         r = self.client.get("/?estado=inventado")

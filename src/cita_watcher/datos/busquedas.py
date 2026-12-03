@@ -41,6 +41,7 @@ class FilaBusqueda:
     vigente: Horario | None
     programado_desde: datetime | None
     ultima_consulta: datetime | None
+    anulada: datetime | None = None  # su cita se anuló (0019): no se activa hasta «pasar a pausada»
 
 
 def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str) -> None:
@@ -88,7 +89,8 @@ def _seleccion(
     return conn.execute(
         """
         SELECT b.id, b.nombre, b.activa, b.titular_id FROM busqueda b
-        JOIN titular t ON t.id = b.titular_id WHERE t.alias = %s ORDER BY b.nombre FOR UPDATE OF b
+        JOIN titular t ON t.id = b.titular_id WHERE t.alias = %s AND b.archivada IS NULL
+        ORDER BY b.nombre FOR UPDATE OF b
         """,
         (alias,),
     ).fetchall()
@@ -110,7 +112,14 @@ def activar(
             if activa:
                 sin_cambio.append(nombre_b)
                 continue
-            if titular_id is None:
+            anulada, archivada = conn.execute(
+                "SELECT anulada, archivada FROM busqueda WHERE id = %s", (busqueda_id,)
+            ).fetchone()  # type: ignore[misc]
+            if archivada is not None:
+                motivo = "está archivada"
+            elif anulada is not None:
+                motivo = "su cita se anuló: pásala antes a pausada"
+            elif titular_id is None:
                 motivo = "no tiene titular (dado de baja)"
             elif not tiene_vigente_o_programado(conn, busqueda_id):
                 motivo = "no tiene horario vigente ni programado"
@@ -161,11 +170,11 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
                h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min,
                (SELECT lower(p.vigencia) FROM busqueda_horario p
                 WHERE p.busqueda_id = b.id AND lower(p.vigencia) > now()),
-               b.ultima_consulta
+               b.ultima_consulta, b.anulada
         FROM busqueda b
         LEFT JOIN titular t ON t.id = b.titular_id
         LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
-        WHERE %(alias)s::text IS NULL OR t.alias = %(alias)s
+        WHERE (%(alias)s::text IS NULL OR t.alias = %(alias)s) AND b.archivada IS NULL
         ORDER BY b.nombre
         """,
         {"alias": alias},
@@ -173,5 +182,45 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
     resultado = []
     for f in filas:
         vigente = Horario(tuple(f[4]), f[5], f[6], f[7], f[8]) if f[4] is not None else None
-        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10]))
+        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10], f[11]))
     return resultado
+
+
+def _bloquear(conn: psycopg.Connection, nombre: str) -> tuple[int, bool, datetime | None, datetime | None]:
+    fila = conn.execute(
+        "SELECT id, activa, anulada, archivada FROM busqueda WHERE nombre = %s FOR UPDATE", (nombre,)
+    ).fetchone()
+    if not fila:
+        raise ErrorUsuario(f"no existe la búsqueda {nombre}")
+    return fila  # type: ignore[return-value]
+
+
+def pasar_a_pausada(conn: psycopg.Connection, nombre: str, origen: str = "cli") -> None:
+    """Saca una búsqueda del estado ANULADA (su cita se anuló): queda pausada y ya se puede
+    activar a mano. Nunca la activa (decisión del usuario, 03/12/2026)."""
+    with conn.transaction():
+        busqueda_id, _, anulada, archivada = _bloquear(conn, nombre)
+        if archivada is not None:
+            raise ErrorUsuario(f"la búsqueda {nombre} está archivada")
+        if anulada is None:
+            raise ErrorUsuario(f"la búsqueda {nombre} no está anulada")
+        conn.execute("UPDATE busqueda SET anulada = NULL WHERE id = %s", (busqueda_id,))
+        _evento(conn, busqueda_id, "reabierta", origen)
+        notificar_cambio(conn)
+    log.info("búsqueda %s pasada a pausada", nombre)
+
+
+def archivar(conn: psycopg.Connection, nombre: str, origen: str = "cli") -> None:
+    """«Borrar» una búsqueda que no está activa: desaparece de los listados y no se puede
+    reactivar; su historial (consultas, reservas, citas y justificante) se conserva y el
+    nombre queda ocupado (decisión del usuario, 03/12/2026)."""
+    with conn.transaction():
+        busqueda_id, activa, _, archivada = _bloquear(conn, nombre)
+        if archivada is not None:
+            raise ErrorUsuario(f"la búsqueda {nombre} ya está archivada")
+        if activa:
+            raise ErrorUsuario(f"la búsqueda {nombre} está activa: páusala antes de borrarla")
+        conn.execute("UPDATE busqueda SET archivada = clock_timestamp() WHERE id = %s", (busqueda_id,))
+        _evento(conn, busqueda_id, "archivada", origen)
+        notificar_cambio(conn)
+    log.info("búsqueda %s archivada", nombre)

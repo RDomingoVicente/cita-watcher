@@ -1,6 +1,6 @@
 from django.urls import path
 
-from panel import vistas
+from panel import vistas, vistas_citas
 
 app_name = "panel"
 urlpatterns = [
@@ -17,4 +17,13 @@ urlpatterns = [
     path("clientes/<slug:alias>/datos", vistas.cliente_datos, name="cliente_datos"),
     path("clientes/<slug:alias>/editar", vistas.cliente_editar, name="cliente_editar"),
     path("clientes/<slug:alias>/baja", vistas.cliente_baja, name="cliente_baja"),
+    # Fase 2d-1: citas e intentos de reserva.
+    path("citas", vistas_citas.citas, name="citas"),
+    path("citas/<int:consulta_id>", vistas_citas.cita, name="cita"),
+    path("citas/<int:consulta_id>/justificante.<str:formato>", vistas_citas.justificante, name="cita_justificante"),
+    path("citas/<int:consulta_id>/anular", vistas_citas.anular, name="cita_anular"),
+    path("citas/<int:consulta_id>/asistencia", vistas_citas.asistencia, name="cita_asistencia"),
+    path("citas/<int:consulta_id>/cerrar", vistas_citas.cerrar, name="cita_cerrar"),
+    path("busquedas/<slug:nombre>/reabrir", vistas_citas.reabrir, name="reabrir"),
+    path("busquedas/<slug:nombre>/borrar", vistas_citas.borrar, name="borrar"),
 ]

@@ -1,0 +1,24 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Borrar {{ nombre }}{% endblock %}
+{% block contenido %}
+<div class="formulario-ancho">
+<form method="post" class="pn zona-roja" autocomplete="off">
+  {% csrf_token %}
+  <div class="ph"><h1 class="pt">Borrar la búsqueda <span class="m">{{ nombre }}</span></h1></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    {% if activa %}<div class="banner aviso">{% icono "aviso" 16 %}<p>Está activa: páusala antes de borrarla.</p></div>{% endif %}
+    <p>Desaparece de Búsquedas y de la ficha del cliente y no se puede reactivar. Sus consultas, sus reservas y el justificante se conservan (se siguen viendo en Citas) y el nombre queda ocupado.</p>
+    <div class="campo">
+      <label for="confirmacion" class="k">Escribe <span class="m">{{ nombre }}</span> para confirmar</label>
+      <input id="confirmacion" name="confirmacion" class="inp medio m" autocomplete="off" spellcheck="false" autocapitalize="off">
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <a class="lk" href="{% url 'panel:busquedas' %}">Cancelar</a>
+    <button type="submit" class="del"{% if activa %} disabled{% endif %}>Borrar</button>
+  </div>
+</form>
+</div>
+{% endblock %}

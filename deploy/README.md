@@ -344,9 +344,15 @@ seguridad. La protección de los datos es el cifrado.
 ### Cita anulada en ICP: volver a vigilar
 
 Tras una reserva, las búsquedas del titular quedan en pausa y el motor no reserva otra cita
-mientras le conste una de hoy en adelante (`cita_reservada`). Si la cita se anula en ICP,
-hasta la fase 2d del CMS («Anular», que la marcará como ANULADA) se borra a mano esa fila;
-el registro de la reserva (`sesion_reserva`) y el justificante de `citas/` se quedan:
+mientras le conste una de hoy en adelante y sin anular (`cita_reservada`).
+
+**Desde la v0.4.0, con el CMS:** en Citas, la cita → «Ya la anulé en ICP: registrarlo»
+(motivo y alias). La cita queda ANULADA y deja de contar; la búsqueda queda ANULADA y
+nunca vuelve sola a buscar: «Pasar a pausada» (y activarla a mano) o «Borrar» (se archiva:
+su historial y el justificante se conservan).
+
+**Hasta la v0.4.0 (NAS en v0.3.5, sin CMS):** se borra a mano esa fila; el registro de la
+reserva (`sesion_reserva`) y el justificante de `citas/` se quedan:
 
 ```sh
 docker compose exec -T db pg_dump -U cita -Fc cita > copias/cita-$(date +%F-%H%M).dump
@@ -358,7 +364,11 @@ docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WH
 ### Datos personales en disco
 
 - `citas/`: los justificantes, que son los únicos ficheros con datos personales. Dueño
-  10001 y permisos 0700. Fuera de cualquier copia que salga del NAS.
+  10001 y permisos 0700. Fuera de cualquier copia que salga del NAS. El CMS (v0.4.0) los
+  lee en solo lectura con el mismo usuario 10001 que el motor: no hace falta ningún permiso
+  más. Si un justificante no se puede leer, la ficha de la cita sale sin él y el log del CMS
+  dice «no puede leer el justificante de la carpeta …»: revisar dueño y permisos, nunca
+  abrir `citas/` a otros usuarios.
 - `capturas/`: el HTML ofuscado de las páginas inesperadas (sin NIE ni nombre).
 - `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados**. La clave
   (`CITA_CLAVE_DATOS`) no debe viajar con ellos.

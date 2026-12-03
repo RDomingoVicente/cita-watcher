@@ -10,7 +10,7 @@ import re
 from datetime import datetime
 
 from cita_watcher import config
-from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.datos import busquedas, citas, horarios, titulares
 
 from panel.bd import conectar
 
@@ -81,3 +81,31 @@ def nombre_sugerido(perfil: str, alias: str) -> str:
     """
     nombre = re.sub(r"[^a-z0-9-]+", "-", f"{perfil}-{alias}".lower()).strip("-")
     return nombre[:LONGITUD_NOMBRE].rstrip("-")
+
+
+# --- Citas (fase 2d-1) ----------------------------------------------------------------------
+
+
+def anular_cita(cita_id: int, motivo: str) -> str:
+    with conectar() as conn:
+        return citas.anular(conn, cita_id, motivo, origen=ORIGEN)
+
+
+def marcar_asistencia(cita_id: int, asistencia: str | None) -> None:
+    with conectar() as conn:
+        citas.marcar_asistencia(conn, cita_id, asistencia)
+
+
+def cerrar_reserva(consulta_id: int, plazo_s: float) -> None:
+    with conectar() as conn:
+        citas.cerrar_a_mano(conn, consulta_id, plazo_s)
+
+
+def pasar_a_pausada(nombre: str) -> None:
+    with conectar() as conn:
+        busquedas.pasar_a_pausada(conn, nombre, origen=ORIGEN)
+
+
+def archivar(nombre: str) -> None:
+    with conectar() as conn:
+        busquedas.archivar(conn, nombre, origen=ORIGEN)
