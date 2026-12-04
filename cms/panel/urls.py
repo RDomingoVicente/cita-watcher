@@ -1,6 +1,6 @@
 from django.urls import path
 
-from panel import vistas, vistas_citas
+from panel import vistas, vistas_citas, vistas_parametros
 
 app_name = "panel"
 urlpatterns = [
@@ -26,4 +26,7 @@ urlpatterns = [
     path("citas/<int:consulta_id>/cerrar", vistas_citas.cerrar, name="cita_cerrar"),
     path("busquedas/<slug:nombre>/reabrir", vistas_citas.reabrir, name="reabrir"),
     path("busquedas/<slug:nombre>/borrar", vistas_citas.borrar, name="borrar"),
+    # Fase 2d-2: parámetros.
+    path("parametros", vistas_parametros.parametros_vista, name="parametros"),
+    path("parametros/<str:nombre>", vistas_parametros.parametro, name="parametro"),
 ]

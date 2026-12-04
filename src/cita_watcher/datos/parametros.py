@@ -3,8 +3,9 @@
 Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada,
 ASN esperado, reserva automática (0005), espaciado del crawler del catálogo (0008) y
 plazo del recordatorio de los avisos de estado (0009), espera del challenge de F5 (0010) y
-plazo de la persona tras HAY_CITA (0014) y mínimo entre sesiones nuevas (0015). El valor es JSON. `fijar` cierra el vigente y abre el nuevo en el mismo
-instante (se conserva el histórico) y avisa por NOTIFY para que `vigilar` los relea.
+plazo de la persona tras HAY_CITA (0014) y mínimo entre sesiones nuevas (0015). El valor es JSON. `fijar` (CLI) y `fijar_varios` (CMS, 2d-2: varios a la vez) cierran el
+vigente y abren el nuevo en el mismo instante (se conserva el histórico, con su origen
+desde la 0020) y avisan por NOTIFY para que `vigilar` los relea.
 
 ASN esperado: manda la tabla; si no se puede leer, ASN_ESPERADO del `.env`.
 """
@@ -196,7 +197,7 @@ def listar(conn: psycopg.Connection) -> list[FilaParametro]:
     return [FilaParametro(*f) for f in filas]
 
 
-def fijar(conn: psycopg.Connection, nombre: str, valor_texto: str) -> Any:
+def fijar(conn: psycopg.Connection, nombre: str, valor_texto: str, origen: str = "cli") -> Any:
     """Nuevo valor desde ahora (cierra el vigente). Valida el conjunto antes de guardar."""
     if nombre not in NOMBRES:
         raise ErrorUsuario(f"parámetro desconocido: {nombre} (disponibles: {', '.join(NOMBRES)})")
@@ -204,24 +205,94 @@ def fijar(conn: psycopg.Connection, nombre: str, valor_texto: str) -> Any:
         valor = json.loads(valor_texto)
     except json.JSONDecodeError:
         raise ErrorUsuario(f"{nombre}: el valor debe ser JSON (números tal cual, textos entre comillas)") from None
-    candidatos = {**vigentes(conn), nombre: valor}
-    try:
-        Parametros.desde(candidatos)
-    except ErrorConfiguracion as exc:
-        raise ErrorUsuario(f"valor no válido: {exc}") from None
-    with conn.transaction():
-        conn.execute("SELECT 1 FROM parametro WHERE nombre = %s FOR UPDATE", (nombre,))
-        instante = conn.execute("SELECT clock_timestamp()").fetchone()[0]  # type: ignore[index]
-        conn.execute(
-            """
-            UPDATE parametro SET vigencia = tstzrange(lower(vigencia), %(t)s, '[)')
-            WHERE nombre = %(n)s AND vigencia @> %(t)s
-            """,
-            {"n": nombre, "t": instante},
-        )
-        conn.execute(
-            "INSERT INTO parametro (nombre, vigencia, valor) VALUES (%s, tstzrange(%s, NULL, '[)'), %s)",
-            (nombre, instante, Jsonb(valor)),
-        )
-        notificar_cambio(conn)
+    fijar_varios(conn, {nombre: valor}, origen=origen)
     return valor
+
+
+# Lo que el CMS puede cambiar (fase 2d-2, decisión del usuario del 03/12/2026): las franjas.
+# El resto, solo lectura en el CMS (incluido intervalo.minimo_s, el freno de 20 s).
+EDITABLES_CMS = ("frecuencia.franjas", "frecuencia.por_defecto")
+
+
+def fijar_varios(
+    conn: psycopg.Connection,
+    cambios: dict[str, Any],
+    *,
+    origen: str,
+    solo: tuple[str, ...] | None = None,
+    base: dict[str, datetime] | None = None,
+) -> datetime | None:
+    """Varios parámetros en una transacción: valida el conjunto entero, cierra los vigentes
+    y abre los nuevos en el mismo instante, y avisa una sola vez a `vigilar`.
+
+    `cambios`: valores ya decodificados (no texto JSON). Los que no cambian no crean versión.
+    `solo`: los nombres que este origen puede tocar (el CMS, EDITABLES_CMS).
+    `base`: desde cuándo regía cada uno al empezar a editar (todos los del conjunto, cambien o
+    no); si otro cambió alguno entre medias, ErrorUsuario y no se guarda nada. Devuelve el instante, o None si no había cambios."""
+    if origen not in ("cli", "cms"):
+        raise ValueError(f"origen no válido: {origen}")
+    for nombre in cambios:
+        if nombre not in NOMBRES:
+            raise ErrorUsuario(f"parámetro desconocido: {nombre} (disponibles: {', '.join(NOMBRES)})")
+        if solo is not None and nombre not in solo:
+            raise ErrorUsuario(f"{nombre}: no se puede cambiar desde aquí")
+    with conn.transaction():
+        # Con `base`, se comprueban todos los que se editaban juntos (las franjas y el por
+        # defecto son un conjunto), aunque alguno no cambie.
+        nombres = sorted(set(cambios) | set(base or {}))
+        filas = conn.execute(
+            "SELECT nombre, valor, lower(vigencia) FROM parametro "
+            "WHERE nombre = ANY(%s) AND vigencia @> clock_timestamp() ORDER BY nombre FOR UPDATE",
+            (nombres,),
+        ).fetchall()
+        actuales = {n: (v, d) for n, v, d in filas}
+        if base is not None:
+            for nombre in nombres:
+                desde = actuales.get(nombre, (None, None))[1]
+                if base.get(nombre) != desde:
+                    raise ErrorUsuario(f"{nombre} ha cambiado mientras lo editabas: vuelve a cargar la página")
+        nuevos = {n: v for n, v in cambios.items() if n not in actuales or actuales[n][0] != v}
+        try:
+            Parametros.desde({**vigentes(conn), **cambios})
+        except ErrorConfiguracion as exc:
+            raise ErrorUsuario(f"valor no válido: {exc}") from None
+        if not nuevos:
+            return None
+        instante = conn.execute("SELECT clock_timestamp()").fetchone()[0]  # type: ignore[index]
+        for nombre, valor in sorted(nuevos.items()):
+            conn.execute(
+                """
+                UPDATE parametro SET vigencia = tstzrange(lower(vigencia), %(t)s, '[)')
+                WHERE nombre = %(n)s AND vigencia @> %(t)s
+                """,
+                {"n": nombre, "t": instante},
+            )
+            conn.execute(
+                "INSERT INTO parametro (nombre, vigencia, valor, origen) VALUES (%s, tstzrange(%s, NULL, '[)'), %s, %s)",
+                (nombre, instante, Jsonb(valor), origen),
+            )
+        notificar_cambio(conn)
+    return instante
+
+
+@dataclass(frozen=True)
+class Version:
+    valor: Any
+    desde: datetime
+    hasta: datetime | None  # None: la vigente
+    origen: str | None  # cli | cms | None (anterior a la 0020)
+
+
+def historial(conn: psycopg.Connection, nombre: str) -> list[Version]:
+    """Versiones de un parámetro, de la más reciente a la más antigua (sin las futuras)."""
+    return [
+        Version(*f)
+        for f in conn.execute(
+            """
+            SELECT valor, lower(vigencia), upper(vigencia), origen FROM parametro
+            WHERE nombre = %s AND lower(vigencia) <= clock_timestamp()
+            ORDER BY lower(vigencia) DESC
+            """,
+            (nombre,),
+        )
+    ]

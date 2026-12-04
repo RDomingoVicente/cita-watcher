@@ -1,0 +1,42 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Parámetro {{ nombre }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:parametros' %}">‹ Parámetros</a></p>
+
+<section class="pn" aria-labelledby="titulo-parametro">
+  <div class="ph">
+    <h1 id="titulo-parametro" class="pt">Historial de <span class="m">{{ nombre }}</span></h1>
+    <span class="k">{% if editable %}se cambia en Parámetros{% else %}solo lectura · se cambia con la CLI{% endif %}</span>
+  </div>
+  {% if descripcion %}<p class="sub relleno-x">{{ descripcion|capfirst }}.</p>{% endif %}
+  {% if versiones %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Desde</th><th scope="col">Hasta</th><th scope="col">Origen</th><th scope="col">Valor</th></tr></thead>
+    <tbody>
+      {% for v in versiones %}
+      <tr>
+        <td class="m" data-etiqueta="Desde">{{ v.desde|fecha_corta }}</td>
+        <td class="m" data-etiqueta="Hasta">{% if v.hasta %}{{ v.hasta|fecha_corta }}{% else %}<span class="tag activa">VIGENTE</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Origen">{{ v.origen }}</td>
+        <td data-etiqueta="Valor">
+          {% if es_franjas %}
+          <details class="mas"><summary class="m">{{ v.valor }}</summary>
+            <ol class="franjas-version">
+              {% for f in v.filas %}<li class="m"><span class="muestra {{ f.nombre }}"></span> {{ f.nombre }} · {{ f.dias_texto }} · {{ f.desde }}–{{ f.hasta }} · {{ f.min_s }}–{{ f.max_s }} s</li>{% endfor %}
+            </ol>
+          </details>
+          {% else %}<span class="m">{{ v.valor }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Sin versiones.</p>
+  {% endif %}
+  <p class="k relleno-pie">Origen «—»: versiones anteriores a la migración 0020 (siembra de las migraciones o la CLI).</p>
+</section>
+{% endblock %}

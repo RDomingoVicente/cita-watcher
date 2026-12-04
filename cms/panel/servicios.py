@@ -10,7 +10,7 @@ import re
 from datetime import datetime
 
 from cita_watcher import config
-from cita_watcher.datos import busquedas, citas, horarios, titulares
+from cita_watcher.datos import busquedas, citas, horarios, parametros, titulares
 
 from panel.bd import conectar
 
@@ -109,3 +109,10 @@ def pasar_a_pausada(nombre: str) -> None:
 def archivar(nombre: str) -> None:
     with conectar() as conn:
         busquedas.archivar(conn, nombre, origen=ORIGEN)
+
+
+def fijar_franjas(valores: dict, base: dict[str, datetime]) -> datetime | None:
+    """Franjas y por defecto a la vez (fase 2d-2). Solo esos dos parámetros; si otro los
+    cambió desde `base`, ErrorUsuario y nada se guarda. None si no había cambios."""
+    with conectar() as conn:
+        return parametros.fijar_varios(conn, valores, origen=ORIGEN, solo=parametros.EDITABLES_CMS, base=base)

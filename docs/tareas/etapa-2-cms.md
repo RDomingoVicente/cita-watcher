@@ -224,6 +224,25 @@ de dar cada parte por buena): 2d-1 citas → 2d-2 parámetros → 2d-3 actividad
   `CMS_CITAS=<dir> cms.sh arrancar` para ver un justificante.
 - **Parámetros (2d-2):** los que no son franjas solo se muestran, con su historial.
 
+**2d-2 hecha (04/12/2026), tests en verde; pendiente de verla en marcha.** Decisiones del usuario ese día:
+- `/parametros`: `frecuencia.franjas` y `frecuencia.por_defecto` en un borrador que viaja
+  entero en cada envío (sin JavaScript): subir, bajar, quitar y añadir filas no guardan
+  nada; «Validar» enseña qué cambia (filas nuevas, quitadas, solo el orden) y la semana
+  resultante; «Aplicar» guarda las dos con `parametros.fijar_varios` (una transacción, un
+  aviso a `vigilar`, `solo=EDITABLES_CMS` y la vigencia de partida: si la CLI las cambió
+  entre medias, 409 y nada se guarda). Esperas en segundos, con los minutos al lado.
+- **`intervalo.minimo_s`, solo lectura** (es el freno de 20 s), como el resto: por grupos,
+  con valor, desde cuándo y enlace al historial (`/parametros/<nombre>`).
+- «Consultas a ICP por hora» por franja (corregido el 04/12/2026 a petición del usuario): cada
+  ciclo es duración de la consulta + espera (la espera cuenta desde el `fin` de la anterior),
+  con la mediana de `fin − inicio` de los últimos 7 días (sin PREVIA_FALLIDA). Por búsqueda
+  y, si hay más de una, con las búsquedas activas de verdad (sin selector), recortado por el
+  turno único de `vigilar`: una consulta cada max(`intervalo.minimo_s`, duración). Es un
+  máximo: navegadores nuevos (`sesion.nueva_min_s`), errores y breaker lo bajan.
+- Motor 0020: `parametro.origen` (`cli`/`cms`; NULL en lo anterior), que enseña el
+  historial. CMS 0004: INSERT de una versión y UPDATE de `vigencia`; nunca del valor ni
+  DELETE.
+
 - Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
   PDF bajo demanda, anulación registrada a mano, asistencia marcada a mano.
   Migración: campos de anulación y asistencia en `cita_reservada`.

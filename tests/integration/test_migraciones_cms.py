@@ -201,3 +201,13 @@ def test_permisos_de_la_2d_citas(base_limpia: psycopg.Connection) -> None:
         "has_table_privilege('cita_cms', 'cita_reservada', 'DELETE'), "
         "has_table_privilege('cita_cms', 'sesion_reserva', 'DELETE')"
     ).fetchone() == (False, False, False)
+
+
+def test_permisos_de_la_2d_parametros(base_limpia: psycopg.Connection) -> None:
+    """0004_parametros: versión nueva (INSERT) y cerrar la vigente (UPDATE de la vigencia);
+    nunca cambiar el valor de una versión guardada ni borrar."""
+    c = base_limpia
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert _columnas(c, "parametro", "INSERT") == {"nombre", "vigencia", "valor", "origen"}
+    assert _columnas(c, "parametro", "UPDATE") == {"vigencia"}
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'parametro', 'DELETE')").fetchone() == (False,)

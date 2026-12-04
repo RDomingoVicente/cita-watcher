@@ -27,7 +27,7 @@ SECCIONES = (
     ("relevo", "Relevo", None, "2g"),
     ("consultas", "Consultas (todas)", None, "2d"),
     ("actividad", "Actividad del sistema", None, "2d"),
-    ("parametros", "Parámetros", None, "2d"),
+    ("parametros", "Parámetros", "panel:parametros", None),
     ("catalogo", "Catálogo y perfiles", None, "2f"),
 )
 NAV_MOVIL = (
@@ -35,7 +35,7 @@ NAV_MOVIL = (
     ("citas", "Citas", "panel:citas", None),
     ("consultas", "Consultas", None, "2d"),
     ("relevo", "Relevo", None, "2g"),
-    ("ajustes", "Ajustes", None, "2d"),
+    ("parametros", "Ajustes", "panel:parametros", None),
 )
 # Sin un recorrido en este tiempo, con búsquedas en su ventana, el chip pasa a aviso.
 RECORRIDO_VIEJO = timedelta(minutes=30)

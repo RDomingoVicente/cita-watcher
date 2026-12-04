@@ -110,3 +110,87 @@ def test_repetir_sin_aceptar_se_enciende(conn: psycopg.Connection) -> None:
     with conn.transaction(force_rollback=True):
         assert parametros.fijar(conn, "sesion.repetir_sin_aceptar", "true") is True
         assert parametros.cargar(conn).sesion_repetir_sin_aceptar is True
+
+
+# --- fijar_varios e historial (fase 2d-2, migración 0020) --------------------------------
+
+FRANJAS_2D2 = [
+    {"nombre": "caliente", "dias": [1, 2, 3, 4, 5], "desde": "08:00", "hasta": "10:00", "min_s": 300, "max_s": 480},
+    {"nombre": "valle", "dias": [6, 7], "desde": "00:00", "hasta": "24:00", "min_s": 1200, "max_s": 1800},
+]
+DEFECTO_2D2 = {"nombre": "templada", "min_s": 600, "max_s": 900}
+
+
+def _versiones(conn: psycopg.Connection, nombre: str) -> int:
+    return conn.execute("SELECT count(*) FROM parametro WHERE nombre = %s", (nombre,)).fetchone()[0]
+
+
+def test_fijar_varios_en_un_instante_con_origen(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        instante = parametros.fijar_varios(
+            conn, {"frecuencia.franjas": FRANJAS_2D2, "frecuencia.por_defecto": DEFECTO_2D2}, origen="cms"
+        )
+        filas = conn.execute(
+            "SELECT nombre, lower(vigencia), origen FROM parametro WHERE nombre LIKE 'frecuencia.%%' "
+            "AND upper_inf(vigencia) ORDER BY nombre"
+        ).fetchall()
+        assert filas == [("frecuencia.franjas", instante, "cms"), ("frecuencia.por_defecto", instante, "cms")]
+        p = parametros.cargar(conn)
+        assert (len(p.franjas), p.por_defecto.min_s) == (2, 600)
+        h = parametros.historial(conn, "frecuencia.franjas")
+        assert (h[0].valor, h[0].origen, h[0].hasta, h[1].hasta) == (FRANJAS_2D2, "cms", None, instante)
+
+
+def test_fijar_varios_avisa_una_sola_vez(conn: psycopg.Connection, oyente) -> None:  # type: ignore[no-untyped-def]
+    """El NOTIFY solo llega al confirmar: aquí se confirma y se deja como estaba."""
+    antes = {n: v for n, v in parametros.vigentes(conn).items() if n in parametros.EDITABLES_CMS}
+    oyente()
+    try:
+        parametros.fijar_varios(
+            conn, {"frecuencia.franjas": FRANJAS_2D2, "frecuencia.por_defecto": DEFECTO_2D2}, origen="cms"
+        )
+        assert oyente() == 1
+    finally:
+        parametros.fijar_varios(conn, antes, origen="cli")
+
+
+def test_fijar_varios_es_todo_o_nada(conn: psycopg.Connection) -> None:
+    antes = conn.execute("SELECT count(*) FROM parametro").fetchone()
+    with pytest.raises(ErrorUsuario, match="no válido"):
+        parametros.fijar_varios(
+            conn, {"frecuencia.franjas": FRANJAS_2D2, "frecuencia.por_defecto": {"nombre": "x", "min_s": 9, "max_s": 1}},
+            origen="cms",
+        )
+    assert conn.execute("SELECT count(*) FROM parametro").fetchone() == antes
+
+
+def test_fijar_varios_sin_cambios_no_crea_version(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        actual = parametros.vigentes(conn)["frecuencia.por_defecto"]
+        n = _versiones(conn, "frecuencia.por_defecto")
+        assert parametros.fijar_varios(conn, {"frecuencia.por_defecto": actual}, origen="cms") is None
+        assert _versiones(conn, "frecuencia.por_defecto") == n
+
+
+def test_fijar_varios_solo_lo_permitido(conn: psycopg.Connection) -> None:
+    with pytest.raises(ErrorUsuario, match="no se puede cambiar desde aquí"):
+        parametros.fijar_varios(conn, {"intervalo.minimo_s": 60}, origen="cms", solo=parametros.EDITABLES_CMS)
+    with pytest.raises(ErrorUsuario, match="desconocido"):
+        parametros.fijar_varios(conn, {"intervalo.inventado": 1}, origen="cms")
+
+
+def test_fijar_varios_rechaza_si_otro_cambio_entre_medias(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        base = {f.nombre: f.desde for f in parametros.listar(conn) if f.nombre in parametros.EDITABLES_CMS}
+        parametros.fijar(conn, "frecuencia.por_defecto", '{"nombre": "templada", "min_s": 100, "max_s": 200}')
+        n = _versiones(conn, "frecuencia.franjas")
+        with pytest.raises(ErrorUsuario, match="ha cambiado mientras lo editabas"):
+            parametros.fijar_varios(conn, {"frecuencia.franjas": FRANJAS_2D2}, origen="cms",
+                                    solo=parametros.EDITABLES_CMS, base=base)
+        assert _versiones(conn, "frecuencia.franjas") == n
+
+
+def test_fijar_desde_la_cli_guarda_el_origen(conn: psycopg.Connection) -> None:
+    with conn.transaction(force_rollback=True):
+        parametros.fijar(conn, "intervalo.minimo_s", "25")
+        assert parametros.historial(conn, "intervalo.minimo_s")[0].origen == "cli"

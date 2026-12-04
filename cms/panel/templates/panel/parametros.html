@@ -1,0 +1,209 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Parámetros{% endblock %}
+{% block contenido %}
+<form method="post" id="franjas" class="pn" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="filas" value="{{ b.filas|length }}">
+  <input type="hidden" name="base-franjas" value="{{ base_franjas }}">
+  <input type="hidden" name="base-defecto" value="{{ base_defecto }}">
+  {# Intro en un campo: valida (nunca «subir» la primera fila). #}
+  <button type="submit" name="accion" value="validar" class="solo-lector" tabindex="-1" aria-hidden="true">Validar</button>
+  <div class="ph">
+    <h1 class="pt">Franjas de frecuencia</h1>
+    <span class="k">{% if p.franjas_desde %}vigentes desde <span class="m">{{ p.franjas_desde|fecha_corta }}</span> · {% endif %}<a class="lk" href="{% url 'panel:parametro' 'frecuencia.franjas' %}">historial</a></span>
+  </div>
+  <div class="relleno">
+    {% if general %}
+    <div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ general }}</p></div>
+    {% elif b.hay_errores %}
+    <div class="banner error" role="alert">{% icono "error" 16 %}<p>Revisa las filas marcadas: no se ha guardado nada.</p></div>
+    {% endif %}
+
+    {% if paso == "revisar" %}
+    {# Paso 2: qué cambia. El borrador viaja oculto; «Aplicar» lo guarda. #}
+    {% for f in b.filas %}{% with i=forloop.counter0|stringformat:"d" %}
+    <input type="hidden" name="f{{ i }}-nombre" value="{{ f.nombre }}">
+    {% for d in f.dias %}<input type="hidden" name="f{{ i }}-dias" value="{{ d }}">{% endfor %}
+    <input type="hidden" name="f{{ i }}-desde" value="{{ f.desde }}"><input type="hidden" name="f{{ i }}-hasta" value="{{ f.hasta }}">
+    <input type="hidden" name="f{{ i }}-min_s" value="{{ f.min_s }}"><input type="hidden" name="f{{ i }}-max_s" value="{{ f.max_s }}">
+    {% endwith %}{% endfor %}
+    <input type="hidden" name="defecto-nombre" value="{{ b.defecto.nombre }}">
+    <input type="hidden" name="defecto-min_s" value="{{ b.defecto.min_s }}"><input type="hidden" name="defecto-max_s" value="{{ b.defecto.max_s }}">
+    <p class="sub">Revisa los cambios. Nada se guarda hasta «Aplicar»; después, <span class="m">vigilar</span> usa las franjas nuevas desde ese instante y las de ahora quedan en el historial.</p>
+    {% with lista=cambios.0 solo_orden=cambios.1 defecto_cambia=cambios.2 %}
+    <div class="tabla-desplazable">
+    <table class="tarjetas franjas-cambios">
+      <thead><tr><th scope="col">#</th><th scope="col">Franja</th><th scope="col">Días</th><th scope="col">Desde–hasta</th><th scope="col">Espera</th><th scope="col">Cambio</th></tr></thead>
+      <tbody>
+        {% for c in lista %}
+        <tr{% if c.clase == "quitada" %} class="tenue"{% endif %}>
+          <td class="m" data-etiqueta="#">{% if c.clase != "quitada" %}{{ forloop.counter }}{% else %}—{% endif %}</td>
+          <td data-etiqueta="Franja"><span class="muestra {{ c.fila.nombre }}"></span> {{ c.fila.nombre }}</td>
+          <td class="m" data-etiqueta="Días">{{ c.fila.dias_texto }}</td>
+          <td class="m" data-etiqueta="Desde–hasta">{{ c.fila.desde }}–{{ c.fila.hasta }}</td>
+          <td class="m" data-etiqueta="Espera">{{ c.fila.min_s }}–{{ c.fila.max_s }} s</td>
+          <td data-etiqueta="Cambio">{% if c.clase == "nueva" %}<span class="tag hay-cita">NUEVA</span>{% elif c.clase == "quitada" %}<span class="tag waf">QUITADA</span>{% else %}<span class="tag sin-cita">IGUAL</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td class="m" data-etiqueta="#">—</td>
+          <td data-etiqueta="Franja"><span class="muestra defecto"></span> {{ b.defecto.nombre }} <span class="k">(por defecto)</span></td>
+          <td class="m" data-etiqueta="Días">resto</td><td class="m" data-etiqueta="Desde–hasta">—</td>
+          <td class="m" data-etiqueta="Espera">{{ b.defecto.min_s }}–{{ b.defecto.max_s }} s</td>
+          <td data-etiqueta="Cambio">{% if defecto_cambia %}<span class="tag hay-cita">CAMBIA</span>{% else %}<span class="tag sin-cita">IGUAL</span>{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    {% if solo_orden %}<p class="k">Las filas son las mismas; cambia el orden (manda la primera que contiene el momento).</p>{% endif %}
+    {% endwith %}
+    {% else %}
+    {# Paso 1: el borrador. #}
+    <p class="sub">Hora de Madrid. Manda la <strong>primera</strong> fila que contiene el momento; fuera de todas, la de por defecto. Esperas en segundos entre dos consultas de una misma búsqueda. Subir, bajar, quitar o añadir no guarda nada.</p>
+    <div class="tabla-desplazable">
+    <table class="tarjetas franjas-edicion">
+      <thead><tr><th scope="col">#</th><th scope="col">Franja</th><th scope="col">Días</th><th scope="col">Desde</th><th scope="col">Hasta</th><th scope="col">Espera mín · máx (s)</th><th scope="col" class="r">Orden</th></tr></thead>
+      <tbody>
+        {% for f in b.filas %}{% with i=forloop.counter0|stringformat:"d" %}
+        <tr{% if f.errores %} class="con-error"{% endif %}>
+          <td class="m" data-etiqueta="#">{{ forloop.counter }}</td>
+          <td data-etiqueta="Franja">
+            <select name="f{{ i }}-nombre" class="inp corto" aria-label="Franja de la fila {{ forloop.counter }}"{% if f.errores.nombre %} aria-invalid="true"{% endif %}>
+              <option value="">—</option>
+              {% for n in b.nombres %}<option value="{{ n }}"{% if n == f.nombre %} selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+            {% if f.errores.nombre %}<p class="error-campo">{{ f.errores.nombre }}</p>{% endif %}
+          </td>
+          <td data-etiqueta="Días">
+            <fieldset class="grupo"><legend class="solo-lector">Días de la fila {{ forloop.counter }}</legend>
+              <div class="dias-semana">
+                {% for valor, letra, nombre_dia in dias_formulario %}<label class="opcion dia" title="{{ nombre_dia }}"><input type="checkbox" name="f{{ i }}-dias" value="{{ valor }}"{% if valor in f.dias %} checked{% endif %}><span class="m">{{ letra }}</span><span class="solo-lector">{{ nombre_dia }}</span></label>{% endfor %}
+              </div>
+            </fieldset>
+            {% if f.errores.dias %}<p class="error-campo">{{ f.errores.dias }}</p>{% endif %}
+          </td>
+          <td data-etiqueta="Desde">
+            <input name="f{{ i }}-desde" class="inp corto m" value="{{ f.desde }}" placeholder="HH:MM" inputmode="numeric" maxlength="5" aria-label="Desde, fila {{ forloop.counter }}"{% if f.errores.desde %} aria-invalid="true"{% endif %}>
+            {% if f.errores.desde %}<p class="error-campo">{{ f.errores.desde }}</p>{% endif %}
+          </td>
+          <td data-etiqueta="Hasta">
+            <input name="f{{ i }}-hasta" class="inp corto m" value="{{ f.hasta }}" placeholder="HH:MM" inputmode="numeric" maxlength="5" aria-label="Hasta, fila {{ forloop.counter }}"{% if f.errores.hasta %} aria-invalid="true"{% endif %}>
+            {% if f.errores.hasta %}<p class="error-campo">{{ f.errores.hasta }}</p>{% endif %}
+          </td>
+          <td data-etiqueta="Espera (s)">
+            <div class="esperas">
+              <input name="f{{ i }}-min_s" class="inp corto m" value="{{ f.min_s }}" inputmode="numeric" maxlength="6" aria-label="Espera mínima en segundos, fila {{ forloop.counter }}"{% if f.errores.min_s %} aria-invalid="true"{% endif %}>
+              <input name="f{{ i }}-max_s" class="inp corto m" value="{{ f.max_s }}" inputmode="numeric" maxlength="6" aria-label="Espera máxima en segundos, fila {{ forloop.counter }}"{% if f.errores.max_s %} aria-invalid="true"{% endif %}>
+            </div>
+            <span class="k m">{{ f.minutos }}</span>
+            {% if f.errores.min_s %}<p class="error-campo">Mínima: {{ f.errores.min_s }}</p>{% endif %}
+            {% if f.errores.max_s %}<p class="error-campo">Máxima: {{ f.errores.max_s }}</p>{% endif %}
+          </td>
+          <td class="r" data-etiqueta="Orden">
+            <div class="acciones-fila">
+              <button type="submit" name="accion" value="subir-{{ i }}" class="mod"{% if forloop.first %} disabled{% endif %} aria-label="Subir la fila {{ forloop.counter }}">↑</button>
+              <button type="submit" name="accion" value="bajar-{{ i }}" class="mod"{% if forloop.last %} disabled{% endif %} aria-label="Bajar la fila {{ forloop.counter }}">↓</button>
+              <button type="submit" name="accion" value="quitar-{{ i }}" class="del" aria-label="Quitar la fila {{ forloop.counter }}">Quitar</button>
+            </div>
+          </td>
+        </tr>
+        {% endwith %}{% endfor %}
+        <tr class="fila-defecto{% if b.defecto.errores %} con-error{% endif %}">
+          <td class="m" data-etiqueta="#">—</td>
+          <td data-etiqueta="Franja">
+            <select name="defecto-nombre" class="inp corto" aria-label="Franja por defecto"{% if b.defecto.errores.nombre %} aria-invalid="true"{% endif %}>
+              <option value="">—</option>
+              {% for n in b.nombres %}<option value="{{ n }}"{% if n == b.defecto.nombre %} selected{% endif %}>{{ n }}</option>{% endfor %}
+            </select>
+            {% if b.defecto.errores.nombre %}<p class="error-campo">{{ b.defecto.errores.nombre }}</p>{% endif %}
+          </td>
+          <td colspan="3" data-etiqueta="Cuándo"><span class="k">Por defecto: cualquier momento fuera de las filas de arriba.</span></td>
+          <td data-etiqueta="Espera (s)">
+            <div class="esperas">
+              <input name="defecto-min_s" class="inp corto m" value="{{ b.defecto.min_s }}" inputmode="numeric" maxlength="6" aria-label="Espera mínima por defecto, en segundos"{% if b.defecto.errores.min_s %} aria-invalid="true"{% endif %}>
+              <input name="defecto-max_s" class="inp corto m" value="{{ b.defecto.max_s }}" inputmode="numeric" maxlength="6" aria-label="Espera máxima por defecto, en segundos"{% if b.defecto.errores.max_s %} aria-invalid="true"{% endif %}>
+            </div>
+            <span class="k m">{{ b.defecto.minutos }}</span>
+            {% if b.defecto.errores.min_s %}<p class="error-campo">Mínima: {{ b.defecto.errores.min_s }}</p>{% endif %}
+            {% if b.defecto.errores.max_s %}<p class="error-campo">Máxima: {{ b.defecto.errores.max_s }}</p>{% endif %}
+          </td>
+          <td class="r" data-etiqueta="Historial"><a class="lk" href="{% url 'panel:parametro' 'frecuencia.por_defecto' %}">historial</a></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <p><button type="submit" name="accion" value="anadir" class="mod">Añadir fila</button></p>
+    {% endif %}
+  </div>
+  <div class="ph pie-formulario">
+    {% if paso == "revisar" %}
+    <button type="submit" name="accion" value="editar" class="mod">Seguir editando</button>
+    <button type="submit" name="accion" value="aplicar" class="btn boton-corto">Aplicar</button>
+    {% else %}
+    <a class="lk" href="{% url 'panel:parametros' %}">Descartar el borrador</a>
+    <button type="submit" name="accion" value="validar" class="btn boton-corto">Validar</button>
+    {% endif %}
+  </div>
+</form>
+
+<section class="pn" aria-labelledby="titulo-semana">
+  <div class="ph"><h2 id="titulo-semana" class="pt">{% if semana_del_borrador %}Semana resultante{% else %}Semana con las franjas vigentes{% endif %}</h2></div>
+  <div class="relleno">
+    {% if not semana_del_borrador and es_post %}<p class="k">El borrador tiene filas incompletas o no válidas: se dibujan las franjas vigentes.</p>{% endif %}
+    {% if semana %}
+    {% include "panel/_barras_franjas.html" with grupos=semana %}
+    <ul class="leyenda">{% for clase, nombre in leyenda %}<li><span class="muestra {{ clase }}"></span>{{ nombre }}</li>{% endfor %}</ul>
+    {% else %}
+    <div class="banner aviso">{% icono "aviso" 16 %}<p>No se pueden leer las franjas vigentes (parámetro <span class="m">frecuencia.franjas</span>).</p></div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="pn" aria-labelledby="titulo-ritmo">
+  <div class="ph">
+    <h2 id="titulo-ritmo" class="pt">Consultas a ICP por hora</h2>
+    <span class="k">{% if p.duracion %}una consulta tarda ≈ {{ p.duracion.mediana_s|floatformat:"0" }} s (mediana de {{ p.duracion.muestras }} en 7 días){% else %}sin consultas en 7 días: no se cuenta lo que tarda cada una{% endif %}</span>
+  </div>
+  {% if ritmo %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Franja</th><th scope="col">Espera</th><th scope="col">Por búsqueda</th>{% if p.activas > 1 %}<th scope="col">Con las {{ p.activas }} activas</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for r in ritmo %}
+      <tr>
+        <td data-etiqueta="Franja"><span class="muestra {{ r.franja }}"></span> {{ r.franja }}</td>
+        <td class="m" data-etiqueta="Espera">{{ r.espera }}</td>
+        <td class="m" data-etiqueta="Por búsqueda">{{ r.por_busqueda }}/h</td>
+        {% if p.activas > 1 %}<td class="m" data-etiqueta="Con las {{ p.activas }}">{{ r.con_activas }}/h{% if r.tope %} <span class="aviso">(se esperan entre sí)</span>{% endif %}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <p class="k relleno-pie">Cada ciclo de una búsqueda es lo que tarda la consulta más la espera de su franja (entre la mínima y la máxima), que empieza al terminar la anterior. <span class="m">vigilar</span> hace una consulta cada vez: entre todas las búsquedas, como mucho una cada {{ p.intervalo_minimo_s|floatformat:"0" }} s (<span class="m">intervalo.minimo_s</span>){% if p.duracion %} o lo que tarda una consulta, si es más{% endif %}.{% if p.activas > 1 %} La columna de las activas supone que todas están a la vez en su ventana.{% endif %} Es un máximo: los navegadores nuevos{% if p.sesiones_hora %} (como mucho {{ p.sesiones_hora|floatformat:"0" }} por hora, <span class="m">sesion.nueva_min_s</span>){% endif %}, los errores y las pausas del breaker lo bajan.</p>
+</section>
+
+<section class="pn" aria-labelledby="titulo-otros">
+  <div class="ph"><h2 id="titulo-otros" class="pt">Otros parámetros</h2><span class="k">solo lectura · se cambian con la CLI</span></div>
+  {% for titulo, filas in p.grupos %}
+  <h3 class="k relleno-x">{{ titulo }}</h3>
+  <div class="tabla-desplazable">
+  <table class="tarjetas parametros-lectura">
+    <thead><tr><th scope="col">Parámetro</th><th scope="col">Qué es</th><th scope="col">Valor</th><th scope="col">Desde</th></tr></thead>
+    <tbody>
+      {% for f in filas %}
+      <tr>
+        <td data-etiqueta="Parámetro"><a class="lk m" href="{% url 'panel:parametro' f.nombre %}">{{ f.nombre }}</a></td>
+        <td data-etiqueta="Qué es">{{ f.descripcion }}</td>
+        <td class="m" data-etiqueta="Valor">{{ f.valor }}</td>
+        <td class="m" data-etiqueta="Desde">{% if f.desde %}{{ f.desde|fecha_corta }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

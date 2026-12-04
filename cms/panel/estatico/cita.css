@@ -254,3 +254,21 @@ main.centrado { min-height: 100vh; align-items: center; justify-content: center;
 .ver-justificante[open] .si-abierto { display: inline; }
 .justificante { display: block; max-width: 100%; height: auto; margin-top: 12px; border: 1px solid var(--borde); border-radius: 6px; }
 .mod[aria-pressed="true"] { background: var(--info-fondo); }
+
+/* Parámetros (fase 2d-2): franjas en borrador e historial. */
+.franjas-edicion td { vertical-align: top; }
+.franjas-edicion .inp.corto { max-width: 92px; }
+.franjas-edicion .dias-semana { grid-template-columns: repeat(7, 30px); gap: 4px; }
+.franjas-edicion .opcion.dia { padding: 0 2px; min-height: 32px; }
+.franjas-edicion .esperas { display: flex; gap: 6px; }
+.franjas-edicion .esperas .inp.corto { max-width: 72px; }
+.franjas-edicion tr.con-error td:first-child { box-shadow: inset 3px 0 0 var(--error); }
+.franjas-edicion tr.fila-defecto td { background: var(--info-fondo); }
+.parametros-lectura td:nth-child(2) { color: var(--texto-3, inherit); }
+h3.relleno-x { margin: 0; }
+.franjas-version { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; font-size: 12px; }
+@media (max-width: 720px) {
+  .franjas-edicion .dias-semana { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .franjas-edicion .opcion.dia { min-height: 44px; }
+  .franjas-edicion .esperas .inp.corto, .franjas-edicion .inp.corto { max-width: none; }
+}

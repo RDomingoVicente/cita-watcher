@@ -41,18 +41,7 @@
     {% if not p.franjas_ok %}
     <div class="banner aviso">{% icono "aviso" 16 %}<p>No se pueden leer las franjas (parámetro <span class="m">frecuencia.franjas</span>): solo se marca la ventana.</p></div>
     {% endif %}
-    <div class="grupos-ventana">
-      {% for g in p.grupos %}
-      <div class="grupo-ventana">
-        <p class="m dias-grupo">{{ g.dias }}</p>
-        <svg class="barra-franjas" width="100%" height="52" role="img" aria-label="{{ g.resumen }}">
-          {% for t in g.tramos %}<rect class="{{ t.clase }}" x="{{ t.x }}" y="0" width="{{ t.w }}" height="28"><title>{{ t.nombre }} · {{ t.horas }}{% if t.cadencia %} · {{ t.cadencia }}{% endif %}</title></rect>{% endfor %}
-          {% for t in g.tramos %}{% if t.con_nombre %}<text class="nombre-tramo {{ t.clase }}" x="{{ t.centro }}" y="18" text-anchor="middle">{{ t.nombre_corto }}</text>{% endif %}{% endfor %}
-          {% for x, texto, ancla, tipo in g.marcas %}<line x1="{{ x }}" x2="{{ x }}" y1="28" y2="34"/><text class="hora {{ tipo }}" x="{{ x }}" y="48" text-anchor="{{ ancla }}">{{ texto }}</text>{% endfor %}
-        </svg>
-      </div>
-      {% endfor %}
-    </div>
+    {% include "panel/_barras_franjas.html" with grupos=p.grupos %}
     <ul class="leyenda">
       {% for clase, nombre in p.leyenda %}<li><span class="muestra {{ clase }}"></span>{{ nombre }}</li>{% endfor %}
       <li><span class="muestra fuera"></span>fuera de la ventana: no se consulta</li>

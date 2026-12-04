@@ -34,6 +34,8 @@ PANTALLAS = [
     "/citas", "/citas?periodo=todas", f"/citas?estado={datos.NIE}&busqueda={datos.EMAIL}&periodo={datos.MOVIL}",
     "/citas?periodo=historico", f"/citas?periodo=rango&desde={datos.NIE}&hasta={datos.MOVIL}",
     "/citas?periodo=rango&desde=2026-01-01&hasta=2027-01-01", "/citas/999999999", f"/busquedas/{datos.PAUSADA}/borrar", "/?estado=anulada",
+    "/parametros", "/parametros?n=" + datos.MOVIL, "/parametros/frecuencia.franjas",
+    "/parametros/intervalo.minimo_s", f"/parametros/{datos.NIE}",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),
@@ -50,6 +52,10 @@ POSTS = [
     (f"/busquedas/{datos.PAUSADA}/borrar", {"confirmacion": datos.NIE}),
     (f"/busquedas/{datos.PAUSADA}/reabrir", {"volver": f"/?q={datos.NIE}"}),
     ("/citas/999999999/anular", {"confirmacion": datos.NIE, "motivo": datos.NOMBRE}),
+    ("/parametros", {"accion": "validar", "filas": "1", "f0-nombre": datos.NIE, "f0-dias": [datos.MOVIL],
+                     "f0-desde": datos.NOMBRE, "f0-hasta": datos.EMAIL, "f0-min_s": datos.NIE_2,
+                     "defecto-nombre": datos.NOMBRE_2, "base-franjas": datos.NIE}),
+    ("/parametros", {"accion": "subir-" + datos.MOVIL, "filas": datos.NIE, "n": datos.EMAIL}),
 ]
 # El alta: lo escrito vuelve al navegador (excepción), pero nunca a los logs.
 ALTAS = [
