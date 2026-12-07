@@ -299,6 +299,7 @@ class Cabecera:
     franja: str | None
     proximo: datetime | None  # no antes de; None si nada en ventana
     problemas_abiertos: int
+    avisos_fallidos: int = 0  # avisos de ntfy no entregados en 24 h (tabla aviso, 0021)
 
 
 def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
@@ -330,6 +331,9 @@ def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
         if siguiente is not None:
             proximo = max(siguiente[1], hasta) if hasta else siguiente[1]
     abiertos = conn.execute("SELECT count(*) FROM aviso_problema WHERE resuelto IS NULL").fetchone()[0]  # type: ignore[index]
+    fallidos = conn.execute(
+        "SELECT count(*) FROM aviso WHERE NOT entregado AND instante > now() - interval '24 hours'"
+    ).fetchone()[0]  # type: ignore[index]
     return Cabecera(
         ultimo_recorrido=ultimo,
         asn=salida[0] if salida else None,
@@ -340,6 +344,7 @@ def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
         franja=franja.nombre if franja else None,
         proximo=proximo,
         problemas_abiertos=abiertos,
+        avisos_fallidos=fallidos,
     )
 
 

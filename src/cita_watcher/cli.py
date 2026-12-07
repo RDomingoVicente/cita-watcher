@@ -228,6 +228,7 @@ def orden_probar(args: argparse.Namespace) -> int:
                 c = recorrido.ejecutar(
                     conn, encontrados[0], estado, params, abrir_contexto=motor.contexto,
                     origen="probar", hasta=args.hasta, dir_html=args.guardar_html,
+                    notificar=avisos.con_registro(conn),
                 )
             finally:
                 recorrido.cerrar(estado)

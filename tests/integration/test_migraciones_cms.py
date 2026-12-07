@@ -211,3 +211,13 @@ def test_permisos_de_la_2d_parametros(base_limpia: psycopg.Connection) -> None:
     assert _columnas(c, "parametro", "INSERT") == {"nombre", "vigencia", "valor", "origen"}
     assert _columnas(c, "parametro", "UPDATE") == {"vigencia"}
     assert c.execute("SELECT has_table_privilege('cita_cms', 'parametro', 'DELETE')").fetchone() == (False,)
+
+
+def test_permisos_de_la_2d_actividad(base_limpia: psycopg.Connection) -> None:
+    """0005_actividad: lectura de los avisos de ntfy (motor 0021); nada de escritura."""
+    c = base_limpia
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'aviso', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'aviso', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+    ).fetchone() == (True, False)

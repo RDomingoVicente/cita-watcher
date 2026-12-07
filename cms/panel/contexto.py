@@ -26,7 +26,7 @@ SECCIONES = (
     ("citas", "Citas reservadas", "panel:citas", None),
     ("relevo", "Relevo", None, "2g"),
     ("consultas", "Consultas (todas)", None, "2d"),
-    ("actividad", "Actividad del sistema", None, "2d"),
+    ("actividad", "Actividad del sistema", "panel:actividad", None),
     ("parametros", "Parámetros", "panel:parametros", None),
     ("catalogo", "Catálogo y perfiles", None, "2f"),
 )
@@ -108,6 +108,7 @@ def marco(request: HttpRequest) -> dict[str, object]:
         datos["chips"] = [{"clase": "error", "punto": "error", "texto": "postgres"}]
         return datos
     datos["chips"] = _chips(cab, ahora)
-    datos["atencion"] = cab.problemas_abiertos + (1 if cab.breaker_hasta else 0) + (1 if cab.salida_ok is False else 0)
+    datos["atencion"] = (cab.problemas_abiertos + cab.avisos_fallidos + (1 if cab.breaker_hasta else 0)
+                         + (1 if cab.salida_ok is False else 0))
     datos["proximo_corto"] = hora_o_fecha(cab.proximo, ahora) if cab.proximo else None
     return datos

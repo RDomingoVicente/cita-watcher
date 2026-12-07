@@ -243,6 +243,27 @@ de dar cada parte por buena): 2d-1 citas → 2d-2 parámetros → 2d-3 actividad
   historial. CMS 0004: INSERT de una versión y UPDATE de `vigencia`; nunca del valor ni
   DELETE.
 
+**2d-3 (actividad del sistema), plan aprobado el 04/12/2026**, en dos entregas que el
+usuario ve en marcha antes de seguir. Decisiones del usuario: los logs del CMS no
+interesan por ahora (el visor solo enseña los del motor); retención de logs, 30 días.
+
+- **2d-3a, Resumen (hecha el 07/12/2026, tests en verde).** Motor 0021: tabla
+  `aviso` con cada intento de aviso por ntfy (canal, prioridad, título, entregado y tipo de
+  error; nunca el cuerpo; con datos personales, título «(retenido)»). `avisos.enviar` con
+  `registrar` opcional; `vigilar` y `probar` registran (`avisos.con_registro`), en un
+  savepoint y sin parar nada si falla. `aviso-prueba` no toca la base: no registra. CMS
+  0005: SELECT de `aviso`. Pantalla `/actividad`: indicadores (breaker, aperturas y minutos
+  bloqueados en 7 días, pide atención, salida), breaker de 7 días en barras de 24 h y
+  eventos unificados (breaker, búsquedas, parámetros, salida, problemas, avisos ntfy) con
+  filtro por tipo y por origen (motor, CLI, CMS), periodo y paginación. «Pide atención»
+  (también el contador de la barra lateral) suma los avisos no entregados en 24 h. Los
+  eventos de clientes no salen aquí (ya están en su ficha).
+- **2d-3b, Logs (pendiente).** El motor escribe JSON por líneas en `CITA_LOGS_DIR` (un
+  fichero por día de Madrid; componente por logger; búsqueda por contextvar; retención
+  `logs.retencion_dias` = 30); `./logs:/logs` en el compose. CMS: `/actividad/logs` con
+  filtros sin JavaScript, en directo por SSE (JS pequeño, `Last-Event-ID` = posición) y
+  descarga `.log` o `.jsonl.gz`.
+
 - Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
   PDF bajo demanda, anulación registrada a mano, asistencia marcada a mano.
   Migración: campos de anulación y asistencia en `cita_reservada`.

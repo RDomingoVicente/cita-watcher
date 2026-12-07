@@ -138,3 +138,55 @@ def test_prioridad_acotada() -> None:
     a = Abridor()
     avisos.enviar("t", "c", 9, cfg=CFG, urlopen=a)
     assert a.json()["priority"] == 5
+
+
+# --- Registro de cada intento (tabla aviso, 0021; fase 2d-3) ------------------------------
+
+
+def _registro() -> tuple[list[avisos.Intento], avisos.Registrar]:
+    lista: list[avisos.Intento] = []
+    return lista, lista.append
+
+
+def test_registra_el_aviso_entregado() -> None:
+    lista, registrar = _registro()
+    assert avisos.enviar("CITA · b1", "cuerpo", 5, avisos.CITA, cfg=CFG, urlopen=Abridor(), registrar=registrar)
+    assert lista == [avisos.Intento(avisos.CITA, 5, "CITA · b1", None)]
+    assert lista[0].entregado
+
+
+@pytest.mark.parametrize(
+    ("abridor", "error"),
+    [
+        (Abridor(error=urllib.error.URLError("sin red")), "URLError"),
+        (Abridor(error=TimeoutError("lento")), "TimeoutError"),
+        (Abridor(estado=500), "HTTP 500"),
+    ],
+)
+def test_registra_el_tipo_de_error(abridor: Abridor, error: str) -> None:
+    lista, registrar = _registro()
+    assert avisos.enviar("t", "c", 3, avisos.ESTADO, cfg=CFG, urlopen=abridor, registrar=registrar) is False
+    assert lista == [avisos.Intento(avisos.ESTADO, 3, "t", error)]
+
+
+def test_con_datos_personales_registra_el_titulo_retenido() -> None:
+    lista, registrar = _registro()
+    a = Abridor()
+    assert avisos.enviar(f"CITA · {NOMBRE}", "c", cfg=CFG, ofuscador=Ofuscador(NIE, NOMBRE), urlopen=a,
+                         registrar=registrar) is False
+    assert a.peticiones == []
+    assert lista == [avisos.Intento(avisos.CITA, 3, avisos.RETENIDO, "datos personales")]
+
+
+def test_sin_configuracion_registra_que_no_se_envio(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NTFY_TEMA", raising=False)
+    lista, registrar = _registro()
+    assert avisos.enviar("t", "c", urlopen=Abridor(), registrar=registrar) is False
+    assert lista == [avisos.Intento(avisos.CITA, 3, "t", "sin NTFY_TEMA")]
+
+
+def test_un_registro_que_falla_no_cambia_el_resultado() -> None:
+    def falla(_: avisos.Intento) -> None:
+        raise RuntimeError("base caída")
+
+    assert avisos.enviar("t", "c", cfg=CFG, urlopen=Abridor(), registrar=falla) is True

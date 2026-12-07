@@ -36,6 +36,8 @@ PANTALLAS = [
     "/citas?periodo=rango&desde=2026-01-01&hasta=2027-01-01", "/citas/999999999", f"/busquedas/{datos.PAUSADA}/borrar", "/?estado=anulada",
     "/parametros", "/parametros?n=" + datos.MOVIL, "/parametros/frecuencia.franjas",
     "/parametros/intervalo.minimo_s", f"/parametros/{datos.NIE}",
+    "/actividad", f"/actividad?tipo={datos.NIE}&origen={datos.MOVIL}&e_pag={datos.EMAIL}",
+    f"/actividad?periodo=rango&desde={datos.NIE}&hasta=2026-12-01",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),

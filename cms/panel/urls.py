@@ -1,6 +1,6 @@
 from django.urls import path
 
-from panel import vistas, vistas_citas, vistas_parametros
+from panel import vistas, vistas_actividad, vistas_citas, vistas_parametros
 
 app_name = "panel"
 urlpatterns = [
@@ -29,4 +29,6 @@ urlpatterns = [
     # Fase 2d-2: parámetros.
     path("parametros", vistas_parametros.parametros_vista, name="parametros"),
     path("parametros/<str:nombre>", vistas_parametros.parametro, name="parametro"),
+    # Fase 2d-3: actividad del sistema.
+    path("actividad", vistas_actividad.actividad, name="actividad"),
 ]

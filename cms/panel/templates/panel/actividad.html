@@ -1,0 +1,98 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Actividad del sistema{% endblock %}
+{% block contenido %}
+<nav class="pestanas" aria-label="Actividad del sistema">
+  <a class="on" aria-current="page" href="{% url 'panel:actividad' %}">Resumen</a>
+  <span class="apagado" title="Llega en la fase 2d-3b">Logs <span class="m tenue">2d-3b</span></span>
+</nav>
+
+<div class="resumen indicadores">
+  <div class="pn indicador">
+    <p class="k">Breaker</p>
+    {% if i.breaker_hasta %}
+    <p class="big m rojo">Abierto</p><p class="sub m">hasta {{ i.breaker_hasta|fecha_corta }}</p>
+    {% else %}
+    <p class="big m verde">Cerrado</p><p class="sub m">{% if i.ultimo_cierre %}último cierre {{ i.ultimo_cierre|fecha_corta }}{% else %}nunca se ha abierto{% endif %}</p>
+    {% endif %}
+  </div>
+  <div class="pn indicador">
+    <p class="k">Aperturas · 7 días</p>
+    <p class="big m{% if i.aperturas %} aviso{% endif %}">{{ i.aperturas }}</p>
+    <p class="sub m">{{ i.minutos_bloqueados|miles }} min bloqueados</p>
+  </div>
+  <div class="pn indicador">
+    <p class="k">Pide atención</p>
+    <p class="big m{% if i.atencion %} aviso{% endif %}">{{ i.atencion }}</p>
+    <p class="sub m">{% if i.atencion %}{% if i.breaker_hasta %}breaker abierto · {% endif %}{% if i.problemas_abiertos %}{{ i.problemas_abiertos }} problema{{ i.problemas_abiertos|pluralize }} abierto{{ i.problemas_abiertos|pluralize }}{% if i.avisos_fallidos or i.salida_ok is False %} · {% endif %}{% endif %}{% if i.avisos_fallidos %}{{ i.avisos_fallidos }} aviso{{ i.avisos_fallidos|pluralize }} ntfy no entregado{{ i.avisos_fallidos|pluralize }}{% if i.salida_ok is False %} · {% endif %}{% endif %}{% if i.salida_ok is False %}salida no verificada{% endif %}{% else %}nada pendiente{% endif %}</p>
+  </div>
+  <div class="pn indicador">
+    <p class="k">Salida</p>
+    {% if i.salida_ok is None %}
+    <p class="big m tenue">—</p><p class="sub m">sin comprobaciones aún</p>
+    {% else %}
+    <p class="big m{% if i.salida_ok %} verde{% else %} rojo{% endif %}">AS{{ i.asn|default:"?" }}</p>
+    <p class="sub m">{% if i.salida_ok %}verificada{% else %}no verificada (se espera AS{{ i.asn_esperado }}){% endif %} {{ i.salida_instante|fecha_corta }} · {{ i.fallos_salida_hoy }} fallo{{ i.fallos_salida_hoy|pluralize }} hoy</p>
+    {% endif %}
+  </div>
+</div>
+
+<section class="pn" aria-labelledby="titulo-breaker">
+  <div class="ph">
+    <h2 id="titulo-breaker" class="pt">Breaker · últimos 7 días</h2>
+    <span class="k">franjas = tiempo bloqueado (hora de Madrid)</span>
+  </div>
+  <div class="relleno breaker-dias">
+    {% for d in dias %}
+    <div class="grupo-ventana">
+      <p class="m dias-grupo">{{ d.dia|date:"D d/m"|lower }}</p>
+      <svg class="barra-franjas barra-breaker" width="100%" height="40" role="img" aria-label="{{ d.dia|date:'d/m' }}: {{ d.minutos }} min bloqueados">
+        <rect class="libre" x="0" y="0" width="100%" height="18"/>
+        {% for t in d.tramos %}<rect class="bloqueado" x="{{ t.x }}" y="0" width="{{ t.w }}" height="18"><title>{{ t.titulo }}</title></rect>{% endfor %}
+        <line x1="0%" x2="0%" y1="18" y2="23"/><text class="hora" x="0%" y="36" text-anchor="start">00</text>
+        <line x1="25%" x2="25%" y1="18" y2="23"/><text class="hora intermedia" x="25%" y="36" text-anchor="middle">06</text>
+        <line x1="50%" x2="50%" y1="18" y2="23"/><text class="hora" x="50%" y="36" text-anchor="middle">12</text>
+        <line x1="75%" x2="75%" y1="18" y2="23"/><text class="hora intermedia" x="75%" y="36" text-anchor="middle">18</text>
+        <line x1="100%" x2="100%" y1="18" y2="23"/><text class="hora" x="100%" y="36" text-anchor="end">24</text>
+      </svg>
+      <span class="m k minutos-dia">{% if d.minutos %}{{ d.minutos|miles }} min{% else %}—{% endif %}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="pn" aria-labelledby="titulo-eventos">
+  <div class="ph">
+    <h2 id="titulo-eventos" class="pt">Eventos <span class="m tenue">· {{ periodo.corto }}</span></h2>
+  </div>
+  <div class="relleno">
+    {% include "panel/_periodo.html" %}
+    {% include "panel/_filtros.html" with filtros=filtros_tipo etiqueta="Filtrar eventos por tipo" %}
+    <div class="filtros" role="group" aria-label="Filtrar por origen">
+      <span class="k">Origen</span>
+      {% for f in filtros_origen %}<a class="fl{% if f.on %} on{% endif %}" href="{{ f.url }}"{% if f.on %} aria-current="true"{% endif %}>{{ f.etiqueta }}</a>{% endfor %}
+    </div>
+    {% if eventos %}
+    <div class="tabla-desplazable">
+    <table class="eventos tarjetas">
+      <thead><tr><th scope="col">Instante</th><th scope="col">Tipo</th><th scope="col">Qué</th><th scope="col">Detalle</th><th scope="col">Origen</th></tr></thead>
+      <tbody>
+        {% for e in eventos %}
+        <tr{% if e.grave %} class="grave"{% endif %}>
+          <td class="m fecha" data-etiqueta="Instante">{{ e.instante|hora_segundos }}</td>
+          <td data-etiqueta="Tipo"><span class="tag evento-{{ e.tipo }} m">{{ e.tipo }}</span></td>
+          <td class="m" data-etiqueta="Qué">{{ e.quien|default:"—" }}</td>
+          <td class="mensaje" data-etiqueta="Detalle">{{ e.texto }}</td>
+          <td class="m" data-etiqueta="Origen">{{ e.origen }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="vacio">{{ vacio }}</p>
+    {% endif %}
+    <div class="pie-tabla">{% include "panel/_paginacion.html" with p=paginacion %}</div>
+  </div>
+</section>
+{% endblock %}

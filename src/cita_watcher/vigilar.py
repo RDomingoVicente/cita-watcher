@@ -162,13 +162,16 @@ def ejecutar(
     log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
     log.info("plan inicial: %s", describir_plan(conn))
 
+    if notificar is avisos.enviar:  # los tests pasan el suyo
+        notificar = avisos.con_registro(conn)  # cada intento, en la tabla aviso (0021)
+    aviso = notificar
     motor: sesion_icp.Motor | None = None
     if ejecutor is None:
         motor = sesion_icp.Motor(headless=_headless())
         abrir = motor.contexto
 
         def ejecutor(c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Parametros) -> Any:
-            return recorrido.ejecutar(c, o, e, p, abrir_contexto=abrir)
+            return recorrido.ejecutar(c, o, e, p, abrir_contexto=abrir, notificar=aviso)
 
     estados: dict[int, recorrido.EstadoBusqueda] = {}
     recibidos = hechas = 0
@@ -179,8 +182,8 @@ def ejecutar(
             if max_consultas is not None and hechas >= max_consultas:
                 break
             # Se consume el generador antes de usar la conexión para otra cosa.
-            avisos = list(conn.notifies(timeout=max(espera, 0.05), stop_after=1))
-            if avisos:
+            recibido = list(conn.notifies(timeout=max(espera, 0.05), stop_after=1))
+            if recibido:
                 recibidos += 1
                 params = parametros.cargar(conn)
                 for est in estados.values():

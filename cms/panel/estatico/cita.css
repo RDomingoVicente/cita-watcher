@@ -272,3 +272,24 @@ h3.relleno-x { margin: 0; }
   .franjas-edicion .opcion.dia { min-height: 44px; }
   .franjas-edicion .esperas .inp.corto, .franjas-edicion .inp.corto { max-width: none; }
 }
+
+/* --- Actividad del sistema (§6.10, fase 2d-3) ---------------------------------------------- */
+.pestanas { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--borde); }
+.pestanas a, .pestanas span { padding: 8px 14px; font-size: 14px; text-decoration: none; color: var(--texto-3);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.pestanas a.on { color: var(--texto); border-bottom-color: var(--acento-barra); }
+.pestanas .apagado { opacity: .5; }
+.big.rojo, .rojo { color: var(--error); }
+.breaker-dias { gap: 6px; }
+.barra-breaker rect.libre { fill: var(--ok-fondo); stroke: none; }
+.barra-breaker rect.bloqueado { fill: var(--error); stroke: none; }
+.minutos-dia { width: 64px; flex: none; text-align: right; margin-top: 2px; }
+table.eventos tr.grave td:first-child { box-shadow: inset 3px 0 0 var(--error); }
+.tag.evento-breaker, .tag.evento-salida { color: var(--error); background: var(--error-fondo); }
+.tag.evento-problemas { color: var(--aviso); background: var(--aviso-fondo); }
+.tag.evento-busquedas, .tag.evento-parametros { color: var(--info); background: var(--info-fondo); }
+.tag.evento-avisos { color: var(--texto-2); background: var(--borde); }
+@media (max-width: 899px) {
+  .minutos-dia { width: auto; text-align: left; }
+  .pestanas a, .pestanas span { min-height: 44px; display: flex; align-items: center; }
+}

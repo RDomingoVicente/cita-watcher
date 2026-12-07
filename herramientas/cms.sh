@@ -4,6 +4,7 @@
 #   herramientas/cms.sh construir   imágenes cita-cms:test y cita-cms:dev (cms/Dockerfile)
 #   herramientas/cms.sh base        crea la base cita_cms_dev (migraciones + datos ficticios); si ya existe, la migra
 #   herramientas/cms.sh ejemplos    añade a cita_cms_dev citas ficticias en cada estado (fase 2d-1)
+#                                   y avisos de ntfy y un problema resuelto (fase 2d-3)
 #   herramientas/cms.sh test        tests del CMS (base temporal test_cita_cms_dev)
 #   herramientas/cms.sh arrancar    CMS en http://127.0.0.1:8424/ (pide la contraseña)
 #   herramientas/cms.sh arrancar --tailscale
@@ -110,6 +111,7 @@ import psycopg
 from panel.tests import datos
 with psycopg.connect(autocommit=True) as c:
     print('citas de ejemplo:', ', '.join(datos.crear_citas(c)) or 'ya estaban')
+    print('avisos y problemas de ejemplo:', 'añadidos' if datos.crear_actividad(c) else 'ya estaban')
 " ;;
   test)
     servidor

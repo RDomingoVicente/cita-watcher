@@ -92,6 +92,36 @@ def crear(conn: psycopg.Connection) -> None:
     )
     conn.execute("INSERT INTO icp_recorrido (inicio, origen, busqueda_id) "
                  "SELECT now() - interval '20 minutes', 'vigilar', id FROM busqueda WHERE nombre = %s", (ACTIVA,))
+    crear_actividad(conn)
+
+
+# Avisos de ntfy (tabla aviso, 0021) y un problema resuelto, para «Actividad del sistema»
+# (2d-3a). El no entregado es de hace más de 24 h: no «pide atención» en los tests que no
+# lo buscan. (hace, canal, prioridad, título, error)
+AVISOS = [
+    ("1 day 1 hour", "estado", 4, "ICP bloqueado", None),
+    ("1 day 50 minutes", "estado", 2, "ICP de nuevo accesible", None),
+    ("2 days 1 hour", "cita", 5, f"HAY CITA · {ACTIVA}", None),
+    ("2 days 3 hours", "estado", 4, "Página inesperada · " + ACTIVA, "URLError"),
+]
+
+
+def crear_actividad(conn: psycopg.Connection) -> bool:
+    """Idempotente: no hace nada si ya hay avisos (herramientas/cms.sh ejemplos)."""
+    if conn.execute("SELECT 1 FROM aviso LIMIT 1").fetchone():
+        return False
+    for hace, canal, prioridad, titulo, error in AVISOS:
+        conn.execute(
+            "INSERT INTO aviso (instante, canal, prioridad, titulo, entregado, error) "
+            "VALUES (now() - %s::interval, %s, %s, %s, %s, %s)",
+            (hace, canal, prioridad, titulo, error is None, error),
+        )
+    conn.execute(
+        "INSERT INTO aviso_problema (clave, desde, notificado, ultimo_aviso, avisos, resuelto) VALUES "
+        "('waf', now() - interval '1 day 1 hour', now() - interval '1 day 1 hour', "
+        "now() - interval '1 day 1 hour', 1, now() - interval '1 day 50 minutes')"
+    )
+    return True
 
 
 def _consulta(conn: psycopg.Connection, busqueda: str, hace: str, estado: str, paso: str, mensaje: str | None) -> None:

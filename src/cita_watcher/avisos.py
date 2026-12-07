@@ -13,10 +13,16 @@ Temas: `<tema>` (citas y reservas), `<tema>-estado` (breaker, rachas de errores)
 `<tema>-prueba` (orden `aviso-prueba`).
 
 Un aviso que falla se registra en el log y no para nada: sin reintentos.
+
+Registro (fase 2d-3, tabla `aviso`, 0021): con `registrar`, cada intento queda en la base
+(entregado o no y el tipo de error), para «Actividad del sistema» del CMS. Si el texto lleva
+datos personales, el título se guarda como «(retenido)». Un registro que falla tampoco para
+nada.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -25,6 +31,8 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+import psycopg
 
 from cita_watcher.icp.ofuscar import ErrorOfuscacion, Ofuscador
 
@@ -91,6 +99,52 @@ def mensaje(
 
 Abridor = Callable[..., Any]
 
+RETENIDO = "(retenido)"
+
+
+@dataclass(frozen=True)
+class Intento:
+    """Lo que se guarda de un aviso: nunca el cuerpo ni datos personales."""
+
+    canal: str
+    prioridad: int
+    titulo: str
+    error: str | None  # None = entregado
+
+    @property
+    def entregado(self) -> bool:
+        return self.error is None
+
+
+Registrar = Callable[[Intento], None]
+
+
+def registrador(conn: psycopg.Connection) -> Registrar:
+    """Guarda cada intento en la tabla `aviso`. Nunca lanza."""
+
+    def registrar(i: Intento) -> None:
+        try:
+            # Savepoint si llega dentro de una transacción: un fallo aquí no la estropea.
+            with conn.transaction():
+                conn.execute(
+                    "INSERT INTO aviso (canal, prioridad, titulo, entregado, error) VALUES (%s, %s, %s, %s, %s)",
+                    (i.canal, max(1, min(5, i.prioridad)), i.titulo[:200], i.entregado,
+                     i.error[:100] if i.error else None),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.error("aviso no registrado en la base: %s", type(exc).__name__)
+
+    return registrar
+
+
+def _anotar(registrar: Registrar | None, canal: str, prioridad: int, titulo: str, error: str | None) -> None:
+    if registrar is None:
+        return
+    try:
+        registrar(Intento(canal, prioridad, titulo, error))
+    except Exception as exc:  # noqa: BLE001
+        log.error("aviso no registrado: %s", type(exc).__name__)
+
 
 def enviar(
     titulo: str,
@@ -102,20 +156,24 @@ def enviar(
     ofuscador: Ofuscador | None = None,
     cfg: Config | None = None,
     urlopen: Abridor = urllib.request.urlopen,
+    registrar: Registrar | None = None,
 ) -> bool:
     """Publica un aviso. True si ntfy lo aceptó; False si no hay configuración, si el
-    texto lleva datos personales o si ntfy falla (todo queda en el log)."""
+    texto lleva datos personales o si ntfy falla (todo queda en el log y, con `registrar`,
+    en la base)."""
     global _sin_config_avisado
+    try:
+        (ofuscador or Ofuscador()).comprobar(f"{titulo}\n{cuerpo}")
+    except ErrorOfuscacion:
+        log.error("aviso NO enviado: el texto lleva datos personales")
+        _anotar(registrar, canal, prioridad, RETENIDO, "datos personales")
+        return False
     cfg = cfg or config()
     if cfg is None:
         if not _sin_config_avisado:
             log.warning("avisos desactivados: falta NTFY_TEMA")
             _sin_config_avisado = True
-        return False
-    try:
-        (ofuscador or Ofuscador()).comprobar(f"{titulo}\n{cuerpo}")
-    except ErrorOfuscacion:
-        log.error("aviso NO enviado: el texto lleva datos personales (%s)", titulo[:40])
+        _anotar(registrar, canal, prioridad, titulo, "sin NTFY_TEMA")
         return False
     datos = json.dumps(mensaje(cfg, titulo, cuerpo, prioridad, canal, abrir)).encode("utf-8")
     cabeceras = {"Content-Type": "application/json"}
@@ -127,9 +185,17 @@ def enviar(
             estado = getattr(respuesta, "status", 200)
     except (urllib.error.URLError, OSError, ValueError) as exc:
         log.error("aviso no enviado (%s): %s", canal, type(exc).__name__)
+        _anotar(registrar, canal, prioridad, titulo, type(exc).__name__)
         return False
     if not 200 <= estado < 300:
         log.error("aviso no enviado (%s): HTTP %s", canal, estado)
+        _anotar(registrar, canal, prioridad, titulo, f"HTTP {estado}")
         return False
     log.info("aviso enviado (%s, prioridad %d): %s", canal, prioridad, titulo)
+    _anotar(registrar, canal, prioridad, titulo, None)
     return True
+
+
+def con_registro(conn: psycopg.Connection) -> Callable[..., bool]:
+    """`enviar` que deja cada intento en la tabla `aviso` (vigilar y probar)."""
+    return functools.partial(enviar, registrar=registrador(conn))
