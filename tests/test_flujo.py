@@ -358,6 +358,36 @@ def test_perfil_con_nacionalidad_en_pagina_sin_ella_para_sin_escribir(banco: Ban
         sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
 
 
+
+CERTIFICADO_UE = perfiles.cargar("burgos-certificado-ue", Path(__file__).resolve().parents[1] / "perfiles")
+
+
+def test_certificado_ue_solo_con_nie_y_sin_datos_personales(
+    banco: Banco, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Certificado UE (acEntrada real con N.I.E., D.N.I. y pasaporte): se envía N.I.E. y sin
+    nacionalidad. acValidarEntrada y acCitar son las de huellas: NO verificado después de
+    acEntrada para este trámite."""
+    caplog.set_level(logging.DEBUG)
+    servidor = Servidor(titular=True)
+    entrada_html = leer("acEntrada_nie_dni_pasaporte")
+    assert 'value="D.N.I."' in entrada_html and 'value="PASAPORTE"' in entrada_html
+    servidor.paginas["acEntrada"] = lambda: entrada_html
+    r, c = banco.recorrer(servidor, perfil=CERTIFICADO_UE, guardar_html=True)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert servidor.documentos() == SECUENCIA and not c.violaciones
+    assert cuerpo(servidor, "/acInfo")["tramiteGrupo[1]"] == ["4038"]
+    entrada = cuerpo(servidor, "/acValidarEntrada")
+    assert entrada["txtIdCitado"] == [NIE.upper()] and entrada["txtDesCitado"] == [NOMBRE.upper()]
+    assert entrada["rdbTipoDoc"] == ["N.I.E."]
+    assert "txtPaisNac" not in entrada
+    for v in servidor.vistas:
+        if not v.ruta.endswith("/acValidarEntrada"):
+            sin_datos(v.ruta + (v.cuerpo or ""), f"petición {v.metodo} {v.ruta}")
+    for paso, html in r.html.items():
+        sin_datos(html, f"HTML de {paso}")
+    sin_datos(caplog.text + (r.mensaje or "") + repr(r.detalle), "logs, mensaje y detalle")
+
 def test_vuelta_a_index_es_sesion_caducada(banco: Banco) -> None:
     servidor = Servidor()
     servidor.paginas["acEntrada"] = lambda: leer("index.html")

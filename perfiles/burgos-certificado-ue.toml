@@ -1,0 +1,18 @@
+# Burgos, certificado de registro de ciudadano de la UE. Código y texto verificados contra ICP
+# real hasta acEntrada (reconocimiento del 08/12/2026, fixture 04c): acInfo con Cl@ve y
+# formulario con N.I.E. (marcado por defecto), D.N.I. o pasaporte y nombre, SIN nacionalidad.
+# Solo con NIE (decisión del usuario, 08/12/2026). De acEntrada en adelante (acValidarEntrada,
+# acCitar) NO VERIFICADO contra ICP real: falta un titular que lo necesite (probar).
+id = "burgos-certificado-ue"
+provincia = "Burgos"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre"]         # acEntrada del certificado UE no pide nacionalidad
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo de policía en Burgos
+codigo = "4038"
+texto = "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."

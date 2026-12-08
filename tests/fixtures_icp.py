@@ -17,6 +17,9 @@ FICHEROS = {
     # acEntrada real de recogida de TIE (Burgos, 08/12/2026, reconocimiento 2e-2): NIE y
     # nombre, sin desplegable de nacionalidad. Ofuscada.
     "acEntrada_sin_nacionalidad": "04b-acEntrada-sin-nacionalidad.html",
+    # acEntrada real del certificado UE (Burgos, 08/12/2026, reconocimiento 2e-2): N.I.E.
+    # (marcado), D.N.I. o pasaporte y nombre, sin nacionalidad. Ofuscada.
+    "acEntrada_nie_dni_pasaporte": "04c-acEntrada-nie-dni-pasaporte.html",
     "acValidarEntrada": "05-acValidarEntrada.html",
     "acCitar": "06-acCitar-sin-cita.html",
     # acCitar real «sin cita» (23/11/2026): título «Información» y botón «Aceptar» (enviar()

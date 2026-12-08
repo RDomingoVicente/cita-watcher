@@ -47,6 +47,7 @@ except ImportError:
     from playwright.sync_api import Page  # type: ignore[assignment]
 
 from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp import cookies
 from cita_watcher.icp import urls
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.ofuscar import Ofuscador
@@ -318,6 +319,9 @@ class Recorrido:
             pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
             if tuple(pais) != (self.datos.codigo_pais, self.datos.nombre_pais):
                 raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="la nacionalidad no quedó seleccionada")
+        # La barra de cookies puede tapar «Enviar» (certificado UE: tres tipos de documento
+        # bajan el botón). «Acepto» no navega (icp/cookies.py). NO VERIFICADO en vigilancia.
+        cookies.aceptar(pagina, "acEntrada")
         self.cliente.pausa()
         p = self._navegar(pagina, lambda: pagina.click("#btnEnviar"), "acValidarEntrada")
         if self.hasta == "acValidarEntrada":

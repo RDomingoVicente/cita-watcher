@@ -68,6 +68,7 @@ except ImportError:
     from playwright.sync_api import Page  # type: ignore[assignment]
 
 from cita_watcher.icp import clasificador as cl
+from cita_watcher.icp import cookies
 from cita_watcher.icp import urls
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.ofuscar import Ofuscador
@@ -85,9 +86,8 @@ CAPTCHA_MIN_CARACTERES = 4  # por defecto; reserva.captcha_min_caracteres
 ESPERA_DIALOGO_MS = 5_000  # aparición del diálogo jQuery tras «Siguiente»
 # Botón «Sí» del diálogo de jquery-confirm 3.3.4 (button.btn dentro de .jconfirm-buttons).
 SELECTOR_BOTONES_DIALOGO = ".jconfirm-buttons button"
-# Barra de cookies de ICP (cookielawinfo.js): fija abajo, puede tapar el hueco o
-# «Siguiente». «Acepto» hace preventDefault y guarda una cookie: no navega.
-SELECTOR_ACEPTO_COOKIES = "#cookie_action_close_header"
+# Barra de cookies de ICP: puede tapar el hueco o «Siguiente» (icp/cookies.py).
+SELECTOR_ACEPTO_COOKIES = cookies.SELECTOR_ACEPTO
 # Parada porque nadie escribió el CAPTCHA en reserva.espera_persona_s: ICP ya ha soltado el
 # hueco (sus 5 min). recorrido.py cierra la sesión y sigue vigilando (27/11/2026).
 MOTIVO_SIN_CAPTCHA = "nadie pasó el CAPTCHA a tiempo"
@@ -483,15 +483,8 @@ class Reserva:
         self._avisar_persona(r)
 
     def _aceptar_cookies(self, pagina: Page) -> None:
-        """«Acepto» en la barra de cookies si está visible (no navega). Si falla, se sigue:
-        la comprobación de cada clic dirá si algo queda tapado."""
-        try:
-            boton = pagina.locator(SELECTOR_ACEPTO_COOKIES)
-            if boton.count() and boton.first.is_visible():
-                boton.first.click(timeout=3_000)
-                log.info("reserva: barra de cookies aceptada")
-        except ErrorPlaywright:
-            log.info("reserva: no se pudo cerrar la barra de cookies")
+        """«Acepto» en la barra de cookies si está visible (icp/cookies.py)."""
+        cookies.aceptar(pagina, "reserva")
 
     def _zona_captcha(self, pagina: Page) -> dict[str, int] | None:
         """Dónde queda el CAPTCHA en la pantalla (JS_ZONA_CAPTCHA). Si no se puede medir,

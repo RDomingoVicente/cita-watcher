@@ -373,6 +373,14 @@ Entregas:
     coinciden, para en acEntrada sin escribir nada. Perfil `burgos-recogida-tie` (4036, NIE
     y nombre). Fixture 04b-acEntrada-sin-nacionalidad.html. De acEntrada en adelante NO
     VERIFICADO contra ICP real (hace falta un titular que recoja su TIE, con `probar`).
+  - **Paso 2, certificado UE solo con NIE (hecho el 08/12/2026, tests en verde; contra ICP real, verificado solo hasta acEntrada).**
+    acEntrada ofrece N.I.E. (marcado por defecto), D.N.I. o pasaporte, sin nacionalidad; el
+    flujo ya marca N.I.E. Las dos filas de más bajan «Enviar» bajo la barra de cookies (fallo
+    en los tests): el flujo pulsa «Acepto» antes de «Enviar» en acEntrada, con la función de
+    la reserva pasada a `icp/cookies.py` (verificada en la reserva; NO VERIFICADO en
+    vigilancia). Perfil `burgos-certificado-ue` (4038,
+    NIE y nombre). Fixture 04c-acEntrada-nie-dni-pasaporte.html. DNI y pasaporte no se
+    usan. De acEntrada en adelante NO VERIFICADO contra ICP real.
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
   previa. CMS 0006.
