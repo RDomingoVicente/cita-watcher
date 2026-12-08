@@ -9,6 +9,10 @@ Se sustituyen:
    entidades HTML (&Eacute;, &#201;, &#xC9;) y el NIE con separadores. Cada palabra del
    nombre de 3 o más letras (salvo partículas) se sustituye también suelta.
 4. Cualquier cosa con forma de NIE o DNI.
+5. El año de nacimiento y la caducidad de la tarjeta del titular (0024, 08/12/2026), si los
+   tiene: los campos txtAnnoCitado y txtFecha se vacían; el año se sustituye suelto (no
+   dentro de una fecha, para no confundirlo con las fechas de los avisos) y la fecha en
+   dd/mm/aaaa (con o sin ceros) y AAAA-MM-DD.
 
 `comprobar` vuelve a buscar todo lo anterior y lanza ErrorOfuscacion si queda algo: se
 llama antes de escribir cualquier fichero. Ofuscar dos veces da el mismo resultado.
@@ -19,6 +23,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from datetime import date
+from typing import Any
 from html.entities import codepoint2name
 
 from cita_watcher.datos.nie import palabras_nombre, sin_acentos
@@ -29,7 +35,12 @@ NIE_FICTICIO = "Z0000000M"
 DNI_FICTICIO = "00000000T"
 NOMBRE_FICTICIO = "NOMBRE PRUEBA"
 PALABRA_FICTICIA = "XXXX"
-CAMPOS_PERSONALES = ("txtIdCitado", "txtDesCitado")
+CAMPOS_PERSONALES = ("txtIdCitado", "txtDesCitado", "txtAnnoCitado", "txtFecha")
+ANNO_FICTICIO = "0000"
+FECHA_FICTICIA = "00/00/0000"
+# Año suelto: ni letra, cifra ni separador de fecha u hora alrededor.
+_B_ANNO = r"(?<![0-9A-Za-z/\-.:])"
+_E_ANNO = r"(?![0-9A-Za-z/\-.:])"
 
 _B = r"(?<![0-9A-Za-z])"  # límite: ni letra ni cifra ASCII alrededor
 _E = r"(?![0-9A-Za-z])"
@@ -97,20 +108,44 @@ def _patron_nie_titular(nie: str) -> re.Pattern[str]:
     return re.compile(_B + sep.join(re.escape(c) for c in nie) + _E, re.IGNORECASE)
 
 
+def _patron_fecha(fecha: date) -> re.Pattern[str]:
+    dia, mes = f"0?{fecha.day}", f"0?{fecha.month}"
+    return re.compile(
+        _B + rf"(?:{dia}/{mes}/{fecha.year}|{fecha.year}-{fecha.month:02d}-{fecha.day:02d})" + _E
+    )
+
+
 class Ofuscador:
     """Ofusca con los datos de un titular concreto (o solo los patrones genéricos)."""
 
-    def __init__(self, nie: str | None = None, nombre: str | None = None) -> None:
+    def __init__(
+        self, nie: str | None = None, nombre: str | None = None,
+        anno_nacimiento: int | None = None, caducidad_tarjeta: date | None = None,
+    ) -> None:
         self._nombre = _patron_nombre(nombre) if nombre else None
         self._palabras = _patrones_palabras(nombre) if nombre else []
         self._nie = _patron_nie_titular(nie) if nie else None
         self._cifras = re.compile(_B + re.escape(nie[1:8]) + r"(?!\d)") if nie else None
+        self._fecha = _patron_fecha(caducidad_tarjeta) if caducidad_tarjeta else None
+        self._anno = re.compile(_B_ANNO + str(anno_nacimiento) + _E_ANNO) if anno_nacimiento else None
+
+    @classmethod
+    def de(cls, datos: Any) -> Ofuscador:
+        """Con los datos de un titular (DatosEntrada o DatosTitular), o genérico si no hay."""
+        if not datos:
+            return cls()
+        return cls(datos.nie, datos.nombre, getattr(datos, "anno_nacimiento", None),
+                   getattr(datos, "caducidad_tarjeta", None))
 
     def texto(self, texto: str) -> str:
         if self._nie:
             texto = self._nie.sub(NIE_FICTICIO, texto)
         if self._cifras:
             texto = self._cifras.sub("0000000", texto)
+        if self._fecha:
+            texto = self._fecha.sub(FECHA_FICTICIA, texto)
+        if self._anno:
+            texto = self._anno.sub(ANNO_FICTICIO, texto)
         texto = PATRON_NIE.sub(NIE_FICTICIO, texto)
         texto = PATRON_DNI.sub(DNI_FICTICIO, texto)
         if self._nombre:
@@ -140,6 +175,8 @@ class Ofuscador:
         comprobaciones: Iterable[tuple[str, re.Pattern[str] | None]] = [
             ("nie del titular", self._nie),
             ("cifras del nie del titular", self._cifras),
+            ("caducidad de la tarjeta del titular", self._fecha),
+            ("año de nacimiento del titular", self._anno),
             ("nombre del titular", self._nombre),
             *(("palabra del nombre del titular", p) for p in self._palabras),
         ]

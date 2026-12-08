@@ -24,12 +24,16 @@ ETIQUETAS_GRUPO = {
     "policia": "TRÁMITES POLICÍA NACIONAL",
     "extranjeria": "TRÁMITES OFICINAS DE EXTRANJERÍA",
 }
-DOCUMENTOS = {"nie"}
+# Documento con el que se pide el trámite (0024, 08/12/2026): pasaporte para la
+# asignación de NIE. El número va en el campo «nie» de `campos`, sea del tipo que sea.
+DOCUMENTOS = {"nie", "pasaporte"}
 
 # Oficina que citar trae seleccionada (02-citar). Cambiarla dispara cargaTramites(), que
 # envía el formulario a un destino no verificado: hasta verlo, solo se admite esta.
 OFICINA_PRESELECCIONADA = ("99", "Cualquier oficina")
-CAMPOS = {"nie", "nombre", "nacionalidad"}
+# Campos de acEntrada: «nie» (número del documento) y «nombre» siempre; nacionalidad,
+# año de nacimiento (txtAnnoCitado) y caducidad de la tarjeta (txtFecha) según el trámite.
+CAMPOS = {"nie", "nombre", "nacionalidad", "anno_nacimiento", "caducidad_tarjeta"}
 
 
 @dataclass(frozen=True)
@@ -76,7 +80,7 @@ def validar(datos: dict[str, Any], origen: str) -> Perfil:
         raise ErrorUsuario(f"perfil {origen}: grupo_tramite debe ser {' o '.join(ETIQUETAS_GRUPO)}")
     documento = _texto(datos, "documento", origen)
     if documento not in DOCUMENTOS:
-        raise ErrorUsuario(f"perfil {origen}: documento no admitido (solo nie)")
+        raise ErrorUsuario(f"perfil {origen}: documento no admitido (nie o pasaporte)")
     campos = datos.get("campos")
     if (
         not isinstance(campos, list)

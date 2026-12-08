@@ -129,7 +129,7 @@ def datos_entrada(conn: psycopg.Connection, alias: str | None, perfil: Perfil | 
     codigo = titulares.codigo_pais(conn, t.nacionalidad)
     if codigo is None:
         raise ErrorUsuario(f"la nacionalidad del titular {alias} no figura en pais_icp")
-    return DatosEntrada(t.nie, t.nombre, codigo, t.nacionalidad)
+    return DatosEntrada(t.nie, t.nombre, codigo, t.nacionalidad, t.anno_nacimiento, t.caducidad_tarjeta)
 
 
 def cerrar(estado: EstadoBusqueda) -> None:
@@ -285,7 +285,7 @@ def ejecutar(
         # Primera línea del mensaje, sin NIE ni nombre (como flujo.py con ERROR_RED): sin
         # ella no hay forma de saber qué falló.
         datos = getattr(estado.sesion, "datos", None)
-        ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+        ofuscador = Ofuscador.de(datos)
         primera = (str(exc).strip().splitlines() or [""])[0][:300]
         texto = ofuscador.texto(primera)
         cerrar(estado)
@@ -611,7 +611,7 @@ def _notificar(
     """Envía un aviso comprobando que no lleva el NIE ni el nombre del titular. Nunca
     lanza: un aviso fallido no puede parar la vigilancia ni la reserva. True si se envió."""
     datos = getattr(estado.sesion, "datos", None)
-    ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+    ofuscador = Ofuscador.de(datos)
     try:
         return bool(notificar(titulo, cuerpo, prioridad, canal, abrir=abrir, ofuscador=ofuscador))
     except Exception as exc:  # noqa: BLE001

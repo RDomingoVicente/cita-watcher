@@ -1,0 +1,19 @@
+# Burgos, autorización de regreso. Código y texto verificados contra ICP real hasta
+# acEntrada (reconocimiento del 08/12/2026, fixture 04e): acInfo con Cl@ve y formulario con
+# documento (N.I.E. marcado o pasaporte), nombre, año de nacimiento y caducidad de la
+# tarjeta actual (txtFecha, dd/mm/aaaa; ICP no la marca obligatoria, se pide siempre:
+# decisión del usuario, 08/12/2026), SIN nacionalidad. De acEntrada en adelante NO
+# VERIFICADO contra ICP real.
+id = "burgos-regreso"
+provincia = "Burgos"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre", "anno_nacimiento", "caducidad_tarjeta"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo de policía en Burgos
+codigo = "20"
+texto = "POLICIA-AUTORIZACIÓN DE REGRESO"

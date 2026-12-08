@@ -13,7 +13,7 @@ import tempfile
 import re
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -387,6 +387,100 @@ def test_certificado_ue_solo_con_nie_y_sin_datos_personales(
     for paso, html in r.html.items():
         sin_datos(html, f"HTML de {paso}")
     sin_datos(caplog.text + (r.mensaje or "") + repr(r.detalle), "logs, mensaje y detalle")
+
+
+# --- Asignación de NIE y regreso (paso 3b, 08/12/2026) ---------------------------------------
+
+DIR_PERFILES = Path(__file__).resolve().parents[1] / "perfiles"
+ASIGNACION = perfiles.cargar("burgos-asignacion-nie", DIR_PERFILES)
+REGRESO = perfiles.cargar("burgos-regreso", DIR_PERFILES)
+PASAPORTE = "AB1234567"
+ANNO = 1961
+CADUCIDAD = date(2031, 7, 19)
+
+
+def _sin_datos_nuevos(servidor: Servidor, r: Resultado, logs: str) -> None:
+    """Ni el documento, ni el nombre, ni el año ni la caducidad fuera del POST de acEntrada."""
+    extra = [PASAPORTE, str(ANNO), "19/07/2031", "2031-07-19"]
+    for v in servidor.vistas:
+        if not v.ruta.endswith("/acValidarEntrada"):
+            texto = v.ruta + (v.cuerpo or "")
+            sin_datos(texto, f"petición {v.metodo} {v.ruta}")
+            assert not any(d in texto for d in extra), f"dato nuevo en {v.ruta}"
+    for paso, html in r.html.items():
+        sin_datos(html, f"HTML de {paso}")
+        assert not any(d in html for d in extra), f"dato nuevo en el HTML de {paso}"
+    sin_datos(logs, "logs, mensaje y detalle")
+    assert not any(d in logs for d in extra), "dato nuevo en logs"
+
+
+def test_asignacion_nie_con_pasaporte_y_anno(banco: Banco, caplog: pytest.LogCaptureFixture) -> None:
+    """acEntrada real (D.N.I. marcado por defecto): marca Pasaporte, nacionalidad y año. Lo
+    de después de acEntrada (y el JS que corre al marcar Pasaporte) NO verificado."""
+    caplog.set_level(logging.DEBUG)
+    servidor = Servidor(titular=True)
+    servidor.paginas["acEntrada"] = lambda: leer("acEntrada_asignacion_nie")
+    datos = DatosEntrada(PASAPORTE, NOMBRE, "348", "MARRUECOS", anno_nacimiento=ANNO)
+    r, c = banco.recorrer(servidor, datos=datos, perfil=ASIGNACION, guardar_html=True)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert servidor.documentos() == SECUENCIA and not c.violaciones
+    assert cuerpo(servidor, "/acInfo")["tramiteGrupo[1]"] == ["4031"]
+    entrada = cuerpo(servidor, "/acValidarEntrada")
+    assert entrada["rdbTipoDoc"] == ["PASAPORTE"]
+    assert entrada["txtIdCitado"] == [PASAPORTE] and entrada["txtDesCitado"] == [NOMBRE.upper()]
+    assert entrada["txtPaisNac"] == ["348"] and entrada["txtAnnoCitado"] == [str(ANNO)]
+    _sin_datos_nuevos(servidor, r, caplog.text + (r.mensaje or "") + repr(r.detalle))
+
+
+def test_regreso_con_anno_y_caducidad(banco: Banco, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    servidor = Servidor(titular=True)
+    servidor.paginas["acEntrada"] = lambda: leer("acEntrada_regreso")
+    datos = DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS", ANNO, CADUCIDAD)
+    r, c = banco.recorrer(servidor, datos=datos, perfil=REGRESO, guardar_html=True)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert servidor.documentos() == SECUENCIA and not c.violaciones
+    assert cuerpo(servidor, "/acInfo")["tramiteGrupo[1]"] == ["20"]
+    entrada = cuerpo(servidor, "/acValidarEntrada")
+    assert entrada["rdbTipoDoc"] == ["N.I.E."] and entrada["txtIdCitado"] == [NIE.upper()]
+    assert entrada["txtAnnoCitado"] == [str(ANNO)] and entrada["txtFecha"] == ["19/07/2031"]
+    assert "txtPaisNac" not in entrada
+    _sin_datos_nuevos(servidor, r, caplog.text + (r.mensaje or "") + repr(r.detalle))
+
+
+@pytest.mark.parametrize(
+    ("pagina", "perfil", "datos", "motivo"),
+    [
+        # El perfil pide el año y la página (huellas) no lo tiene.
+        ("acEntrada", dataclasses.replace(PERFIL, campos=(*PERFIL.campos, "anno_nacimiento")),
+         DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS", ANNO), "el perfil pide año de nacimiento y la página no lo tiene"),
+        # La página (regreso) pide la caducidad y el perfil no.
+        ("acEntrada_regreso", dataclasses.replace(REGRESO, campos=("nie", "nombre", "anno_nacimiento")),
+         DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS", ANNO), "la página pide caducidad de la tarjeta y el perfil no"),
+        # El titular no tiene el año (vigilar ya lo para antes, con titulares.faltan_para).
+        ("acEntrada_regreso", REGRESO, DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS", None, CADUCIDAD),
+         "el titular no tiene año de nacimiento"),
+        # Perfil con pasaporte en una página que solo ofrece N.I.E. (recogida de TIE).
+        ("acEntrada_sin_nacionalidad", dataclasses.replace(RECOGIDA, documento="pasaporte"),
+         DatosEntrada(PASAPORTE, NOMBRE, "348", "MARRUECOS"), "sin opción PASAPORTE"),
+    ],
+    ids=["anno-de-mas", "caducidad-de-menos", "titular-sin-anno", "sin-pasaporte"],
+)
+def test_perfil_y_pagina_no_coinciden_para_sin_escribir(
+    banco: Banco, pagina: str, perfil: perfiles.Perfil, datos: DatosEntrada, motivo: str
+) -> None:
+    servidor = Servidor()
+    servidor.paginas["acEntrada"] = lambda: leer(pagina)
+    if pagina == "acEntrada_sin_nacionalidad":
+        servidor.paginas["acInfo"] = lambda: leer("acInfo_sin_clave")
+    r, _ = banco.recorrer(servidor, datos=datos, perfil=perfil)
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "acEntrada")
+    assert r.detalle["motivo"] == motivo
+    assert servidor.documentos() == SECUENCIA[:4]
+    for v in servidor.vistas:
+        texto = v.ruta + (v.cuerpo or "")
+        sin_datos(texto, "peticiones")
+        assert PASAPORTE not in texto and str(ANNO) not in texto
 
 def test_vuelta_a_index_es_sesion_caducada(banco: Banco) -> None:
     servidor = Servidor()

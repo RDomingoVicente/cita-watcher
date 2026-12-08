@@ -36,7 +36,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 try:
@@ -60,16 +60,23 @@ ESPERA_CHALLENGE_S = 15.0
 TIEMPO_NAVEGACION_MS = 45_000
 SONDEO_MS = 250
 PASOS_SIN_DATOS = ("index.html", "citar", "acInfo")
+# acEntrada (reconocimiento en Burgos, 08/12/2026): opción del documento según el perfil
+# (en asignación de NIE viene marcado D.N.I.) y campos que solo piden algunos trámites.
+OPCION_DOCUMENTO = {"nie": ("rdbTipoDocNie", "N.I.E."), "pasaporte": ("rdbTipoDocPas", "PASAPORTE")}
+CAMPOS_OPCIONALES = (("anno_nacimiento", "txtAnnoCitado", "año de nacimiento"),
+                     ("caducidad_tarjeta", "txtFecha", "caducidad de la tarjeta"))
 
 
 @dataclass(frozen=True, repr=False)
 class DatosEntrada:
     """Lo que se escribe en acEntrada. El repr no lo muestra."""
 
-    nie: str
+    nie: str  # número del documento, sea NIE o pasaporte (perfil.documento)
     nombre: str
     codigo_pais: str
     nombre_pais: str
+    anno_nacimiento: int | None = None  # 0024: si el perfil lo pide (txtAnnoCitado)
+    caducidad_tarjeta: date | None = None  # 0024: regreso (txtFecha, dd/mm/aaaa)
 
     def __repr__(self) -> str:
         return f"DatosEntrada(nie='***', nombre='***', pais={self.codigo_pais!r})"
@@ -129,7 +136,7 @@ class Recorrido:
         self.prefijos = prefijos
         self.vuelta: str | None = None  # repetir: "aceptar" o "index" (detalle.vuelta)
         self.reloj = reloj
-        self.ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
+        self.ofuscador = Ofuscador.de(datos)
         self.html: dict[str, str] = {}
         self.paso: str | None = None
         self.challenge_visto = False
@@ -309,11 +316,32 @@ class Recorrido:
         paises = {o.valor: o.texto for o in p.desplegables.get("txtPaisNac", [])}
         if con_pais and paises.get(self.datos.codigo_pais) != self.datos.nombre_pais:
             raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="nacionalidad no encontrada en el desplegable")
-        if p.elementos.get("rdbTipoDocNie", {}).get("value") != "N.I.E.":
-            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="sin opción N.I.E.")
-        pagina.check("#rdbTipoDocNie")
+        id_opcion, valor_opcion = OPCION_DOCUMENTO[self.perfil.documento]
+        if p.elementos.get(id_opcion, {}).get("value") != valor_opcion:
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"sin opción {valor_opcion}")
+        # Año de nacimiento y caducidad (asignación de NIE y regreso; 3b, 08/12/2026): como la
+        # nacionalidad, perfil y página tienen que coincidir, y el titular tener el dato.
+        rellenar: list[tuple[str, str]] = []
+        for campo, id_campo, texto in CAMPOS_OPCIONALES:
+            pide = campo in self.perfil.campos
+            if pide != (id_campo in p.elementos):
+                motivo = (f"el perfil pide {texto} y la página no lo tiene" if pide
+                          else f"la página pide {texto} y el perfil no")
+                raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=motivo)
+            if pide:
+                valor = getattr(self.datos, campo)
+                if valor is None:
+                    raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"el titular no tiene {texto}")
+                rellenar.append((id_campo, f"{valor:%d/%m/%Y}" if isinstance(valor, date) else str(valor)))
+        pagina.check(f"#{id_opcion}")
+        if not pagina.is_checked(f"#{id_opcion}"):
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"la opción {valor_opcion} no quedó marcada")
         pagina.fill("#txtIdCitado", self.datos.nie.upper())
         pagina.fill("#txtDesCitado", self.datos.nombre.upper())
+        for id_campo, valor in rellenar:
+            pagina.fill(f"#{id_campo}", valor)
+            if pagina.input_value(f"#{id_campo}") != valor:
+                raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"{id_campo} no quedó con el valor")
         if con_pais:
             pagina.select_option("#txtPaisNac", value=self.datos.codigo_pais)
             pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")

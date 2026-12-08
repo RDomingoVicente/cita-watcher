@@ -86,3 +86,23 @@ def test_particulas_no_se_sustituyen() -> None:
     resultado = o.texto("Identidad del usuario de los Ríos y ANA DEL CAMPO")
     assert resultado.startswith("Identidad del usuario de los XXXX")
     assert "Ríos" not in resultado and "CAMPO" not in resultado and "ANA" not in resultado
+
+
+def test_anno_de_nacimiento_y_caducidad() -> None:
+    """0024 (08/12/2026): el año suelto y la fecha en sus formatos; el año dentro de una
+    fecha (la de un aviso) no se toca."""
+    from datetime import date
+
+    o = Ofuscador(NIE, NOMBRE, 1961, date(2031, 7, 19))
+    texto = "nacido en 1961; caduca el 19/07/2031 (2031-07-19, 19/7/2031); aviso del 08/12/1961 a las 14:02"
+    limpio = o.texto(texto)
+    for dato in ("en 1961;", "19/07/2031", "2031-07-19", "19/7/2031"):
+        assert dato not in limpio
+    assert "08/12/1961" in limpio  # no es el año suelto
+    assert o.restos(texto) and not o.restos(limpio)
+    html = o.html('<input id="txtAnnoCitado" name="txtAnnoCitado" value="1961">'
+                  '<input id="txtFecha" name="txtFecha" value="19/07/2031">')
+    assert "1961" not in html and "2031" not in html
+    o.comprobar(html)
+    # Sin esos datos, nada cambia: otros años siguen como estaban.
+    assert Ofuscador(NIE, NOMBRE).texto("en 1961") == "en 1961"

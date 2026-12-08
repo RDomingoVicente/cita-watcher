@@ -401,10 +401,17 @@ Entregas:
       error sin tocar ICP. CLI (`titular alta`) y CMS (alta, ficha, edición) con los campos
       nuevos; el año y la caducidad no se enseñan enmascarados (solo «guardado»), sí en
       «Ver datos completos».
-    - **3b, flujo y perfiles (pendiente).** `perfiles.py` (`documento` nie|pasaporte;
-      `campos` con `anno_nacimiento` y `caducidad_tarjeta`), flujo (radio del documento,
-      año y fecha; parada si perfil y página no coinciden), ofuscador, perfiles
-      `burgos-asignacion-nie` (4031) y `burgos-regreso` (20), fixtures 04d y 04e y tests.
+    - **3b, flujo y perfiles (hecho el 08/12/2026, tests en verde).** `perfiles.py`:
+      `documento` nie|pasaporte; `campos` admite `anno_nacimiento` y `caducidad_tarjeta`
+      («nie» sigue siendo el número del documento). Flujo, en acEntrada: marca la opción
+      del documento del perfil (N.I.E. o PASAPORTE; comprueba que quedó marcada), escribe
+      el año (txtAnnoCitado) y la caducidad (txtFecha, dd/mm/aaaa) si el perfil los pide;
+      si perfil y página no coinciden o el titular no tiene el dato, para sin escribir.
+      Ofuscador: vacía txtAnnoCitado y txtFecha y sustituye el año suelto (no dentro de una
+      fecha) y la caducidad. Perfiles `burgos-asignacion-nie` (4031, pasaporte, nombre,
+      nacionalidad y año) y `burgos-regreso` (20, NIE, nombre, año y caducidad); fixtures
+      04d y 04e. NO VERIFICADO contra ICP real: de acEntrada en adelante y lo que hace el
+      JS externo de ICP al marcar «Pasaporte» (`invisibleNieYDniYColegiado`).
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
   previa. CMS 0007 (la 0006 la usa el paso 3a).

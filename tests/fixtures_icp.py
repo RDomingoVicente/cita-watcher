@@ -20,6 +20,12 @@ FICHEROS = {
     # acEntrada real del certificado UE (Burgos, 08/12/2026, reconocimiento 2e-2): N.I.E.
     # (marcado), D.N.I. o pasaporte y nombre, sin nacionalidad. Ofuscada.
     "acEntrada_nie_dni_pasaporte": "04c-acEntrada-nie-dni-pasaporte.html",
+    # acEntrada real de asignación de NIE (Burgos, 08/12/2026): documento (D.N.I. marcado),
+    # nombre, nacionalidad y año de nacimiento. Ofuscada.
+    "acEntrada_asignacion_nie": "04d-acEntrada-asignacion-nie.html",
+    # acEntrada real de regreso (Burgos, 08/12/2026): documento (N.I.E. marcado o
+    # pasaporte), nombre, año de nacimiento y caducidad de la tarjeta, sin nacionalidad.
+    "acEntrada_regreso": "04e-acEntrada-regreso.html",
     "acValidarEntrada": "05-acValidarEntrada.html",
     "acCitar": "06-acCitar-sin-cita.html",
     # acCitar real «sin cita» (23/11/2026): título «Información» y botón «Aceptar» (enviar()

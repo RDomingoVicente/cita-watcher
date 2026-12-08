@@ -47,7 +47,7 @@ def test_perfil_inexistente(tmp_path: Path) -> None:
     ("cambio", "error"),
     [
         ({"grupo_tramite": "otro"}, "grupo_tramite"),
-        ({"documento": "pasaporte"}, "documento"),
+        ({"documento": "dni"}, "documento"),
         ({"campos": ["nie"]}, "campos"),
         ({"campos": ["nie", "nombre", "telefono"]}, "campos"),
         ({"oficina": "Cualquier oficina"}, "tabla con codigo"),
@@ -80,6 +80,24 @@ def test_perfil_coincide_con_el_html_real() -> None:
     assert grupo == "tramiteGrupo[1]"
     opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
     assert opciones[p.tramite.codigo] == p.tramite.texto
+
+
+@pytest.mark.parametrize("perfil_id", ["burgos-huella-tie", "burgos-recogida-tie", "burgos-certificado-ue",
+                                       "burgos-asignacion-nie", "burgos-regreso"])
+def test_tramites_de_burgos_en_su_citar(perfil_id: str) -> None:
+    """Los cinco trámites de Burgos (2e-2): código y texto como en el desplegable real."""
+    p = perfiles.cargar(perfil_id, PERFILES)
+    citar = analizar(leer("citar"))
+    opciones = {o.valor: o.texto for o in citar.desplegables["tramiteGrupo[1]"]}
+    assert opciones[p.tramite.codigo] == p.tramite.texto
+
+
+def test_perfiles_con_pasaporte_y_datos_nuevos() -> None:
+    asignacion = perfiles.cargar("burgos-asignacion-nie", PERFILES)
+    assert asignacion.documento == "pasaporte" and "anno_nacimiento" in asignacion.campos
+    regreso = perfiles.cargar("burgos-regreso", PERFILES)
+    assert regreso.documento == "nie" and {"anno_nacimiento", "caducidad_tarjeta"} <= set(regreso.campos)
+    assert "nacionalidad" not in regreso.campos
 
 
 def test_listar_validos_omite_los_no_validos(tmp_path: Path) -> None:

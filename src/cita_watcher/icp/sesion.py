@@ -256,7 +256,7 @@ class Sesion:
             raise RuntimeError("reservar sin sesión abierta")
         if self.ultimo_estado != cl.HAY_CITA:
             raise RuntimeError("reservar solo tras HAY_CITA")
-        ofuscador = Ofuscador(self.datos.nie, self.datos.nombre) if self.datos else Ofuscador()
+        ofuscador = Ofuscador.de(self.datos)
 
         def _hacer_reserva() -> reserva.ResultadoReserva:
             assert self._cliente is not None

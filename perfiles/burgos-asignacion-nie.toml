@@ -1,0 +1,19 @@
+# Burgos, asignación de NIE. Código y texto verificados contra ICP real hasta acEntrada
+# (reconocimiento del 08/12/2026, fixture 04d): acInfo con Cl@ve y formulario con
+# documento (N.I.E., D.N.I. marcado por defecto, o pasaporte), nombre, nacionalidad y año
+# de nacimiento. Con pasaporte (decisión del usuario, 08/12/2026: quien la pide aún no
+# tiene NIE). De acEntrada en adelante (acValidarEntrada, acCitar) NO VERIFICADO contra
+# ICP real, ni lo que hace la página al marcar «Pasaporte» (función de un JS externo).
+id = "burgos-asignacion-nie"
+provincia = "Burgos"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "pasaporte"
+campos = ["nie", "nombre", "nacionalidad", "anno_nacimiento"]  # «nie»: número del pasaporte
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo de policía en Burgos
+codigo = "4031"
+texto = "POLICIA-ASIGNACIÓN DE NIE"
