@@ -1,0 +1,17 @@
+# Burgos, recogida de la TIE. Código y texto verificados contra ICP real hasta acEntrada
+# (reconocimiento del 08/12/2026, fixtures 03b y 04b): acInfo sin Cl@ve y formulario con
+# NIE y nombre, SIN nacionalidad. De acEntrada en adelante (acValidarEntrada, acCitar) NO
+# VERIFICADO contra ICP real: falta un titular que necesite recoger su TIE (probar).
+id = "burgos-recogida-tie"
+provincia = "Burgos"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre"]         # acEntrada de recogida no pide nacionalidad
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo de policía en Burgos
+codigo = "4036"
+texto = "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"

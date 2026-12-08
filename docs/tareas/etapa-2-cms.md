@@ -364,8 +364,15 @@ Entregas:
 
     El flujo de hoy solo rellena el de huellas (NIE, nombre y nacionalidad obligatoria): en
     los otros cuatro para en acEntrada sin escribir nada. Campos por trámite y datos
-    nuevos del titular (año de nacimiento, caducidad de la tarjeta): pendiente de decisión
-    del usuario.
+    nuevos del titular (año de nacimiento, caducidad de la tarjeta).
+  - Orden decidido por el usuario (08/12/2026): recogida de TIE, certificado UE solo con
+    NIE, y después asignación de NIE y regreso con los datos nuevos. Imagen y NAS, al final
+    (v0.4.0).
+  - **Paso 1, recogida de TIE (hecho el 08/12/2026, tests en verde; contra ICP real, verificado solo hasta acEntrada).** El flujo
+    rellena la nacionalidad solo si el perfil la lleva en `campos`; si perfil y página no
+    coinciden, para en acEntrada sin escribir nada. Perfil `burgos-recogida-tie` (4036, NIE
+    y nombre). Fixture 04b-acEntrada-sin-nacionalidad.html. De acEntrada en adelante NO
+    VERIFICADO contra ICP real (hace falta un titular que recoja su TIE, con `probar`).
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
   previa. CMS 0006.

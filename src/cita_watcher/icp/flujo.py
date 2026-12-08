@@ -296,20 +296,28 @@ class Recorrido:
         if self.hasta == "acEntrada":
             return cl.Resultado(None, "acEntrada")  # reconocimiento: no se escribe nada
 
-        # acEntrada → acValidarEntrada: todo verificado antes de escribir nada.
+        # acEntrada → acValidarEntrada: todo verificado antes de escribir nada. La
+        # nacionalidad, solo si el perfil la lleva en `campos`; perfil y página tienen que
+        # coincidir (recogida de TIE no la pide: reconocimiento en Burgos, 08/12/2026).
         assert self.datos is not None
+        con_pais = "nacionalidad" in self.perfil.campos
+        if con_pais != ("txtPaisNac" in p.desplegables):
+            motivo = ("el perfil pide nacionalidad y la página no la tiene" if con_pais
+                      else "la página pide nacionalidad y el perfil no")
+            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=motivo)
         paises = {o.valor: o.texto for o in p.desplegables.get("txtPaisNac", [])}
-        if paises.get(self.datos.codigo_pais) != self.datos.nombre_pais:
+        if con_pais and paises.get(self.datos.codigo_pais) != self.datos.nombre_pais:
             raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="nacionalidad no encontrada en el desplegable")
         if p.elementos.get("rdbTipoDocNie", {}).get("value") != "N.I.E.":
             raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="sin opción N.I.E.")
         pagina.check("#rdbTipoDocNie")
         pagina.fill("#txtIdCitado", self.datos.nie.upper())
         pagina.fill("#txtDesCitado", self.datos.nombre.upper())
-        pagina.select_option("#txtPaisNac", value=self.datos.codigo_pais)
-        pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
-        if tuple(pais) != (self.datos.codigo_pais, self.datos.nombre_pais):
-            raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="la nacionalidad no quedó seleccionada")
+        if con_pais:
+            pagina.select_option("#txtPaisNac", value=self.datos.codigo_pais)
+            pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
+            if tuple(pais) != (self.datos.codigo_pais, self.datos.nombre_pais):
+                raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="la nacionalidad no quedó seleccionada")
         self.cliente.pausa()
         p = self._navegar(pagina, lambda: pagina.click("#btnEnviar"), "acValidarEntrada")
         if self.hasta == "acValidarEntrada":

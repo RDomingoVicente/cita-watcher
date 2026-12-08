@@ -305,6 +305,59 @@ def test_nacionalidad_ausente_para_sin_escribir_datos(banco: Banco) -> None:
         sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
 
 
+RECOGIDA = perfiles.cargar("burgos-recogida-tie", Path(__file__).resolve().parents[1] / "perfiles")
+
+
+def servidor_recogida() -> Servidor:
+    servidor = Servidor(titular=True)
+    servidor.paginas["acInfo"] = lambda: leer("acInfo_sin_clave")
+    servidor.paginas["acEntrada"] = lambda: leer("acEntrada_sin_nacionalidad")
+    return servidor
+
+
+def test_recogida_tie_sin_nacionalidad_y_sin_datos_personales(
+    banco: Banco, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Recogida de TIE (fixtures reales hasta acEntrada; acValidarEntrada y acCitar son las
+    de huellas: lo de después de acEntrada NO está verificado para este trámite)."""
+    caplog.set_level(logging.DEBUG)
+    servidor = servidor_recogida()
+    r, c = banco.recorrer(servidor, perfil=RECOGIDA, guardar_html=True)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert servidor.documentos() == SECUENCIA and not c.violaciones
+    assert cuerpo(servidor, "/acInfo")["tramiteGrupo[1]"] == ["4036"]
+    entrada = cuerpo(servidor, "/acValidarEntrada")
+    assert entrada["txtIdCitado"] == [NIE.upper()] and entrada["txtDesCitado"] == [NOMBRE.upper()]
+    assert entrada["rdbTipoDoc"] == ["N.I.E."]
+    assert "txtPaisNac" not in entrada
+    for v in servidor.vistas:
+        if not v.ruta.endswith("/acValidarEntrada"):
+            sin_datos(v.ruta + (v.cuerpo or ""), f"petición {v.metodo} {v.ruta}")
+    for paso, html in r.html.items():
+        sin_datos(html, f"HTML de {paso}")
+    sin_datos(caplog.text + (r.mensaje or "") + repr(r.detalle), "logs, mensaje y detalle")
+
+
+def test_perfil_sin_nacionalidad_en_pagina_que_la_pide_para_sin_escribir(banco: Banco) -> None:
+    servidor = Servidor()
+    r, _ = banco.recorrer(servidor, perfil=dataclasses.replace(PERFIL, campos=("nie", "nombre")))
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "acEntrada")
+    assert r.detalle["motivo"] == "la página pide nacionalidad y el perfil no"
+    assert servidor.documentos() == SECUENCIA[:4]
+    for v in servidor.vistas:
+        sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
+
+
+def test_perfil_con_nacionalidad_en_pagina_sin_ella_para_sin_escribir(banco: Banco) -> None:
+    servidor = servidor_recogida()
+    r, _ = banco.recorrer(servidor, perfil=dataclasses.replace(RECOGIDA, campos=("nie", "nombre", "nacionalidad")))
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "acEntrada")
+    assert r.detalle["motivo"] == "el perfil pide nacionalidad y la página no la tiene"
+    assert servidor.documentos() == SECUENCIA[:4]
+    for v in servidor.vistas:
+        sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
+
+
 def test_vuelta_a_index_es_sesion_caducada(banco: Banco) -> None:
     servidor = Servidor()
     servidor.paginas["acEntrada"] = lambda: leer("index.html")
