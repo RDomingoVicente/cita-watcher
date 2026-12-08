@@ -18,7 +18,7 @@ from pathlib import Path
 import psycopg
 
 from cita_watcher import avisos, breaker, config, db, logs, recorrido, salud, vigilar
-from cita_watcher.datos import busquedas, horarios, parametros, titulares
+from cita_watcher.datos import busquedas, catalogo, horarios, parametros, titulares
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import instante_local, local
@@ -310,6 +310,108 @@ def orden_parametro_fijar(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- catálogo de trámites (fase 2e-1) ------------------------------------------
+
+
+def _imprimir_previa(previa: catalogo.Previa, aplicada: bool) -> None:
+    for nombre in previa.provincias_nuevas:
+        print(f"provincia nueva: {nombre}")
+    for nombre, detalle in previa.provincias_cambiadas:
+        print(f"provincia cambiada: {nombre} ({detalle})")
+    for nombre, motivo in previa.saltadas:
+        print(f"provincia saltada: {nombre}: {motivo}")
+    for tipo, etiqueta in ((catalogo.CAMBIADO, "cambiado"), (catalogo.AUSENTE, "ya no aparece")):
+        for c in previa.de_tipo(tipo):
+            antes = f" (antes: {c.antes})" if c.antes else ""
+            print(f"  {etiqueta}: {c.provincia} · {c.codigo} · {c.texto}{antes}")
+    print(f"trámites: {previa.cuenta(catalogo.NUEVO)} nuevos, {previa.cuenta(catalogo.CAMBIADO)} cambiados, "
+          f"{previa.cuenta(catalogo.SIN_CAMBIOS)} sin cambios, {previa.cuenta(catalogo.AUSENTE)} que ya no aparecen")
+    if not aplicada:
+        print("vista previa: no se ha guardado nada (añade --aplicar)" if previa.hay_cambios else "nada que cambiar")
+
+
+def orden_catalogo_importar(args: argparse.Namespace) -> int:
+    entrada = catalogo.leer_json(args.fichero.read_text(encoding="utf-8"))
+    with _conectar_al_dia() as conn:
+        if args.provincias:
+            filas = catalogo.leer_provincias_toml(args.provincias.read_text(encoding="utf-8"))
+            if args.aplicar:
+                nuevas, cambiadas = catalogo.guardar_provincias(conn, filas)
+                print(f"provincias ({args.provincias.name}): {nuevas} nuevas, {cambiadas} actualizadas")
+            else:
+                print(f"provincias ({args.provincias.name}): {len(filas)} en el fichero (se guardan con --aplicar)")
+        previa = catalogo.importar(conn, entrada, aplicar=args.aplicar)
+    _imprimir_previa(previa, args.aplicar)
+    return 0
+
+
+def orden_catalogo_exportar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        texto = catalogo.exportar(conn)
+    args.fichero.write_text(texto, encoding="utf-8")
+    print(f"catálogo exportado a {args.fichero} ({len(json.loads(texto))} provincias)")
+    return 0
+
+
+def orden_catalogo_provincias(_: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = catalogo.provincias(conn)
+    if not filas:
+        print("catálogo vacío: catalogo importar herramientas/catalogo/tramites.json --provincias "
+              "herramientas/catalogo/provincias.toml --aplicar")
+        return 0
+    print(_tabla(
+        ["provincia", "p", "aplicación", "admitida", "objetivo", "capturada", "trámites", "fallo"],
+        [(f.nombre, f.p, f.base_path, "sí" if f.admitida else "no", "sí" if f.objetivo else "no",
+          local(f.capturada) if f.capturada else None, f.tramites + f.ausentes or None,
+          f"{f.fallo_estado} ({local(f.fallo_instante)}, {f.fallo_intentos} intento(s))" if f.fallo_estado else None)
+         for f in filas],
+    ))
+    return 0
+
+
+def orden_catalogo_objetivo(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        catalogo.fijar_objetivo(conn, args.provincia, args.valor == "si")
+    print(f"{args.provincia}: objetivo del crawler = {args.valor}")
+    return 0
+
+
+def orden_tramite_listar(_: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = catalogo.tramites(conn)
+        total = sum(1 for f in catalogo.provincias(conn) if f.capturada)
+    print(_tabla(["alias", "grupo", "códigos (preferencia)", "provincias", "nombre"],
+                 [(f.alias, f.grupo, ", ".join(f.codigos), f"{f.provincias}/{total}", f.nombre) for f in filas]))
+    return 0
+
+
+def orden_tramite_ver(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = catalogo.cobertura(conn, args.alias)
+    print(_tabla(["provincia", "código", "texto en ICP"],
+                 [(n, r.codigo if r else None, r.texto if r else "(no lo tiene)") for n, r in filas]))
+    return 0
+
+
+def _lista_codigos(texto: str) -> list[str]:
+    return [c.strip() for c in texto.split(",") if c.strip()]
+
+
+def orden_tramite_alta(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        catalogo.alta_tramite(conn, args.alias, args.nombre, args.grupo, _lista_codigos(args.codigos))
+    print(f"trámite {args.alias} dado de alta")
+    return 0
+
+
+def orden_tramite_codigos(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        catalogo.fijar_codigos(conn, args.alias, _lista_codigos(args.codigos))
+    print(f"trámite {args.alias}: códigos {args.codigos}")
+    return 0
+
+
 # --- argumentos --------------------------------------------------------------
 
 
@@ -393,6 +495,42 @@ def construir_parser() -> argparse.ArgumentParser:
     hs = bus.add_parser("horarios", help="histórico de horarios con su vigencia")
     hs.add_argument("nombre")
     hs.set_defaults(func=orden_busqueda_horarios)
+
+    cat = sub.add_parser("catalogo", help="catálogo de trámites de ICP por provincia").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    imp = cat.add_parser("importar", help="tramites.json del crawler: vista previa; con --aplicar, guarda (nunca borra)")
+    imp.add_argument("fichero", type=Path)
+    imp.add_argument("--provincias", type=Path, metavar="TOML", help="provincias.toml (p, aplicación y objetivo)")
+    imp.add_argument("--aplicar", action="store_true")
+    imp.set_defaults(func=orden_catalogo_importar)
+    exp = cat.add_parser("exportar", help="a un JSON como tramites.json (para importarlo en otra base)")
+    exp.add_argument("fichero", type=Path)
+    exp.set_defaults(func=orden_catalogo_exportar)
+    cat.add_parser("provincias", help="provincias, captura y fallos del crawler").set_defaults(
+        func=orden_catalogo_provincias)
+    obj = cat.add_parser("objetivo", help="si el crawler debe capturar la provincia")
+    obj.add_argument("provincia")
+    obj.add_argument("valor", choices=("si", "no"))
+    obj.set_defaults(func=orden_catalogo_objetivo)
+
+    tra = sub.add_parser("tramite", help="trámites con alias (agrupan códigos de ICP)").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    tra.add_parser("listar").set_defaults(func=orden_tramite_listar)
+    ver = tra.add_parser("ver", help="código y texto del trámite en cada provincia")
+    ver.add_argument("alias")
+    ver.set_defaults(func=orden_tramite_ver)
+    ta = tra.add_parser("alta")
+    ta.add_argument("alias")
+    ta.add_argument("--nombre", required=True)
+    ta.add_argument("--grupo", required=True, choices=catalogo.GRUPOS)
+    ta.add_argument("--codigos", required=True, help="por orden de preferencia: 4031,4096")
+    ta.set_defaults(func=orden_tramite_alta)
+    tc = tra.add_parser("codigos", help="cambia los códigos (por orden de preferencia)")
+    tc.add_argument("alias")
+    tc.add_argument("codigos", help="4031,4096")
+    tc.set_defaults(func=orden_tramite_codigos)
     return p
 
 

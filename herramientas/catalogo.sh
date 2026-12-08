@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
-# Catálogo de trámites en local: completa herramientas/catalogo/tramites.json contra ICP
-# real, dentro de tmux (sesión «catalogo»), con log en capturas-prueba/catalogo-AAAAMMDD.log.
+# Catálogo de trámites en local: completa el catálogo de la base de pruebas (cita, en
+# cita-prueba-pg; tablas de la 0023) contra ICP real, dentro de tmux (sesión «catalogo»), con
+# log en capturas-prueba/catalogo-AAAAMMDD.log.
 #
 #   herramientas/catalogo.sh arrancar [N]   hasta N provincias (por defecto, todas las pendientes)
-#   herramientas/catalogo.sh estado         capturadas, fallidas, rechazo y últimas líneas del log
+#   herramientas/catalogo.sh estado         provincias (capturadas, fallidas), rechazo y log
+#   herramientas/catalogo.sh exportar       la base → herramientas/catalogo/tramites.json (para el NAS)
 #   herramientas/catalogo.sh parar          Ctrl-C al crawler y cierra la sesión de tmux
+#
+# La primera vez (base sin catálogo), arrancar importa la semilla de git:
+# herramientas/catalogo/provincias.toml y tramites.json.
 #
 # Toca ICP real: lo lanza el usuario (CLAUDE.md, «Reglas para ICP»). Todo lo que protege a
 # ICP lo hace herramientas/catalogo_tramites.py, no este script:
 #   - comprobación de salida (ASN) antes de cada provincia;
 #   - suelo global (intervalo.minimo_s) y, entre provincias, catalogo.espera_s (0008: 180 s);
 #   - ante WAF_RECHAZO (rechazo del F5 o «Too Many Requests») para y no vuelve a tocar ICP
-#     hasta pasado catalogo.pausa_rechazo_s (0008: 12 h; herramientas/catalogo/rechazo.json);
-#   - se salta las provincias de aplicaciones fuera de la lista cerrada y las de fallidas.json.
+#     hasta pasado catalogo.pausa_rechazo_s (0008: 12 h; tabla catalogo_rechazo);
+#   - se salta las provincias de aplicaciones fuera de la lista cerrada y las que fallaron.
 # Este script solo prepara el entorno: base de pruebas, migraciones (0008) y tmux.
 set -euo pipefail
 
@@ -68,6 +73,7 @@ arrancar() {
   base
   echo "migraciones:"
   contenedor python -m cita_watcher migrar
+  semilla
   mkdir -p "$LOG_DIR"
   local log="$LOG_DIR/catalogo-$(date +%Y%m%d).log"
   printf '\n===== arranque %s (máx. %s provincias) =====\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" "$max" >>"$log"
@@ -81,6 +87,21 @@ arrancar() {
   echo "  ver:    tmux attach -t $SESION   (salir sin pararlo: Ctrl-b y luego d)"
   echo "  estado: $0 estado"
   echo "  parar:  $0 parar"
+}
+
+semilla() {
+  local n
+  n="$(docker exec $BD psql -U postgres -d cita -tAc "SELECT count(*) FROM provincia")"
+  if [ "$n" = "0" ]; then
+    echo "catálogo vacío: importo la semilla de git (provincias.toml y tramites.json)"
+    contenedor python -m cita_watcher catalogo importar herramientas/catalogo/tramites.json \
+      --provincias herramientas/catalogo/provincias.toml --aplicar | tail -n 3
+  fi
+}
+
+exportar() {
+  base
+  contenedor python -m cita_watcher catalogo exportar herramientas/catalogo/tramites.json
 }
 
 parar() {
@@ -103,24 +124,16 @@ parar() {
 }
 
 estado() {
-  local cat="$REPO/herramientas/catalogo"
   echo -n "tmux «$SESION»: "; tmux has-session -t $SESION 2>/dev/null && echo "sí" || echo "no"
-  python3 - "$cat" <<'EOF'
-import json, sys, tomllib
-from pathlib import Path
-d = Path(sys.argv[1])
-prov = tomllib.loads((d / "provincias.toml").read_text(encoding="utf-8"))["provincia"]
-tram = json.loads((d / "tramites.json").read_text(encoding="utf-8")) if (d / "tramites.json").exists() else {}
-fall = json.loads((d / "fallidas.json").read_text(encoding="utf-8")) if (d / "fallidas.json").exists() else {}
-obj = [p for p in prov if p["objetivo"]]
-pend = [p["nombre"] for p in obj if p["nombre"] not in tram and p["nombre"] not in fall]
-print(f"capturadas: {len(tram)} de {len(obj)} objetivo; pendientes: {len(pend)}")
-for n, f in sorted(fall.items()):
-    print(f"fallida: {n} ({f['estado']}, {f['fecha']}): {f.get('mensaje') or ''}")
-if (d / "rechazo.json").exists():
-    r = json.loads((d / "rechazo.json").read_text(encoding="utf-8"))
-    print(f"último WAF_RECHAZO: {r['fecha']} en {r['provincia']} ({r['tipo']})")
-EOF
+  base
+  docker exec $BD psql -U postgres -d cita -tA -F' ' -c "
+    SELECT 'capturadas: ' || count(*) FILTER (WHERE capturada IS NOT NULL) || ' de ' || count(*) FILTER (WHERE objetivo)
+           || ' objetivo; pendientes: ' || count(*) FILTER (WHERE objetivo AND capturada IS NULL AND fallo_estado IS NULL)
+    FROM provincia;
+    SELECT 'fallida: ' || nombre || ' (' || fallo_estado || ', ' || to_char(fallo_instante, 'YYYY-MM-DD HH24:MI') || '): '
+           || coalesce(fallo_mensaje, '') FROM provincia WHERE fallo_estado IS NOT NULL ORDER BY nombre;
+    SELECT 'último WAF_RECHAZO: ' || to_char(instante, 'YYYY-MM-DD HH24:MI') || ' en ' || provincia || ' (' || coalesce(tipo, '?') || ')'
+    FROM catalogo_rechazo ORDER BY instante DESC LIMIT 1;"
   local log
   log="$(ls -1t "$LOG_DIR"/catalogo-*.log 2>/dev/null | head -1 || true)"
   if [ -n "$log" ]; then
@@ -133,5 +146,6 @@ case "${1:-}" in
   arrancar) shift; arrancar "$@" ;;
   parar) parar ;;
   estado) estado ;;
-  *) echo "uso: $0 arrancar [N]|parar|estado" >&2; exit 2 ;;
+  exportar) exportar ;;
+  *) echo "uso: $0 arrancar [N]|parar|estado|exportar" >&2; exit 2 ;;
 esac

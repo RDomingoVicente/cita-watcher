@@ -34,7 +34,7 @@ EMAIL_FICTICIO = "ficticio@ejemplo.test"
 TABLAS_DATOS = [
     "cita_reservada", "sesion_reserva", "cita_ofertada", "consulta", "busqueda_horario",
     "busqueda_evento", "busqueda", "titular", "breaker_evento", "icp_recorrido", "aviso_problema",
-    "aviso",
+    "aviso", "provincia", "catalogo_rechazo",  # 0023 (provincia_tramite, por CASCADE)
 ]
 
 

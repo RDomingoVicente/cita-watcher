@@ -294,14 +294,41 @@ interesan por ahora (el visor solo enseña los del motor); retención de logs, 3
 
 ### 2e. Catálogo de trámites en la base
 
-- Migración nueva con provincias, sus trámites y la aplicación de ICP de cada provincia
-  (`/icpplus`, `/icpco`…), con **alias por trámite**, más un importador desde
-  `herramientas/catalogo/tramites.json`.
-- En el CMS (6.6): importar JSON con vista previa (nuevo, cambiado, sin cambios; nunca
-  borra), alta manual, alias editable; sin alias no se usa en búsquedas. Visor del
-  catálogo (fecha de captura de cada provincia, las pendientes y las que fallaron).
-- El crawler (`herramientas/catalogo_tramites.py`) pasa a escribir en la base. Lo sigues
-  lanzando tú.
+Decisiones del usuario (08/12/2026):
+
+- **Alias por trámite, para todas las provincias**; el texto se toma de cada provincia (el
+  mismo código cambia de texto: 13 de 74 en el catálogo del 24–29/11). Un alias agrupa
+  uno o varios códigos por orden de preferencia: en cada provincia se usa el primero que
+  tenga.
+- **Primera fase: cinco trámites** (grupo de policía): huellas (4010; también las de la
+  regularización, que es el mismo trámite), recogida de TIE (4036), asignación de NIE
+  (4031, 4096, 4079, 4130) y certificado UE (4038, 22, 4096), separados, y autorización
+  de regreso (20). Renovaciones y el resto de oficinas de extranjería, para otra fase.
+- Formato de importación: el de `tramites.json`. El crawler escribe **solo en la base**.
+- Madrid (`/icpplustiem`) y Barcelona (`/icpplustieb`) entran en la lista cerrada, sin
+  vigilarse hasta un reconocimiento y un `probar` del usuario.
+- Hay que capturar el HTML ofuscado de los trámites nuevos hasta `acEntrada` (sin datos
+  personales): el formulario cambia según el trámite.
+
+Entregas:
+
+- **2e-1, base e importación (hecha el 08/12/2026, tests en verde).** Motor 0023:
+  `provincia` (aplicación, `objetivo`, captura y último fallo del crawler),
+  `provincia_tramite` (código, grupo y texto en esa provincia; nunca se borra: `ausente`),
+  `tramite` y `tramite_codigo` (los cinco de arriba, sembrados) y `catalogo_rechazo`.
+  `datos/catalogo.py`: importar con vista previa (nuevo, cambiado, sin cambios, ausente;
+  una captura más antigua que la de la base se salta), exportar, `resolver(alias,
+  provincia)`, alta y códigos de un trámite (validados contra el catálogo y su grupo).
+  CLI: `catalogo importar|exportar|provincias|objetivo` y `tramite listar|ver|alta|codigos`.
+  El crawler y `herramientas/catalogo.sh` leen y escriben en la base (la primera vez,
+  `arrancar` importa la semilla de git; `exportar` la refresca para llevarla al NAS).
+  `provincias.toml`, `fallidas.json` y `rechazo.json` dejan de usarse.
+- **2e-2, reconocimiento (pendiente).** Modo del crawler hasta `acEntrada` por provincia y
+  código: HTML ofuscado como fixture y campos del formulario. `/icpplustiem/` y
+  `/icpplustieb/` en la lista cerrada. Primero los cinco trámites en Burgos y Madrid.
+- **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
+  provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
+  previa. CMS 0006.
 
 ### 2f. Perfiles en la base
 

@@ -1,44 +1,43 @@
-"""Catálogo provincia ↔ trámites de ICP (paso previo al diseño de búsquedas por catálogo).
+"""Catálogo provincia ↔ trámites de ICP. Desde la fase 2e-1 (08/12/2026) todo el estado
+está en la base (migración 0023, `cita_watcher.datos.catalogo`): provincias y su
+`objetivo`, trámites capturados, provincias que fallaron y el último rechazo.
 
 Modos:
 
-- ``--bootstrap-provincias``: OFFLINE. Genera ``herramientas/catalogo/provincias.toml``
-  a partir del fixture del index (las 52 provincias, con su ``p`` y su ``base_path``),
-  todas con ``objetivo = false`` salvo Burgos. No toca ICP.
+- ``--bootstrap-provincias``: OFFLINE. Añade a la base las provincias del fixture del
+  index que aún no estén (con su ``p`` y su ``base_path``), con ``objetivo = false`` salvo
+  Burgos. No cambia las que ya están. No toca ICP.
 
-- ``--desde-fixtures``: OFFLINE. Extrae los trámites de Burgos del fixture de ``citar``
-  y los escribe en el catálogo de salida. Sirve para validar el formato sin tocar ICP.
+- ``--desde-fixtures``: OFFLINE. Registra en la base los trámites de Burgos del fixture
+  de ``citar``. Sirve para validar el formato sin tocar ICP.
 
 - (por defecto) CRAWL incremental y pausado. Coge la siguiente provincia con
-  ``objetivo = true`` que aún no esté capturada (o la de ``--provincia``), carga su
-  ``citar`` con el navegador honesto (reutiliza ``flujo.recorrer`` hasta ``citar``),
-  extrae los trámites estáticos y los añade a ``herramientas/catalogo/tramites.json``.
-  **Un recorrido por ejecución**, respetando el suelo global entre consultas
-  (``intervalo.minimo_s`` de la tabla ``parametro``) y parando ante ``WAF_RECHAZO``.
-  Con ``--todas``, además, al menos ``catalogo.espera_s`` entre provincias; tras un
-  ``WAF_RECHAZO`` (también el «Too Many Requests» del 29/11/2026) no se vuelve a tocar ICP
-  hasta pasado ``catalogo.pausa_rechazo_s`` (``herramientas/catalogo/rechazo.json``).
-  Toca ICP real: **lo ejecuta el usuario** (CLAUDE.md, «Reglas para ICP»).
+  ``objetivo`` que aún no esté capturada ni haya fallado (o la de ``--provincia``), carga
+  su ``citar`` con el navegador honesto (reutiliza ``flujo.recorrer`` hasta ``citar``),
+  extrae los trámites estáticos y los guarda en la base (nunca borra: lo que deja de verse
+  queda «ausente»). **Un recorrido por ejecución**, respetando el suelo global entre
+  consultas (``intervalo.minimo_s``) y parando ante ``WAF_RECHAZO``. Con ``--todas``,
+  además, al menos ``catalogo.espera_s`` entre provincias; tras un ``WAF_RECHAZO``
+  (también el «Too Many Requests» del 29/11/2026) no se vuelve a tocar ICP hasta pasado
+  ``catalogo.pausa_rechazo_s`` (tabla ``catalogo_rechazo``). Toca ICP real: **lo ejecuta
+  el usuario** (CLAUDE.md, «Reglas para ICP»).
 
-Los trámites son datos públicos (nombres y códigos del desplegable), así que el catálogo
-de salida no lleva datos personales y no se ofusca.
+Los trámites son datos públicos (nombres y códigos del desplegable): sin datos personales.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import json
 import random
 import re
 import sys
 import time
-import tomllib
 from pathlib import Path
 
 from cita_watcher import db
-from cita_watcher.datos import parametros
-from cita_watcher.icp import intervalo, navegador, urls
+from cita_watcher.datos import catalogo, parametros
+from cita_watcher.icp import intervalo, navegador
 from cita_watcher.icp.clasificador import WAF_RECHAZO
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.flujo import recorrer
@@ -46,15 +45,6 @@ from cita_watcher.icp.pagina import analizar
 from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Opcion, Perfil
 
 RAIZ = Path(__file__).resolve().parents[1]
-CATALOGO = RAIZ / "herramientas" / "catalogo"
-PROVINCIAS_TOML = CATALOGO / "provincias.toml"
-TRAMITES_JSON = CATALOGO / "tramites.json"
-# Provincias que dieron un estado inesperado (p. ej. ERROR_ICP en Ceuta, 29/11/2026). Las
-# tandas se las saltan; se reintentan solo a mano, de una en una, con --provincia.
-FALLIDAS_JSON = CATALOGO / "fallidas.json"
-# Último WAF_RECHAZO del crawler (rechazo del F5 o «Too Many Requests»). Mientras no pase
-# catalogo.pausa_rechazo_s (tabla parametro, 0008), el crawler no toca ICP.
-RECHAZO_JSON = CATALOGO / "rechazo.json"
 FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
 
 
@@ -100,160 +90,60 @@ def extraer_tramites(citar_html: str) -> list[dict]:
     return tramites
 
 
-# --- lectura/escritura del catálogo ---
-
-def cargar_provincias() -> list[dict]:
-    if not PROVINCIAS_TOML.exists():
-        raise SystemExit(f"no existe {PROVINCIAS_TOML}; ejecuta antes --bootstrap-provincias")
-    return tomllib.loads(PROVINCIAS_TOML.read_text(encoding="utf-8"))["provincia"]
-
-
-def admitida(prov: dict) -> bool:
-    """La aplicación de la provincia (``base_path``) está en la lista cerrada del cliente.
-    Barcelona (/icpplustieb), S. Cruz de Tenerife (/icpco)… usan otras aplicaciones de ICP
-    sin fixtures: el cliente cortaría la navegación en ``citar`` (DESCONOCIDO) y se
-    gastaría un turno para nada (29/11/2026)."""
-    return f"{prov['base_path']}/" in urls.PREFIJOS_ADMITIDOS
+# --- estado del catálogo: en la base (migración 0023, fase 2e-1) ---
+#
+# Provincias, trámites capturados, fallidas y el último rechazo viven en las tablas
+# provincia, provincia_tramite y catalogo_rechazo (cita_watcher.datos.catalogo). Los
+# ficheros de herramientas/catalogo/ quedan como semilla: `python -m cita_watcher catalogo
+# importar herramientas/catalogo/tramites.json --provincias herramientas/catalogo/provincias.toml --aplicar`.
 
 
-def pendientes(provincias: list[dict], catalogo: dict) -> tuple[list[dict], list[dict]]:
-    """(admitidas, fuera de la lista cerrada) entre las objetivo aún sin capturar y que no
-    fallaron antes (fallidas.json)."""
-    fallidas = cargar_fallidas()
-    sin_capturar = [
-        p for p in provincias if p["objetivo"] and p["nombre"] not in catalogo and p["nombre"] not in fallidas
-    ]
-    return [p for p in sin_capturar if admitida(p)], [p for p in sin_capturar if not admitida(p)]
-
-
-def avisar_omitidas(omitidas: list[dict]) -> None:
-    if omitidas:
-        print("se omiten (aplicación fuera de la lista cerrada, sin fixtures): "
-              + ", ".join(f"{p['nombre']} ({p['base_path']})" for p in omitidas))
-    fallidas = cargar_fallidas()
-    if fallidas:
-        print("se omiten (fallaron antes; reintento a mano con --provincia): "
-              + ", ".join(f"{n} ({f['estado']}, {f['fecha'][:10]})" for n, f in sorted(fallidas.items())))
-
-
-def apuntar_rechazo(prov: dict, tipo: str | None, mensaje: str | None) -> None:
-    CATALOGO.mkdir(parents=True, exist_ok=True)
-    RECHAZO_JSON.write_text(json.dumps({
-        "fecha": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "provincia": prov["nombre"],
-        "tipo": tipo,
-        "mensaje": mensaje,
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def rechazo_vigente(pausa_s: float) -> str | None:
+def rechazo_vigente(conn, pausa_s: float) -> str | None:
     """Motivo para no tocar ICP si el último rechazo es de hace menos de `pausa_s`."""
-    if not RECHAZO_JSON.exists():
+    ultimo = catalogo.ultimo_rechazo(conn)
+    if ultimo is None:
         return None
-    r = json.loads(RECHAZO_JSON.read_text(encoding="utf-8"))
-    hasta = dt.datetime.fromisoformat(r["fecha"]) + dt.timedelta(seconds=pausa_s)
+    instante, provincia, tipo = ultimo
+    hasta = instante + dt.timedelta(seconds=pausa_s)
     if dt.datetime.now(dt.UTC) >= hasta:
         return None
-    return (f"WAF_RECHAZO ({r.get('tipo')}) en {r.get('provincia')} el {r['fecha']}: sin tocar ICP hasta "
-            f"{hasta.isoformat(timespec='minutes')} UTC (catalogo.pausa_rechazo_s)")
+    return (f"último WAF_RECHAZO del crawler ({tipo or 'rechazo'}) en {provincia} a las "
+            f"{instante.astimezone(dt.UTC).isoformat(timespec='minutes')} UTC: sin tocar ICP hasta "
+            f"{hasta.astimezone(dt.UTC).isoformat(timespec='minutes')} UTC (catalogo.pausa_rechazo_s)")
 
 
-def cargar_fallidas() -> dict:
-    if FALLIDAS_JSON.exists():
-        return json.loads(FALLIDAS_JSON.read_text(encoding="utf-8"))
-    return {}
+def avisar_omitidas(omitidas: list) -> None:
+    if omitidas:
+        print("fuera de la lista cerrada (sin tocar): " + ", ".join(f"{p.nombre} ({p.base_path})" for p in omitidas))
 
 
-def _guardar_fallidas(fallidas: dict) -> None:
-    CATALOGO.mkdir(parents=True, exist_ok=True)
-    FALLIDAS_JSON.write_text(
-        json.dumps(fallidas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-
-
-def apuntar_fallida(prov: dict, estado: str, paso: str | None, mensaje: str | None) -> None:
-    fallidas = cargar_fallidas()
-    fallidas[prov["nombre"]] = {
-        "estado": estado,
-        "paso": paso,
-        "mensaje": mensaje,
-        "fecha": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "intentos": fallidas.get(prov["nombre"], {}).get("intentos", 0) + 1,
-    }
-    _guardar_fallidas(fallidas)
-
-
-def quitar_fallida(nombre: str) -> None:
-    fallidas = cargar_fallidas()
-    if fallidas.pop(nombre, None) is not None:
-        _guardar_fallidas(fallidas)
-
-
-def cargar_tramites() -> dict:
-    if TRAMITES_JSON.exists():
-        return json.loads(TRAMITES_JSON.read_text(encoding="utf-8"))
-    return {}
-
-
-def guardar_tramites(catalogo: dict) -> None:
-    CATALOGO.mkdir(parents=True, exist_ok=True)
-    TRAMITES_JSON.write_text(
-        json.dumps(catalogo, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-
-
-def _esc(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def escribir_provincias_toml(provincias: list[dict]) -> None:
-    CATALOGO.mkdir(parents=True, exist_ok=True)
-    lineas = [
-        "# Provincias de ICP (de tests/fixtures/icp/01-index.html).",
-        "# Fuente de verdad del crawler: pon objetivo = true en la provincia que quieras",
-        "# capturar y ejecuta el script (una por ejecución). Empieza por Burgos.",
-        "",
-    ]
-    for prov in provincias:
-        objetivo = "true" if prov["nombre"] == "Burgos" else "false"
-        lineas += [
-            "[[provincia]]",
-            f'nombre = "{_esc(prov["nombre"])}"',
-            f'p = {prov["p"]}',
-            f'base_path = "{prov["base_path"]}"',
-            f"objetivo = {objetivo}",
-            "",
-        ]
-    PROVINCIAS_TOML.write_text("\n".join(lineas), encoding="utf-8")
-
-
-def _registrar(catalogo: dict, prov: dict, tramites: list[dict], fuente: str) -> None:
-    catalogo[prov["nombre"]] = {
-        "p": prov["p"],
-        "base_path": prov["base_path"],
-        "capturado": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "fuente": fuente,
-        "tramites": tramites,
-    }
-    guardar_tramites(catalogo)
-    print(f"  {prov['nombre']}: {len(tramites)} trámites guardados en {TRAMITES_JSON}")
+def avisar_fallidas(conn) -> None:
+    fallidas = [f for f in catalogo.provincias(conn) if f.fallo_estado]
+    if fallidas:
+        print("fallaron antes (las tandas se las saltan; reintento con --provincia): "
+              + ", ".join(f"{f.nombre} ({f.fallo_estado}, {f.fallo_instante:%Y-%m-%d})" for f in fallidas))
 
 
 # --- modos ---
 
 def modo_bootstrap() -> int:
+    """Provincias del fixture del index que aún no estén en la base (nunca cambia las que ya
+    están ni su `objetivo`); nacen con objetivo = false salvo Burgos."""
     provincias = extraer_provincias((FIXTURES / "01-index.html").read_text(encoding="utf-8"))
-    escribir_provincias_toml(provincias)
-    print(f"{len(provincias)} provincias escritas en {PROVINCIAS_TOML} (objetivo=true solo Burgos)")
+    with db.conectar() as conn:
+        existentes = {f.nombre for f in catalogo.provincias(conn)}
+        nuevas = [dict(p, objetivo=p["nombre"] == "Burgos") for p in provincias if p["nombre"] not in existentes]
+        catalogo.guardar_provincias(conn, nuevas)
+    print(f"{len(nuevas)} provincias nuevas en la base ({len(provincias)} en el index)")
     return 0
 
 
 def modo_fixtures() -> int:
-    prov = next((p for p in cargar_provincias() if p["nombre"] == "Burgos"), None)
-    if prov is None:
-        raise SystemExit("Burgos no está en provincias.toml")
     tramites = extraer_tramites((FIXTURES / "02-citar.html").read_text(encoding="utf-8"))
-    _registrar(cargar_tramites(), prov, tramites, fuente="fixture")
+    with db.conectar() as conn:
+        previa = catalogo.registrar_captura(conn, "Burgos", tramites, fuente="fixture")
+    print(f"  Burgos: {len(tramites)} trámites del fixture ({previa.cuenta(catalogo.NUEVO)} nuevos, "
+          f"{previa.cuenta(catalogo.CAMBIADO)} cambiados, {previa.cuenta(catalogo.AUSENTE)} que ya no aparecen)")
     return 0
 
 
@@ -274,29 +164,29 @@ def _perfil_crawl(nombre: str) -> Perfil:
 def modo_crawl(nombre: str | None) -> int:
     from cita_watcher.salida import PreviaFallida, comprobar_salida
 
-    catalogo = cargar_tramites()
-    provincias = cargar_provincias()
-    if nombre:
-        elegidas = [p for p in provincias if p["nombre"] == nombre]
-        if not elegidas:
-            raise SystemExit(f"{nombre} no está en provincias.toml")
-        if not admitida(elegidas[0]):
-            raise SystemExit(f"{nombre} usa {elegidas[0]['base_path']}, fuera de la lista cerrada "
-                             f"(urls.PREFIJOS_ADMITIDOS); no se toca ICP")
-    else:
-        elegidas, omitidas = pendientes(provincias, catalogo)
-        avisar_omitidas(omitidas)
-    if not elegidas:
-        print("nada pendiente: no hay provincias objetivo admitidas sin capturar")
-        return 0
-    prov = elegidas[0]
-
     with db.conectar() as conn:
+        db.comprobar_migraciones(conn)  # el catálogo está en la base desde la 0023
+        if nombre:
+            prov = catalogo.provincia(conn, nombre)
+            if prov is None:
+                raise SystemExit(f"{nombre} no está en la base (catalogo importar … --provincias)")
+            if not prov.admitida:
+                raise SystemExit(f"{nombre} usa {prov.base_path}, fuera de la lista cerrada "
+                                 f"(urls.PREFIJOS_ADMITIDOS); no se toca ICP")
+        else:
+            elegidas, omitidas = catalogo.pendientes(conn)
+            avisar_omitidas(omitidas)
+            avisar_fallidas(conn)
+            if not elegidas:
+                print("nada pendiente: no hay provincias objetivo admitidas sin capturar")
+                return 0
+            prov = elegidas[0]
         params = parametros.cargar(conn)  # ErrorConfiguracion si falta migrar (0008)
-    if (motivo := rechazo_vigente(params.catalogo_pausa_rechazo_s)) is not None:
+        motivo = rechazo_vigente(conn, params.catalogo_pausa_rechazo_s)
+    if motivo is not None:
         print(motivo)
         return 2
-    print(f"provincia objetivo: {prov['nombre']} (p={prov['p']}, {prov['base_path']})")
+    print(f"provincia objetivo: {prov.nombre} (p={prov.p}, {prov.base_path})")
 
     try:
         s = comprobar_salida()
@@ -309,32 +199,40 @@ def modo_crawl(nombre: str | None) -> int:
 
     with navegador.contexto_recorrido(headless=False) as ctx:
         cliente = ClienteICP(ctx, permiso)
-        r = recorrer(cliente, _perfil_crawl(prov["nombre"]), None, hasta="citar", guardar_html=True)
+        r = recorrer(cliente, _perfil_crawl(prov.nombre), None, hasta="citar", guardar_html=True)
 
     if r.estado == WAF_RECHAZO:
         tipo = r.detalle.get("tipo")
-        print(f"WAF_RECHAZO ({tipo}) en {prov['nombre']} (support {r.support_id}): {r.mensaje or ''}")
-        apuntar_rechazo(prov, tipo, r.mensaje)
+        print(f"WAF_RECHAZO ({tipo}) en {prov.nombre} (support {r.support_id}): {r.mensaje or ''}")
+        with db.conectar() as conn:
+            catalogo.apuntar_rechazo(conn, prov.nombre, tipo, r.mensaje)
         horas = params.catalogo_pausa_rechazo_s / 3600
-        print(f"  PARA: sin tocar ICP durante {horas:.0f} h (apuntado en {RECHAZO_JSON.name}); "
+        print(f"  PARA: sin tocar ICP durante {horas:.0f} h (apuntado en catalogo_rechazo); "
               f"la provincia no se apunta como fallida")
         return 2
     if r.estado is not None:
         # Sin datos personales en este tramo (no se envía NIE ni nombre): el mensaje de ICP
         # se puede mostrar y guardar tal cual.
-        print(f"estado inesperado {r.estado} en {prov['nombre']} (paso {r.paso_alcanzado}); "
+        print(f"estado inesperado {r.estado} en {prov.nombre} (paso {r.paso_alcanzado}); "
               f"mensaje de ICP: {r.mensaje or '(ninguno)'}")
-        apuntar_fallida(prov, r.estado, r.paso_alcanzado, r.mensaje)
-        print(f"  apuntada en {FALLIDAS_JSON.name}: las tandas se la saltan; "
-              f"reintento a mano con --provincia \"{prov['nombre']}\"")
+        with db.conectar() as conn:
+            catalogo.apuntar_fallo(conn, prov.nombre, r.estado, r.paso_alcanzado, r.mensaje)
+        print(f"  apuntada como fallida en la base: las tandas se la saltan; "
+              f"reintento a mano con --provincia \"{prov.nombre}\"")
         return 1
     html = r.html.get("citar")
     if not html:
         print("no se guardó el HTML de citar; nada que extraer")
-        apuntar_fallida(prov, "SIN_HTML", r.paso_alcanzado, None)
+        with db.conectar() as conn:
+            catalogo.apuntar_fallo(conn, prov.nombre, "SIN_HTML", r.paso_alcanzado, None)
         return 1
-    _registrar(catalogo, prov, extraer_tramites(html), fuente="icp")
-    quitar_fallida(prov["nombre"])
+    tramites = extraer_tramites(html)
+    with db.conectar() as conn:  # también borra el fallo anterior, si lo había
+        previa = catalogo.registrar_captura(conn, prov.nombre, tramites, fuente="icp")
+    print(f"  {prov.nombre}: {len(tramites)} trámites guardados en la base ({previa.cuenta(catalogo.NUEVO)} nuevos, "
+          f"{previa.cuenta(catalogo.CAMBIADO)} cambiados, {previa.cuenta(catalogo.AUSENTE)} que ya no aparecen)")
+    for c in previa.de_tipo(catalogo.CAMBIADO) + previa.de_tipo(catalogo.AUSENTE):
+        print(f"    {c.tipo}: {c.codigo} · {c.texto}" + (f" (antes: {c.antes})" if c.antes else ""))
     return 0
 
 
@@ -344,7 +242,8 @@ def modo_todas(maximo: int) -> int:
     automatiza la espera. Para en seco ante WAF_RECHAZO o un estado inesperado."""
     hechas = 0
     while hechas < maximo:
-        elegidas, _ = pendientes(cargar_provincias(), cargar_tramites())
+        with db.conectar() as conn:
+            elegidas, _ = catalogo.pendientes(conn)
         if not elegidas:
             print("no quedan provincias objetivo admitidas sin capturar")
             return 0
