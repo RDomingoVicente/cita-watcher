@@ -7,8 +7,17 @@ Toda petición del navegador pasa por `decidir`, que la clasifica en:
 - VIOLACION: navegación de documento fuera de la lista. Se aborta y el recorrido se
   detiene (clasificar, registrar y parar).
 
-Solo se admite el prefijo /icpplus/ (Burgos) hasta tener fixtures de otras provincias,
-que usan /icpco/, /icpplustie/, /icpplustieb/ o /icpplustiem/.
+Prefijos (aplicación de cada provincia; fase 2e-2, decisión del usuario del 08/12/2026):
+
+- PREFIJOS_ADMITIDOS, lo que el cliente deja visitar: /icpplus/ (44 provincias, entre
+  ellas Burgos y Badajoz), /icpplustiem/ (Madrid) y /icpplustieb/ (Barcelona). Las
+  páginas de ICP son las mismas; cambia el sufijo de la ruta. /icpco/ y /icpplustie/
+  siguen fuera.
+- PREFIJOS_VIGILANCIA, los que el flujo usa por defecto (vigilar, probar): solo
+  /icpplus/, el único verificado contra ICP real. /icpplustiem/ y /icpplustieb/ solo
+  los usan el crawler del catálogo y su modo reconocimiento (hasta acEntrada) hasta que
+  el usuario los verifique con `probar`; entonces se añaden aquí, en el código (la base
+  nunca decide qué se visita).
 
 Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
 
@@ -37,7 +46,8 @@ from urllib.parse import unquote, urlsplit
 
 HOST = "icp.administracionelectronica.gob.es"
 ORIGEN = f"https://{HOST}"
-PREFIJOS_ADMITIDOS = ("/icpplus/",)
+PREFIJOS_ADMITIDOS = ("/icpplus/", "/icpplustiem/", "/icpplustieb/")
+PREFIJOS_VIGILANCIA = ("/icpplus/",)  # /icpplustiem/ y /icpplustieb/: NO VERIFICADOS (2e-2)
 PREFIJO = PREFIJOS_ADMITIDOS[0]
 URL_INDEX = f"{ORIGEN}{PREFIJO}index.html"
 
@@ -70,16 +80,21 @@ class Decision(enum.Enum):
     VIOLACION = "violacion"
 
 
-def _ruta_icp(url: str) -> str | None:
-    """Ruta dentro del prefijo admitido (sin ;jsessionid ni query), o None."""
+def prefijo(url: str) -> str | None:
+    """Prefijo admitido de la URL (p. ej. «/icpplustiem/»), o None."""
     partes = urlsplit(url)
     if partes.scheme != "https" or partes.netloc != HOST:
         return None
     ruta = PATRON_JSESSIONID.sub("", partes.path)
-    for prefijo in PREFIJOS_ADMITIDOS:
-        if ruta.startswith(prefijo):
-            return ruta[len(prefijo):]
-    return None
+    return next((p for p in PREFIJOS_ADMITIDOS if ruta.startswith(p)), None)
+
+
+def _ruta_icp(url: str) -> str | None:
+    """Ruta dentro del prefijo admitido (sin ;jsessionid ni query), o None."""
+    p = prefijo(url)
+    if p is None:
+        return None
+    return PATRON_JSESSIONID.sub("", urlsplit(url).path)[len(p):]
 
 
 def pagina(url: str, reserva: bool = False) -> str | None:

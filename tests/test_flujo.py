@@ -6,6 +6,7 @@ solo viajan en el POST de acEntrada; no aparecen en logs, mensajes, detalle ni H
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import shutil
 import tempfile
@@ -26,6 +27,7 @@ from invisible_playwright import InvisiblePlaywright  # noqa: E402
 from cita_watcher import perfiles  # noqa: E402
 from cita_watcher.datos.nie import palabras_nombre  # noqa: E402
 from cita_watcher.icp import clasificador as cl  # noqa: E402
+from cita_watcher.icp import urls  # noqa: E402
 from cita_watcher.icp.cliente import ClienteICP  # noqa: E402
 from cita_watcher.icp.flujo import DatosEntrada, Resultado, recorrer, repetir  # noqa: E402
 from cita_watcher.icp.intervalo import PermisoRecorrido  # noqa: E402
@@ -81,11 +83,11 @@ class Banco:
         self.pila = ExitStack()  # contextos aislados del test (tests/aislamiento.py)
 
     def recorrer(self, servidor: Servidor, datos: DatosEntrada | None = DATOS, hasta: str = "acCitar",
-                 **opciones: object) -> tuple[Resultado, ClienteICP]:
+                 perfil: perfiles.Perfil = PERFIL, **opciones: object) -> tuple[Resultado, ClienteICP]:
         contexto = self.pila.enter_context(contexto_aislado(self.navegador))
         contexto.route("**/*", servidor)
         c = ClienteICP(contexto, PermisoRecorrido(next(_ids), datetime.now(UTC), "probar"), pausa_s=(0, 0))
-        return recorrer(c, PERFIL, datos, hasta, **opciones), c
+        return recorrer(c, perfil, datos, hasta, **opciones), c
 
 
 @pytest.fixture
@@ -135,6 +137,52 @@ def test_hasta_acinfo_no_envia_datos_personales(banco: Banco) -> None:
     assert not any(v.ruta.endswith(("/acEntrada", "/acValidarEntrada", "/acCitar")) for v in servidor.vistas)
     assert servidor.hosts() == {"icp.administracionelectronica.gob.es"}
     assert not c.violaciones and r.html.keys() == {"acInfo"}
+
+
+def test_hasta_acentrada_carga_el_formulario_sin_escribir_nada(banco: Banco) -> None:
+    """Reconocimiento (2e-2): llega a acEntrada y para; no se envía ese formulario."""
+    servidor = Servidor()
+    r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada", guardar_html=True)
+    assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
+    assert servidor.documentos() == SECUENCIA[:4]
+    assert not any(v.ruta.endswith(("/acValidarEntrada", "/acCitar")) for v in servidor.vistas)
+    assert r.html.keys() == {"index.html", "citar", "acInfo", "acEntrada"} and not c.violaciones
+    assert "txtIdCitado" in r.html["acEntrada"]
+
+
+MADRID = dataclasses.replace(PERFIL, id="madrid-huella", provincia="Madrid")
+
+
+def servidor_madrid() -> Servidor:
+    servidor = Servidor()
+    citar = leer("citar")
+    assert citar.count('value="Burgos"') == 1
+    servidor.paginas["citar"] = lambda: citar.replace('value="Burgos"', 'value="Madrid"')
+    return servidor
+
+
+def test_madrid_sin_verificar_para_en_index_sin_ir_a_su_citar(banco: Banco) -> None:
+    """Por defecto (vigilar, probar), solo /icpplus/: Madrid (/icpplustiem/) para antes."""
+    servidor = servidor_madrid()
+    r, c = banco.recorrer(servidor, datos=None, hasta="acInfo", perfil=MADRID)
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "index.html")
+    assert r.detalle["motivo"] == "provincia de una aplicación sin verificar"
+    assert r.detalle["prefijo"] == "/icpplustiem/"
+    assert servidor.documentos() == SECUENCIA[:1] and not c.violaciones
+
+
+def test_madrid_con_los_prefijos_del_crawler_llega_a_acentrada(banco: Banco) -> None:
+    servidor = servidor_madrid()
+    r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada", perfil=MADRID,
+                          prefijos=urls.PREFIJOS_ADMITIDOS)
+    assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
+    assert servidor.documentos() == [
+        ("GET", "/icpplus/index.html"),
+        ("GET", "/icpplustiem/citar"),
+        ("POST", "/icpplustiem/acInfo"),
+        ("POST", "/icpplustiem/acEntrada"),
+    ]
+    assert not c.violaciones
 
 
 def test_recorrido_completo_sin_cita_y_sin_datos_personales(
@@ -288,9 +336,11 @@ def test_rechazo_durante_el_challenge_no_se_anota_como_challenge_lento(
     assert "F5 rechazó la petición (support ID 9876543210987654321)" in caplog.text
 
 
-def test_sin_datos_no_se_pasa_de_acinfo() -> None:
-    with pytest.raises(ValueError, match="hasta acInfo"):
-        recorrer(None, PERFIL, None, "acEntrada")  # type: ignore[arg-type]
+def test_sin_datos_no_se_pasa_de_acentrada() -> None:
+    with pytest.raises(ValueError, match="hasta acEntrada"):
+        recorrer(None, PERFIL, None, "acValidarEntrada")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="lista cerrada"):
+        recorrer(None, PERFIL, None, "acInfo", prefijos=("/icpco/",))  # type: ignore[arg-type]
 
 
 # --- sesión reutilizada (paso 1c) ----------------------------------------------------

@@ -361,8 +361,8 @@ def orden_catalogo_provincias(_: argparse.Namespace) -> int:
               "herramientas/catalogo/provincias.toml --aplicar")
         return 0
     print(_tabla(
-        ["provincia", "p", "aplicación", "admitida", "objetivo", "capturada", "trámites", "fallo"],
-        [(f.nombre, f.p, f.base_path, "sí" if f.admitida else "no", "sí" if f.objetivo else "no",
+        ["provincia", "p", "aplicación", "acceso", "objetivo", "capturada", "trámites", "fallo"],
+        [(f.nombre, f.p, f.base_path, catalogo.acceso(f.base_path), "sí" if f.objetivo else "no",
           local(f.capturada) if f.capturada else None, f.tramites + f.ausentes or None,
           f"{f.fallo_estado} ({local(f.fallo_instante)}, {f.fallo_intentos} intento(s))" if f.fallo_estado else None)
          for f in filas],

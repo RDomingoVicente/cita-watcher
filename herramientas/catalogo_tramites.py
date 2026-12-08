@@ -22,6 +22,20 @@ Modos:
   ``catalogo.pausa_rechazo_s`` (tabla ``catalogo_rechazo``). Toca ICP real: **lo ejecuta
   el usuario** (CLAUDE.md, «Reglas para ICP»).
 
+- ``--reconocer PROVINCIA --tramite ALIAS`` (fase 2e-2): RECONOCIMIENTO de un trámite.
+  Resuelve el alias en esa provincia con el catálogo de la base (código y texto de su
+  desplegable; antes hay que capturar su ``citar`` con ``--provincia``) y recorre
+  index → citar → acInfo → acEntrada, **y para ahí**: no escribe ni envía el formulario,
+  no consulta citas y no lleva datos de ningún titular. Guarda el HTML ofuscado de cada
+  página en ``capturas-prueba/reconocimiento/<provincia>-<alias>/`` (fuera de git
+  hasta revisarlo; ``CITA_RECONOCIMIENTO_DIR`` lo cambia) e imprime los campos de acEntrada. Mismas reglas que el crawl:
+  comprobación de salida, suelo global, pausa tras ``WAF_RECHAZO``. Toca ICP real: **lo
+  ejecuta el usuario**.
+
+Madrid (/icpplustiem) y Barcelona (/icpplustieb) están en la lista cerrada desde la 2e-2,
+pero sin verificar para vigilar (``urls.PREFIJOS_VIGILANCIA``): las tandas no las cogen;
+se capturan y se reconocen a mano con ``--provincia`` y ``--reconocer``.
+
 Los trámites son datos públicos (nombres y códigos del desplegable): sin datos personales.
 """
 
@@ -29,15 +43,17 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import random
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 from cita_watcher import db
 from cita_watcher.datos import catalogo, parametros
-from cita_watcher.icp import intervalo, navegador
+from cita_watcher.icp import intervalo, navegador, urls
 from cita_watcher.icp.clasificador import WAF_RECHAZO
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.flujo import recorrer
@@ -46,6 +62,13 @@ from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Opcion, Perfil
 
 RAIZ = Path(__file__).resolve().parents[1]
 FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
+# Fuera de git (capturas-prueba/ está en .gitignore): se revisa antes de pasar a fixtures.
+# catalogo.sh lo apunta a /out/reconocimiento (capturas-prueba/ del repo).
+RECONOCIMIENTO = Path(os.environ.get("CITA_RECONOCIMIENTO_DIR") or RAIZ / "capturas-prueba" / "reconocimiento")
+TAGS_FORMULARIO = {"input", "select", "textarea", "button"}
+ATRIBUTOS_CAMPO = ("type", "name", "maxlength", "disabled", "readonly")
+TIPOS_CON_VALOR = {"radio", "checkbox", "submit", "button"}  # ni texto (puede venir relleno) ni ocultos (tokens)
+LITERALES = ("lit_", "alert_")  # ocultos con los textos de la página, no son campos
 
 
 # --- extracción de datos de las páginas (sirve para fixtures y para ICP real) ---
@@ -90,6 +113,47 @@ def extraer_tramites(citar_html: str) -> list[dict]:
     return tramites
 
 
+def campos_formulario(html: str) -> list[dict]:
+    """Campos del formulario de una página (para acEntrada en el reconocimiento): id,
+    etiqueta, etiqueta HTML y atributos; de los desplegables, cuántas opciones y las
+    primeras; el value solo de radios, casillas y botones (los de texto pueden venir
+    rellenos y los ocultos llevan tokens). Sin los ocultos que son textos (lit_*, alert_*)."""
+    p = analizar(html)
+    campos = []
+    for id_, attrs in p.elementos.items():
+        tag = attrs.get("_tag")
+        if tag not in TAGS_FORMULARIO or id_.startswith(LITERALES):
+            continue
+        campo = {"id": id_, "tag": tag, "etiqueta": p.etiquetas.get(id_)}
+        campo.update({a: attrs[a] for a in ATRIBUTOS_CAMPO if a in attrs})
+        if (tag == "input" and attrs.get("type", "text") in TIPOS_CON_VALOR) or tag == "button":
+            if "value" in attrs:
+                campo["value"] = attrs["value"]
+        if tag == "select":
+            opciones = p.desplegables.get(id_, [])
+            campo["opciones"] = len(opciones)
+            campo["primeras"] = [f"{o.valor}={o.texto}" for o in opciones[:3]]
+        campos.append(campo)
+    return campos
+
+
+def _slug(texto: str) -> str:
+    plano = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plano.lower()).strip("-")
+
+
+def guardar_reconocimiento(destino: Path, html: dict[str, str]) -> list[Path]:
+    """HTML ofuscado de cada paso, numerado en el orden del recorrido."""
+    destino.mkdir(parents=True, exist_ok=True)
+    escritos = []
+    for paso, contenido in html.items():
+        n = urls.PAGINAS.index(paso) + 1 if paso in urls.PAGINAS else 0
+        fichero = destino / f"{n:02d}-{paso.removesuffix('.html')}.html"
+        fichero.write_text(contenido, encoding="utf-8")
+        escritos.append(fichero)
+    return escritos
+
+
 # --- estado del catálogo: en la base (migración 0023, fase 2e-1) ---
 #
 # Provincias, trámites capturados, fallidas y el último rechazo viven en las tablas
@@ -114,7 +178,7 @@ def rechazo_vigente(conn, pausa_s: float) -> str | None:
 
 def avisar_omitidas(omitidas: list) -> None:
     if omitidas:
-        print("fuera de la lista cerrada (sin tocar): " + ", ".join(f"{p.nombre} ({p.base_path})" for p in omitidas))
+        print("sin verificar o fuera de la lista cerrada (las tandas no las tocan; a mano con --provincia): " + ", ".join(f"{p.nombre} ({p.base_path})" for p in omitidas))
 
 
 def avisar_fallidas(conn) -> None:
@@ -145,6 +209,19 @@ def modo_fixtures() -> int:
     print(f"  Burgos: {len(tramites)} trámites del fixture ({previa.cuenta(catalogo.NUEVO)} nuevos, "
           f"{previa.cuenta(catalogo.CAMBIADO)} cambiados, {previa.cuenta(catalogo.AUSENTE)} que ya no aparecen)")
     return 0
+
+
+def _perfil_reconocer(nombre: str, alias: str, resuelto: catalogo.Resuelto) -> Perfil:
+    # Perfil de un solo uso con el código y el texto del desplegable de esa provincia.
+    return Perfil(
+        id=f"reconocer-{alias}",
+        provincia=nombre,
+        oficina=Opcion(*OFICINA_PRESELECCIONADA),
+        grupo_tramite=resuelto.grupo,
+        tramite=Opcion(resuelto.codigo, resuelto.texto),
+        documento="nie",
+        campos=("nie", "nombre", "nacionalidad"),
+    )
 
 
 def _perfil_crawl(nombre: str) -> Perfil:
@@ -199,7 +276,8 @@ def modo_crawl(nombre: str | None) -> int:
 
     with navegador.contexto_recorrido(headless=False) as ctx:
         cliente = ClienteICP(ctx, permiso)
-        r = recorrer(cliente, _perfil_crawl(prov.nombre), None, hasta="citar", guardar_html=True)
+        r = recorrer(cliente, _perfil_crawl(prov.nombre), None, hasta="citar", guardar_html=True,
+                     prefijos=urls.PREFIJOS_ADMITIDOS)
 
     if r.estado == WAF_RECHAZO:
         tipo = r.detalle.get("tipo")
@@ -236,6 +314,67 @@ def modo_crawl(nombre: str | None) -> int:
     return 0
 
 
+def modo_reconocer(nombre: str, alias: str) -> int:
+    from cita_watcher.salida import PreviaFallida, comprobar_salida
+
+    with db.conectar() as conn:
+        db.comprobar_migraciones(conn)
+        prov = catalogo.provincia(conn, nombre)
+        if prov is None:
+            raise SystemExit(f"{nombre} no está en la base (catalogo importar … --provincias)")
+        if not prov.admitida:
+            raise SystemExit(f"{nombre} usa {prov.base_path}, fuera de la lista cerrada "
+                             f"(urls.PREFIJOS_ADMITIDOS); no se toca ICP")
+        if not any(t.alias == alias for t in catalogo.tramites(conn)):
+            raise SystemExit(f"no existe el trámite {alias} (python -m cita_watcher tramite listar)")
+        resuelto = catalogo.resolver(conn, alias, nombre)
+        if resuelto is None:
+            raise SystemExit(f"{nombre} no tiene en su catálogo ningún código de {alias}; si no se ha "
+                             f"capturado su citar: --provincia \"{nombre}\"")
+        params = parametros.cargar(conn)
+        motivo = rechazo_vigente(conn, params.catalogo_pausa_rechazo_s)
+    if motivo is not None:
+        print(motivo)
+        return 2
+    print(f"reconocimiento: {alias} en {prov.nombre} (p={prov.p}, {prov.base_path}), código {resuelto.codigo} · "
+          f"{resuelto.texto}; hasta acEntrada, sin escribir ni enviar nada")
+
+    try:
+        s = comprobar_salida()
+    except PreviaFallida as exc:
+        raise SystemExit(f"comprobación previa: {exc}; no se toca ICP")
+    print(f"salida: AS{s.asn} ({s.ip})")
+
+    with db.conectar() as conn:
+        permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si no se cumple el suelo
+
+    with navegador.contexto_recorrido(headless=False) as ctx:
+        cliente = ClienteICP(ctx, permiso)
+        r = recorrer(cliente, _perfil_reconocer(prov.nombre, alias, resuelto), None, hasta="acEntrada",
+                     guardar_html=True, prefijos=urls.PREFIJOS_ADMITIDOS)
+
+    destino = RECONOCIMIENTO / f"{_slug(prov.nombre)}-{alias}"
+    for f in guardar_reconocimiento(destino, r.html):
+        print(f"  guardado (ofuscado): {f}")
+    if r.estado == WAF_RECHAZO:
+        tipo = r.detalle.get("tipo")
+        print(f"WAF_RECHAZO ({tipo}) en {prov.nombre} (support {r.support_id}): {r.mensaje or ''}")
+        with db.conectar() as conn:
+            catalogo.apuntar_rechazo(conn, prov.nombre, tipo, r.mensaje)
+        print(f"  PARA: sin tocar ICP durante {params.catalogo_pausa_rechazo_s / 3600:.0f} h (catalogo_rechazo)")
+        return 2
+    if r.estado is not None:
+        # Sin datos personales en este tramo: el mensaje de ICP se puede mostrar tal cual.
+        print(f"estado {r.estado} en {r.paso_alcanzado}; mensaje de ICP: {r.mensaje or '(ninguno)'}; "
+              f"motivo: {r.detalle.get('motivo') or '-'}")
+        return 1
+    print(f"llegó a {r.paso_alcanzado}. Campos de acEntrada:")
+    for c in campos_formulario(r.html.get("acEntrada", "")):
+        extra = {k: v for k, v in c.items() if k not in ("id", "tag", "etiqueta")}
+        print(f"  {c['tag']:8} {c['id']:24} {c['etiqueta'] or '':40} {extra}")
+    return 0
+
+
 def modo_todas(maximo: int) -> int:
     """Bucle desatendido: una provincia tras otra, esperando el intervalo global entre
     cada una. NO salta el intervalo (sigue siendo `intervalo.reservar` quien manda); solo
@@ -269,6 +408,9 @@ def main() -> int:
     ap.add_argument("--bootstrap-provincias", action="store_true", help="offline: genera provincias.toml")
     ap.add_argument("--desde-fixtures", action="store_true", help="offline: trámites de Burgos del fixture")
     ap.add_argument("--provincia", help="fuerza una provincia concreta (por nombre)")
+    ap.add_argument("--reconocer", metavar="PROVINCIA",
+                    help="reconocimiento hasta acEntrada de --tramite en esa provincia (2e-2)")
+    ap.add_argument("--tramite", metavar="ALIAS", help="alias del trámite para --reconocer")
     ap.add_argument("--todas", action="store_true",
                     help="bucle desatendido: una provincia tras otra, esperando el intervalo")
     ap.add_argument("--max", type=int, default=5, dest="maximo",
@@ -278,6 +420,10 @@ def main() -> int:
         return modo_bootstrap()
     if args.desde_fixtures:
         return modo_fixtures()
+    if args.reconocer or args.tramite:
+        if not (args.reconocer and args.tramite):
+            ap.error("--reconocer y --tramite van juntos")
+        return modo_reconocer(args.reconocer, args.tramite)
     if args.todas:
         return modo_todas(args.maximo)
     return modo_crawl(args.provincia)

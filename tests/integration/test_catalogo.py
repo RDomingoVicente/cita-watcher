@@ -112,8 +112,11 @@ def test_provincias_objetivo_pendientes_y_fallos(conn: psycopg.Connection) -> No
     nuevas, _ = catalogo.guardar_provincias(conn, filas)
     assert nuevas == len(filas)
     admitidas, fuera = catalogo.pendientes(conn)
-    assert "Madrid" not in {f.nombre for f in admitidas}  # /icpplustiem, fuera de la lista cerrada
-    assert all(f.admitida for f in admitidas) and not any(f.admitida for f in fuera)
+    # Las tandas solo cogen aplicaciones verificadas: Barcelona (objetivo, /icpplustieb, en
+    # la lista cerrada desde la 2e-2) va a mano con --provincia.
+    assert "Barcelona" not in {f.nombre for f in admitidas}
+    assert "Barcelona" in {f.nombre for f in fuera} and next(f for f in fuera if f.nombre == "Barcelona").admitida
+    assert all(f.vigilable for f in admitidas) and not any(f.vigilable for f in fuera)
 
     catalogo.fijar_objetivo(conn, "Burgos", True)
     catalogo.apuntar_fallo(conn, "Burgos", "ERROR_ICP", "index.html", "x" * 500)

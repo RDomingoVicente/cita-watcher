@@ -323,9 +323,29 @@ Entregas:
   El crawler y `herramientas/catalogo.sh` leen y escriben en la base (la primera vez,
   `arrancar` importa la semilla de git; `exportar` la refresca para llevarla al NAS).
   `provincias.toml`, `fallidas.json` y `rechazo.json` dejan de usarse.
-- **2e-2, reconocimiento (pendiente).** Modo del crawler hasta `acEntrada` por provincia y
-  código: HTML ofuscado como fixture y campos del formulario. `/icpplustiem/` y
-  `/icpplustieb/` en la lista cerrada. Primero los cinco trámites en Burgos y Madrid.
+- **2e-2, reconocimiento (hecha el 08/12/2026, tests en verde; sin verificar contra ICP real).** Sin migración.
+  - Lista cerrada (`icp/urls.py`): `PREFIJOS_ADMITIDOS` = `/icpplus/`, `/icpplustiem/`
+    (Madrid) y `/icpplustieb/` (Barcelona); `/icpco/` y `/icpplustie/` siguen fuera.
+    `PREFIJOS_VIGILANCIA` = solo `/icpplus/`: es lo que usa el flujo por defecto (vigilar,
+    probar), así que una provincia de otra aplicación para en index.html
+    («provincia de una aplicación sin verificar») sin cargar su citar. El crawler pasa
+    `prefijos=PREFIJOS_ADMITIDOS`. Cambio sobre el plan aprobado: la marca de verificada
+    va en el código y no en una columna `provincia.verificada` (0024), para que la base
+    no decida nunca qué se visita; tras verificar Madrid con `probar`, se añade
+    `/icpplustiem/` a `PREFIJOS_VIGILANCIA` en un commit.
+  - Tandas (`--todas` y crawl sin `--provincia`): solo provincias de aplicaciones
+    verificadas (`catalogo.pendientes`); Madrid y Barcelona, a mano con `--provincia`.
+    `catalogo provincias` muestra el acceso: vigilancia, reconocimiento o no.
+  - Reconocimiento: `herramientas/catalogo_tramites.py --reconocer PROVINCIA --tramite
+    ALIAS`. Resuelve el alias con el catálogo de la base, recorre hasta acEntrada
+    (`flujo`, `hasta="acEntrada"` sin datos: carga el formulario y no escribe ni envía
+    nada), guarda el HTML ofuscado en `capturas-prueba/reconocimiento/` (fuera de git
+    hasta revisarlo) e imprime los campos de acEntrada. En local:
+    `herramientas/catalogo.sh provincia NOMBRE` (captura de un citar) y
+    `herramientas/catalogo.sh reconocer PROVINCIA ALIAS`.
+  - Orden de las pruebas reales (el usuario, una sesión cada vez, con el NAS parado):
+    los cinco trámites en Burgos; `--provincia Madrid` (captura de su citar) y huellas en
+    Madrid; el resto en Madrid; Barcelona. Nada verificado contra ICP real todavía.
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
   previa. CMS 0006.

@@ -72,12 +72,14 @@ class Servidor:
         self.vistas.append(Vista(peticion.method, f"{partes.netloc}{partes.path}", peticion.resource_type,
                                  peticion.post_data))
         ruta = urls.PATRON_JSESSIONID.sub("", partes.path)
-        nombre = ruta.removeprefix(urls.PREFIJO)
+        # Cualquier prefijo admitido (Madrid y Barcelona, 2e-2): mismas páginas.
+        prefijo = next((p for p in urls.PREFIJOS_ADMITIDOS if ruta.startswith(p)), None)
+        nombre = ruta.removeprefix(prefijo) if prefijo else None
         if partes.netloc != urls.HOST:
             route.abort()
-        elif ruta.startswith(urls.PREFIJO) and nombre in self.paginas:
+        elif nombre in self.paginas:
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=self._pagina(nombre))
-        elif ruta == "/icpplus/muestraMensajesTramite":
+        elif nombre == "muestraMensajesTramite":
             route.fulfill(status=200, content_type="text/html",
                           body='<div id="divMensajesTramite" class="mf-layout--row"></div>')
         elif ruta.startswith("/TSPD/") or "ruxitagentjs" in ruta:

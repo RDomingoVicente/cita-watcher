@@ -63,6 +63,11 @@ def test_json_no_valido(texto: str, mensaje: str) -> None:
         catalogo.leer_json(texto)
 
 
-def test_admitida_segun_la_lista_cerrada() -> None:
-    assert catalogo.admitida("/icpplus")
-    assert not catalogo.admitida("/icpco")
+def test_admitida_y_vigilable_segun_la_lista_cerrada() -> None:
+    assert catalogo.admitida("/icpplus") and catalogo.vigilable("/icpplus")
+    # Madrid y Barcelona (2e-2): en la lista cerrada, sin verificar para vigilar.
+    for base in ("/icpplustiem", "/icpplustieb"):
+        assert catalogo.admitida(base) and not catalogo.vigilable(base)
+        assert catalogo.acceso(base) == "reconocimiento"
+    assert not catalogo.admitida("/icpco") and not catalogo.admitida("/icpplustie")
+    assert (catalogo.acceso("/icpplus"), catalogo.acceso("/icpco")) == ("vigilancia", "no")

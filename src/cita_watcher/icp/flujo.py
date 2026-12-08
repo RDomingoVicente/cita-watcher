@@ -13,8 +13,9 @@ Reglas (CLAUDE.md y E1.4):
   cuadra: se clasifica y se para. **Sin reintentos** ni caminos alternativos.
 - Desplegables por código y verificando el texto visible. La oficina no se toca (viene
   seleccionada; cambiarla envía el formulario a un destino no verificado).
-- Ningún dato personal se envía antes de acEntrada; con hasta="acInfo" no se envía
-  ninguno. El NIE y el nombre se escriben en mayúsculas (fill() no dispara el keyup con
+- Ningún dato personal se envía antes de acEntrada; con hasta="acInfo" o "acEntrada"
+  (reconocimiento, fase 2e-2: se carga el formulario y no se escribe ni envía nada) no se
+  envía ninguno. El NIE y el nombre se escriben en mayúsculas (fill() no dispara el keyup con
   el que la página los convierte).
 - El challenge de F5 (primera carga de index en una sesión nueva) se resuelve solo; si
   sigue presente tras `espera_challenge_s` (parámetro icp.espera_challenge_s, 0010; la
@@ -24,6 +25,9 @@ Reglas (CLAUDE.md y E1.4):
   de index.html), `challenge_s` y `challenge_paginas` (documentos de challenge cargados: el normal
   son 1 o 2, el clásico y el cargador; muchos más, F5 lo repite). La sesión añade `navegador_s` y `carga_1m`.
 - Todo lo que devuelve (mensaje, ofertas, HTML) sale ofuscado y comprobado.
+- Prefijos (`prefijos`): por defecto, urls.PREFIJOS_VIGILANCIA (solo /icpplus/, el
+  verificado). Una provincia de otra aplicación (Madrid, Barcelona) para en index.html sin
+  tocar su citar, salvo que quien llama pase otros (el crawler del catálogo, 2e-2).
 """
 
 from __future__ import annotations
@@ -108,16 +112,20 @@ class Recorrido:
         espera_challenge_s: float = ESPERA_CHALLENGE_S,
         guardar_html: bool = False,
         volver_por_index: bool = False,
+        prefijos: tuple[str, ...] = urls.PREFIJOS_VIGILANCIA,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         if hasta not in urls.PAGINAS:
             raise ValueError(f"hasta debe ser una de {urls.PAGINAS}")
-        if datos is None and urls.PAGINAS.index(hasta) > urls.PAGINAS.index("acInfo"):
-            raise ValueError("sin datos del titular solo se puede llegar hasta acInfo")
+        if datos is None and urls.PAGINAS.index(hasta) > urls.PAGINAS.index("acEntrada"):
+            raise ValueError("sin datos del titular solo se puede llegar hasta acEntrada")
+        if not prefijos or not set(prefijos) <= set(urls.PREFIJOS_ADMITIDOS):
+            raise ValueError("prefijos fuera de la lista cerrada (urls.PREFIJOS_ADMITIDOS)")
         self.cliente, self.perfil, self.datos, self.hasta = cliente, perfil, datos, hasta
         self.espera_challenge_s = espera_challenge_s
         self.guardar_html = guardar_html
         self.volver_por_index = volver_por_index
+        self.prefijos = prefijos
         self.vuelta: str | None = None  # repetir: "aceptar" o "index" (detalle.vuelta)
         self.reloj = reloj
         self.ofuscador = Ofuscador(datos.nie, datos.nombre) if datos else Ofuscador()
@@ -246,8 +254,12 @@ class Recorrido:
         if len(opciones) != 1:
             raise _Parada(cl.DESCONOCIDO, "index.html", motivo="provincia no encontrada en index")
         destino = opciones[0].valor
-        if urls.pagina(urls.ORIGEN + destino if destino.startswith("/") else destino) != "citar":
+        absoluta = urls.ORIGEN + destino if destino.startswith("/") else destino
+        if urls.pagina(absoluta) != "citar":
             raise _Parada(cl.DESCONOCIDO, "index.html", motivo="provincia con prefijo no admitido")
+        if urls.prefijo(absoluta) not in self.prefijos:
+            raise _Parada(cl.DESCONOCIDO, "index.html", motivo="provincia de una aplicación sin verificar",
+                          prefijo=urls.prefijo(absoluta))
         pagina.select_option("#form", value=destino)
         self.cliente.pausa()
         p = self._navegar(pagina, lambda: pagina.click("#btnAceptar"), "citar")
@@ -281,6 +293,8 @@ class Recorrido:
         # acInfo → acEntrada: «Presentación sin Cl@ve». El botón de Cl@ve, nunca.
         self.cliente.pausa()
         p = self._navegar(pagina, lambda: pagina.click("#btnEntrar"), "acEntrada")
+        if self.hasta == "acEntrada":
+            return cl.Resultado(None, "acEntrada")  # reconocimiento: no se escribe nada
 
         # acEntrada → acValidarEntrada: todo verificado antes de escribir nada.
         assert self.datos is not None

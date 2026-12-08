@@ -1,7 +1,9 @@
 """Catálogo de trámites de ICP (migración 0023, fase 2e-1; decisiones del usuario, 08/12/2026).
 
 - Provincias con su aplicación de ICP (`base_path`). Si el cliente puede visitarla lo
-  decide la lista cerrada del código (`icp/urls.PREFIJOS_ADMITIDOS`), no la base.
+  decide la lista cerrada del código (`icp/urls.PREFIJOS_ADMITIDOS`), no la base; si se
+  puede vigilar, `urls.PREFIJOS_VIGILANCIA` (fase 2e-2: Madrid y Barcelona, admitidas
+  para el crawler y el reconocimiento, aún sin vigilar).
 - Lo que hay en el desplegable de cada provincia (`provincia_tramite`): código, grupo y
   el texto exacto en esa provincia. Se importa desde el JSON del crawler
   (`herramientas/catalogo/tramites.json`) con vista previa: nuevo, cambiado, sin cambios
@@ -39,6 +41,16 @@ NUEVO, CAMBIADO, SIN_CAMBIOS, AUSENTE = "nuevo", "cambiado", "sin_cambios", "aus
 def admitida(base_path: str) -> bool:
     """La aplicación de la provincia está en la lista cerrada del cliente de ICP."""
     return f"{base_path}/" in urls.PREFIJOS_ADMITIDOS
+
+
+def vigilable(base_path: str) -> bool:
+    """La aplicación está verificada para vigilar (urls.PREFIJOS_VIGILANCIA)."""
+    return f"{base_path}/" in urls.PREFIJOS_VIGILANCIA
+
+
+def acceso(base_path: str) -> str:
+    """«vigilancia», «reconocimiento» (solo crawler y --reconocer) o «no»."""
+    return "vigilancia" if vigilable(base_path) else "reconocimiento" if admitida(base_path) else "no"
 
 
 # --- Lectura de los ficheros del crawler -----------------------------------------------
@@ -185,6 +197,10 @@ class FilaProvincia:
     def admitida(self) -> bool:
         return admitida(self.base_path)
 
+    @property
+    def vigilable(self) -> bool:
+        return vigilable(self.base_path)
+
 
 def provincias(conn: psycopg.Connection) -> list[FilaProvincia]:
     filas = conn.execute(
@@ -204,10 +220,12 @@ def provincia(conn: psycopg.Connection, nombre: str) -> FilaProvincia | None:
 
 
 def pendientes(conn: psycopg.Connection) -> tuple[list[FilaProvincia], list[FilaProvincia]]:
-    """(admitidas, fuera de la lista cerrada) entre las objetivo aún sin capturar y que no
-    fallaron antes (las fallidas se reintentan a mano con --provincia)."""
+    """(para la tanda, el resto) entre las objetivo aún sin capturar y que no fallaron antes
+    (las fallidas se reintentan a mano con --provincia). Las tandas solo recorren
+    aplicaciones verificadas (urls.PREFIJOS_VIGILANCIA); Madrid y Barcelona, a mano con
+    --provincia (fase 2e-2)."""
     sin = [f for f in provincias(conn) if f.objetivo and f.capturada is None and f.fallo_estado is None]
-    return [f for f in sin if f.admitida], [f for f in sin if not f.admitida]
+    return [f for f in sin if f.vigilable], [f for f in sin if not f.vigilable]
 
 
 def apuntar_fallo(conn: psycopg.Connection, nombre: str, estado: str, paso: str | None, mensaje: str | None) -> None:

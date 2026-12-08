@@ -4,6 +4,10 @@
 # log en capturas-prueba/catalogo-AAAAMMDD.log.
 #
 #   herramientas/catalogo.sh arrancar [N]   hasta N provincias (por defecto, todas las pendientes)
+#   herramientas/catalogo.sh provincia NOMBRE        captura el citar de una provincia (también
+#                                                   Madrid y Barcelona, que las tandas no cogen)
+#   herramientas/catalogo.sh reconocer PROVINCIA ALIAS  hasta acEntrada sin enviar nada (2e-2);
+#                                                   HTML ofuscado en capturas-prueba/reconocimiento/
 #   herramientas/catalogo.sh estado         provincias (capturadas, fallidas), rechazo y log
 #   herramientas/catalogo.sh exportar       la base → herramientas/catalogo/tramites.json (para el NAS)
 #   herramientas/catalogo.sh parar          Ctrl-C al crawler y cierra la sesión de tmux
@@ -17,7 +21,8 @@
 #   - suelo global (intervalo.minimo_s) y, entre provincias, catalogo.espera_s (0008: 180 s);
 #   - ante WAF_RECHAZO (rechazo del F5 o «Too Many Requests») para y no vuelve a tocar ICP
 #     hasta pasado catalogo.pausa_rechazo_s (0008: 12 h; tabla catalogo_rechazo);
-#   - se salta las provincias de aplicaciones fuera de la lista cerrada y las que fallaron.
+#   - las tandas se saltan las provincias de aplicaciones sin verificar (Madrid, Barcelona)
+#     o fuera de la lista cerrada y las que fallaron.
 # Este script solo prepara el entorno: base de pruebas, migraciones (0008) y tmux.
 set -euo pipefail
 
@@ -37,6 +42,7 @@ contenedor() {
     docker run --rm "${tty[@]}" --network cita-prueba --security-opt label=disable \
       -e PGHOST=$BD -e PGUSER=postgres -e PGPASSWORD=prueba -e PGDATABASE=cita \
       -e CITA_CLAVE_DATOS -e ASN_ESPERADO -e HOME=/tmp -e PYTHONPATH=/app/src \
+      -e CITA_RECONOCIMIENTO_DIR=/out/reconocimiento \
       -v "$PWD/src:/app/src:ro" -v "$PWD/db:/app/db:ro" -v "$PWD/perfiles:/app/perfiles:ro" \
       -v "$PWD/herramientas:/app/herramientas" -v "$PWD/capturas-prueba:/out" \
       --user 0:0 cita-watcher:dev "$@" )
@@ -87,6 +93,30 @@ arrancar() {
   echo "  ver:    tmux attach -t $SESION   (salir sin pararlo: Ctrl-b y luego d)"
   echo "  estado: $0 estado"
   echo "  parar:  $0 parar"
+}
+
+# Una sola ejecución en primer plano (provincia o reconocer): mismas comprobaciones que
+# arrancar, sin tmux. Log en el mismo fichero.
+una() {
+  [ -f "$REPO/deploy/.env" ] || { echo "error: falta deploy/.env" >&2; exit 1; }
+  if tmux has-session -t $SESION 2>/dev/null; then
+    echo "error: hay una tanda del catálogo en marcha (tmux «$SESION»): $0 parar" >&2
+    exit 1
+  fi
+  if tmux has-session -t $SESION_VIGILAR 2>/dev/null \
+     || docker ps --format '{{.Command}}' | grep -q 'cita_watcher vigilar'; then
+    echo "error: vigilar está en marcha; páralo antes: herramientas/vigilar.sh parar" >&2
+    exit 1
+  fi
+  base
+  contenedor python -m cita_watcher migrar >/dev/null
+  semilla
+  mkdir -p "$LOG_DIR"
+  local log="$LOG_DIR/catalogo-$(date +%Y%m%d).log"
+  printf '\n===== %s: %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S %Z')" "$*" >>"$log"
+  # Los argumentos van como posicionales del sh (nombres con espacios o tildes).
+  contenedor -it sh -c 'Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & sleep 2;
+    DISPLAY=:99 exec python -u herramientas/catalogo_tramites.py "$@"' sh "$@" 2>&1 | tee -a "$log"
 }
 
 semilla() {
@@ -146,6 +176,9 @@ case "${1:-}" in
   arrancar) shift; arrancar "$@" ;;
   parar) parar ;;
   estado) estado ;;
+  provincia) [ $# -eq 2 ] || { echo "uso: $0 provincia NOMBRE" >&2; exit 2; }; una --provincia "$2" ;;
+  reconocer) [ $# -eq 3 ] || { echo "uso: $0 reconocer PROVINCIA ALIAS" >&2; exit 2; }
+             una --reconocer "$2" --tramite "$3" ;;
   exportar) exportar ;;
-  *) echo "uso: $0 arrancar [N]|parar|estado|exportar" >&2; exit 2 ;;
+  *) echo "uso: $0 arrancar [N]|provincia NOMBRE|reconocer PROVINCIA ALIAS|parar|estado|exportar" >&2; exit 2 ;;
 esac

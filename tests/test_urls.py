@@ -15,6 +15,11 @@ O = urls.ORIGEN
         f"{O}/icpplus/acEntrada",
         f"{O}/icpplus/acValidarEntrada",
         f"{O}/icpplus/acCitar",
+        # Madrid y Barcelona (2e-2): mismas páginas con otro sufijo.
+        f"{O}/icpplustiem/citar?p=28&locale=es",
+        f"{O}/icpplustiem/acEntrada",
+        f"{O}/icpplustieb/citar?p=8&locale=es",
+        f"{O}/icpplustieb/acInfo",
     ],
 )
 def test_navegaciones_permitidas(url: str) -> None:
@@ -33,8 +38,11 @@ def test_navegaciones_permitidas(url: str) -> None:
         f"{O}/icpplus/acEntradaClave",
         f"{O}/icpplus/citar?p=9&cl%40ve=1",
         f"{O}/icpplus/acCertificado",
-        f"{O}/icpco/citar?p=8&locale=es",  # otra provincia: prefijo no admitido aún
+        f"{O}/icpco/citar?p=8&locale=es",  # otra aplicación: prefijo no admitido aún
         f"{O}/icpplustie/acEntrada",
+        f"{O}/icpplustiem/acVerFormulario",  # reserva: tampoco con otro sufijo
+        f"{O}/icpplustiemx/citar",
+        f"{O}/icpplustieb",
         f"http://{urls.HOST}/icpplus/index.html",
         f"https://{urls.HOST}:8443/icpplus/index.html",
         "https://pasarela.clave.gob.es/Proxy2/ServiceProvider",
@@ -102,6 +110,19 @@ def test_muestra_mensajes_tramite_solo_en_segundo_plano_desde_citar(
 
 def test_otro_prefijo_no_admite_muestra_mensajes() -> None:
     assert urls.decidir(f"{O}/icpco/muestraMensajesTramite", "xhr", "POST", "citar") is Decision.BLOQUEAR
+
+
+def test_prefijos_de_madrid_y_barcelona() -> None:
+    assert urls.prefijo(f"{O}/icpplustiem/citar?p=28") == "/icpplustiem/"
+    assert urls.prefijo(f"{O}/icpplustieb/acInfo;jsessionid=A.n1") == "/icpplustieb/"
+    assert urls.prefijo(f"{O}/icpplus/citar") == "/icpplus/"
+    assert urls.prefijo(f"{O}/icpco/citar") is None
+    assert urls.prefijo(f"https://otro.example/icpplus/citar") is None
+    # Vigilar, solo lo verificado; y siempre dentro de la lista cerrada.
+    assert urls.PREFIJOS_VIGILANCIA == ("/icpplus/",)
+    assert set(urls.PREFIJOS_VIGILANCIA) <= set(urls.PREFIJOS_ADMITIDOS)
+    assert urls.decidir(f"{O}/icpplustiem/muestraMensajesTramite", "xhr", "POST", "citar") is Decision.PERMITIR
+    assert urls.decidir(f"{O}/icpplustiem/resources/js/a.js", "script") is Decision.PERMITIR
 
 
 def test_tspd_como_documento_solo_en_iframe() -> None:
