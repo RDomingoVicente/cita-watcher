@@ -15,6 +15,7 @@ import psycopg
 
 from cita_watcher import perfiles
 from cita_watcher.datos import notificar_cambio
+from cita_watcher.datos import titulares
 from cita_watcher.datos.horarios import Horario, tiene_vigente_o_programado
 from cita_watcher.errores import ErrorUsuario
 
@@ -54,11 +55,16 @@ def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str
 def alta(conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli") -> None:
     if not PATRON_NOMBRE.match(nombre):
         raise ErrorUsuario("nombre de búsqueda no válido: minúsculas, cifras y guiones, hasta 40 caracteres")
-    perfiles.cargar(perfil)
+    datos_perfil = perfiles.cargar(perfil)
     with conn.transaction():
         fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
         if not fila:
             raise ErrorUsuario(f"no existe el titular {alias}")
+        # El titular tiene que servir para el trámite (0024): su tipo de documento y los
+        # datos opcionales que pida el perfil. Sin descifrar nada.
+        faltan = titulares.faltan_para(conn, alias, datos_perfil)
+        if faltan:
+            raise ErrorUsuario("no se puede crear la búsqueda: " + "; ".join(faltan))
         if conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone():
             raise ErrorUsuario(f"ya existe la búsqueda {nombre}")
         nueva = conn.execute(

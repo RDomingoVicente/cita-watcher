@@ -143,16 +143,18 @@ def test_permisos_de_la_2c_clientes(base_limpia: psycopg.Connection) -> None:
     c = base_limpia
     assert _columnas(c, "titular", "SELECT") == {"id", "alias", "nacionalidad", "creado"}
     db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    # 0006 (motor 0024, 08/12/2026): tipo de documento, año de nacimiento y caducidad.
+    nuevas = {"tipo_documento", "anno_nacimiento_cif", "caducidad_tarjeta_cif"}
     assert _columnas(c, "titular", "SELECT") == {
         "id", "alias", "nacionalidad", "creado", "nie_cif", "nombre_cif", "movil_cif", "email_cif", "consentimiento",
-    }
+    } | nuevas
     assert _columnas(c, "titular", "INSERT") == {
         "alias", "nie_cif", "nombre_cif", "nacionalidad", "movil_cif", "email_cif", "consentimiento",
-    }
+    } | nuevas
     # 0002_editar_clientes (03/12/2026): edita los datos, nunca el alias ni el id.
     assert _columnas(c, "titular", "UPDATE") == {
         "nie_cif", "nombre_cif", "nacionalidad", "movil_cif", "email_cif", "consentimiento",
-    }
+    } | nuevas
     privilegios = c.execute(
         """
         SELECT has_table_privilege('cita_cms', 'titular', 'DELETE'),

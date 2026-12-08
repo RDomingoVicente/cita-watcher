@@ -486,9 +486,13 @@ def cliente_nuevo(request: HttpRequest) -> HttpResponse:
                 return _ver_otra(reverse("panel:cliente", args=[alias]))
         elif datos is not None:
             resumen = {
-                "Alias": datos.alias, "NIE": enmascarar_nie(datos.nie),
+                "Alias": datos.alias,
+                "Documento": f"{titulares.NOMBRE_TIPO[datos.tipo_documento]} {enmascarar_nie(datos.nie)}",
                 "Nombre": " ".join([*datos.nombre.split()[:1], *(p[:1] + "***" for p in datos.nombre.split()[1:])]),
-                "Nacionalidad": datos.nacionalidad, "Móvil": enmascarar_movil(datos.movil or ""),
+                "Nacionalidad": datos.nacionalidad,
+                "Año de nacimiento": _enmascarado("anno_nacimiento", datos.anno_nacimiento),
+                "Caducidad de la tarjeta": _enmascarado("caducidad_tarjeta", datos.caducidad_tarjeta),
+                "Móvil": enmascarar_movil(datos.movil or ""),
                 "Correo": enmascarar_email(datos.email or ""),
                 "Consentimiento": f"{datos.consentimiento:%d/%m/%Y}" if datos.consentimiento else "—",
             }
@@ -530,8 +534,10 @@ def _ficha(request: HttpRequest, alias: str, filtro: str = "todos", ver_completo
     return render(request, "panel/cliente.html", contexto)
 
 
-NOMBRE_CAMPO = {"nie": "NIE", "nombre": "nombre", "nacionalidad": "nacionalidad", "movil": "móvil",
-                "email": "correo", "consentimiento": "consentimiento"}
+NOMBRE_CAMPO = {"tipo_documento": "tipo de documento", "nie": "documento", "nombre": "nombre",
+                "nacionalidad": "nacionalidad", "anno_nacimiento": "año de nacimiento",
+                "caducidad_tarjeta": "caducidad de la tarjeta", "movil": "móvil", "email": "correo",
+                "consentimiento": "consentimiento"}
 
 
 @require_GET
@@ -589,8 +595,7 @@ def cliente_editar(request: HttpRequest, alias: str) -> HttpResponse:
                     messages.success(request, f"Cliente {alias}: cambiado {', '.join(NOMBRE_CAMPO[c] for c in campos)}.")
                     return _ver_otra(reverse("panel:cliente", args=[alias]))
             elif cambios:
-                resumen = {NOMBRE_CAMPO[c].capitalize() if c != "nie" else "NIE": _enmascarado(c, v)
-                           for c, v in cambios.items()}
+                resumen = {NOMBRE_CAMPO[c].capitalize(): _enmascarado(c, v) for c, v in cambios.items()}
     contexto = {
         "ruta": f"clientes / {alias} / editar",
         "c": pantalla.cliente,
@@ -602,6 +607,11 @@ def cliente_editar(request: HttpRequest, alias: str) -> HttpResponse:
         "hoy": hoy.isoformat(),
         "editables": permitidos.campos,
         "motivo": permitidos.motivo,
+        "actual": {
+            "tipo": titulares.NOMBRE_TIPO[pantalla.cliente.tipo_documento],
+            "anno": "guardado, oculto" if pantalla.cliente.con_anno_nacimiento else "sin dato",
+            "caducidad": "guardada, oculta" if pantalla.cliente.con_caducidad_tarjeta else "sin dato",
+        },
     }
     estado = 422 if errores or general else 200
     return render(request, "panel/cliente_editar.html", contexto, status=estado)
@@ -610,6 +620,12 @@ def cliente_editar(request: HttpRequest, alias: str) -> HttpResponse:
 def _enmascarado(campo: str, valor: object) -> str:
     if campo == "nie":
         return enmascarar_nie(str(valor))
+    if campo == "tipo_documento":
+        return titulares.NOMBRE_TIPO.get(str(valor), str(valor))
+    # Año y caducidad (0024): en el resumen, solo que se ha escrito; el valor, con «Ver
+    # datos completos».
+    if campo in ("anno_nacimiento", "caducidad_tarjeta"):
+        return "—" if valor is None else "escrito (oculto)"
     if campo == "nombre":
         partes = str(valor).split()
         return " ".join([*partes[:1], *(p[:1] + "***" for p in partes[1:])])

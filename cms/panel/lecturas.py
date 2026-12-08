@@ -640,6 +640,10 @@ class FilaCliente:
     buscando: int = 0
     total: int = 0
     proxima: Cita | None = None
+    # 0024: tipo de documento y si tiene año de nacimiento y caducidad (nunca el valor).
+    tipo_documento: str = "nie"
+    con_anno_nacimiento: bool = False
+    con_caducidad_tarjeta: bool = False
 
     @property
     def filtros(self) -> set[str]:
@@ -684,6 +688,7 @@ def clientes_listado(conn: psycopg.Connection, clave: str) -> list[FilaCliente]:
         filas.append(FilaCliente(
             t.alias, t.nie_mascara, t.nombre_parcial, t.movil_mascara, t.email_mascara, t.nacionalidad,
             t.nacionalidad_en_catalogo, t.consentimiento, altas[t.alias], buscando, total, proximas.get(t.alias),
+            t.tipo_documento, t.con_anno_nacimiento, t.con_caducidad_tarjeta,
         ))
     return filas
 

@@ -1,7 +1,8 @@
 """Titulares: alta (interactiva en la CLI; validar_alta + guardar para el CMS), listado
 enmascarado, baja y descifrado.
 
-El NIE y el nombre se cifran con pgp_sym_encrypt dentro de PostgreSQL; la clave y
+El documento (NIE o pasaporte, 0024), el nombre, el año de nacimiento y la caducidad de la
+tarjeta se cifran con pgp_sym_encrypt dentro de PostgreSQL; la clave y
 los datos viajan como parámetros, nunca interpolados en el SQL. El listado descifra
 y enmascara dentro de la base: el valor en claro no llega a Python.
 
@@ -19,6 +20,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 
 import psycopg
 
@@ -29,6 +31,9 @@ from cita_watcher.datos.nie import alias_revela_datos, enmascarar_nie, normaliza
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.tiempo import MADRID
 
+if TYPE_CHECKING:
+    from cita_watcher.perfiles import Perfil
+
 log = logging.getLogger(__name__)
 
 PATRON_ALIAS = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -36,8 +41,21 @@ LONGITUD_MAXIMA_NOMBRE = 200
 INTENTOS = 3
 OPCIONES_CIFRADO = "cipher-algo=aes256"
 # Campos del alta, en el orden del formulario (CMS) y de las preguntas (CLI).
-CAMPOS_ALTA = ("alias", "nie", "nombre", "nacionalidad", "movil", "email", "consentimiento")
+# «nie» es el número del documento, sea del tipo que sea (0024: NIE o pasaporte).
+CAMPOS_ALTA = ("alias", "tipo_documento", "nie", "nombre", "nacionalidad", "anno_nacimiento",
+               "caducidad_tarjeta", "movil", "email", "consentimiento")
 PRIMER_ANIO_CONSENTIMIENTO = 2000
+# Tipo de documento (0024, 08/12/2026): asignación de NIE se pide con pasaporte. El DNI no
+# (es de españoles). Pasaporte: letras y cifras, hasta 9 (maxlength de txtIdCitado en ICP).
+TIPOS_DOCUMENTO = ("nie", "pasaporte")
+NOMBRE_TIPO = {"nie": "NIE", "pasaporte": "pasaporte"}
+PATRON_PASAPORTE = re.compile(r"^[A-Z0-9]{5,9}$")
+PRIMER_ANIO_NACIMIENTO = 1900  # min de txtAnnoCitado en ICP
+# Caducidad de la tarjeta (regreso): fecha válida en un margen amplio.
+ANIOS_CADUCIDAD = (1990, 2100)
+# Lo que un perfil puede pedir del titular además del documento, el nombre y la
+# nacionalidad (que todos tienen): campo del perfil → nombre para los mensajes.
+DATOS_OPCIONALES = {"anno_nacimiento": "el año de nacimiento", "caducidad_tarjeta": "la fecha de caducidad de la tarjeta"}
 # Alias propuesto (03/12/2026): número de expediente, sin nada del cliente (c-0001, c-0002…).
 PATRON_ALIAS_NUMERADO = re.compile(r"^c-(\d+)$")
 # Búsqueda por nombre o NIE (CMS): mínimo de caracteres por palabra y de cifras del NIE.
@@ -72,6 +90,9 @@ class DatosTitular:
     movil: str | None = None
     email: str | None = None
     consentimiento: date | None = None  # 0017; None en altas anteriores
+    tipo_documento: str = "nie"  # 0024: «nie» o «pasaporte»; el número va en `nie`
+    anno_nacimiento: int | None = None  # 0024: solo los trámites que lo piden
+    caducidad_tarjeta: date | None = None  # 0024: regreso
 
     def __repr__(self) -> str:
         movil = enmascarar_movil(self.movil) if self.movil else "***"
@@ -96,6 +117,9 @@ class FilaTitular:
     nacionalidad_en_catalogo: bool = True
     consentimiento: date | None = None
     nombre_parcial: str = ""  # «Zacarías Q*** É***»: solo para el CMS
+    tipo_documento: str = "nie"
+    con_anno_nacimiento: bool = False  # el valor no se lista: solo si lo tiene
+    con_caducidad_tarjeta: bool = False
 
 
 def validar_alias(alias: str) -> str:
@@ -126,6 +150,61 @@ def validar_nacionalidad(catalogo: Mapping[str, str], texto: str) -> str:
     if nacionalidad.casefold() not in catalogo:
         raise ErrorUsuario("esa nacionalidad no figura en el desplegable de ICP (pais_icp)")
     return catalogo[nacionalidad.casefold()]
+
+
+def validar_tipo_documento(texto: str) -> str:
+    """«nie» o «pasaporte»; vacío es NIE (lo de siempre)."""
+    tipo = texto.strip().lower() or "nie"
+    if tipo not in TIPOS_DOCUMENTO:
+        raise ErrorUsuario("tipo de documento no válido: NIE o pasaporte")
+    return tipo
+
+
+def validar_pasaporte(texto: str) -> str:
+    numero = re.sub(r"[\s-]", "", texto).upper()
+    if not numero:
+        raise ErrorUsuario("el número de pasaporte no puede estar vacío")
+    if not PATRON_PASAPORTE.match(numero):
+        raise ErrorUsuario("pasaporte no válido: de 5 a 9 letras o cifras, sin otros signos")
+    return numero
+
+
+def validar_documento(tipo: str, texto: str) -> str:
+    """El número según el tipo: el NIE con su letra de control; el pasaporte, su formato."""
+    return validar_nie(texto) if tipo == "nie" else validar_pasaporte(texto)
+
+
+def validar_anno_nacimiento(texto: str, hoy: date) -> int | None:
+    """Año de cuatro cifras, de 1900 al actual; vacío es «sin dato» (solo lo piden
+    algunos trámites)."""
+    texto = texto.strip()
+    if not texto:
+        return None
+    if not re.fullmatch(r"\d{4}", texto):
+        raise ErrorUsuario("año de nacimiento no válido: cuatro cifras (aaaa)")
+    anno = int(texto)
+    if not PRIMER_ANIO_NACIMIENTO <= anno <= hoy.year:
+        raise ErrorUsuario(f"año de nacimiento fuera de rango ({PRIMER_ANIO_NACIMIENTO}–{hoy.year})")
+    return anno
+
+
+def validar_caducidad_tarjeta(texto: str) -> date | None:
+    """Fecha de caducidad de la tarjeta actual (regreso): dd/mm/aaaa (como la pide ICP) o
+    AAAA-MM-DD (la del `<input type=date>`); vacío es «sin dato»."""
+    texto = texto.strip()
+    if not texto:
+        return None
+    try:
+        if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}", texto):
+            dia, mes, anno = (int(x) for x in texto.split("/"))
+            fecha = date(anno, mes, dia)
+        else:
+            fecha = date.fromisoformat(texto)
+    except ValueError:
+        raise ErrorUsuario("fecha de caducidad no válida: dd/mm/aaaa") from None
+    if not ANIOS_CADUCIDAD[0] <= fecha.year <= ANIOS_CADUCIDAD[1]:
+        raise ErrorUsuario("fecha de caducidad fuera de rango")
+    return fecha
 
 
 def hoy_madrid() -> date:
@@ -207,11 +286,42 @@ def existe(conn: psycopg.Connection, alias: str) -> bool:
     return conn.execute("SELECT 1 FROM titular WHERE alias = %s", (alias,)).fetchone() is not None
 
 
-def _alias_con_nie(conn: psycopg.Connection, clave: str, nie: str) -> str | None:
+def _alias_con_nie(conn: psycopg.Connection, clave: str, nie: str, tipo: str = "nie") -> str | None:
+    """Alias del titular con ese documento (mismo tipo y número), si lo hay."""
     fila = conn.execute(
-        "SELECT alias FROM titular WHERE pgp_sym_decrypt(nie_cif, %s) = %s", (clave, nie)
+        "SELECT alias FROM titular WHERE tipo_documento = %s AND pgp_sym_decrypt(nie_cif, %s) = %s",
+        (tipo, clave, nie),
     ).fetchone()
     return fila[0] if fila else None
+
+
+def _ya_dado_de_alta(tipo: str, otro: str) -> str:
+    return f"ese {NOMBRE_TIPO[tipo]} ya está dado de alta con el alias {otro}"
+
+
+def faltan_para(conn: psycopg.Connection, alias: str, perfil: Perfil) -> list[str]:
+    """Lo que el titular no tiene y el trámite del perfil pide: otro tipo de documento o un
+    dato opcional sin rellenar (0024). Sin descifrar nada: solo mira qué columnas tienen
+    valor. Lista vacía si el titular sirve para ese perfil."""
+    fila = conn.execute(
+        """
+        SELECT tipo_documento, anno_nacimiento_cif IS NOT NULL, caducidad_tarjeta_cif IS NOT NULL
+        FROM titular WHERE alias = %s
+        """,
+        (alias,),
+    ).fetchone()
+    if not fila:
+        raise ErrorUsuario(f"no existe el titular {alias}")
+    tipo, con_anno, con_caducidad = fila
+    faltan = []
+    if perfil.documento != tipo:
+        faltan.append(f"el trámite se pide con {NOMBRE_TIPO.get(perfil.documento, perfil.documento)} "
+                      f"y el cliente está dado de alta con {NOMBRE_TIPO[tipo]}")
+    tiene = {"anno_nacimiento": con_anno, "caducidad_tarjeta": con_caducidad}
+    for campo, texto in DATOS_OPCIONALES.items():
+        if campo in perfil.campos and not tiene[campo]:
+            faltan.append(f"el trámite pide {texto} y el cliente no lo tiene")
+    return faltan
 
 
 def paises(conn: psycopg.Connection) -> dict[str, str]:
@@ -252,11 +362,18 @@ def validar_alta(
     if not catalogo:
         raise ErrorConfiguracion("catálogo pais_icp vacío: ¿falta migrar?")
     hoy = hoy or hoy_madrid()
+    try:
+        tipo = validar_tipo_documento(campos.get("tipo_documento", ""))
+    except ErrorUsuario:
+        tipo = "nie"
     validadores: dict[str, Callable[[str], object]] = {
         "alias": validar_alias,
-        "nie": validar_nie,
+        "tipo_documento": validar_tipo_documento,
+        "nie": lambda t: validar_documento(tipo, t),
         "nombre": validar_nombre,
         "nacionalidad": lambda t: validar_nacionalidad(catalogo, t),
+        "anno_nacimiento": lambda t: validar_anno_nacimiento(t, hoy),
+        "caducidad_tarjeta": validar_caducidad_tarjeta,
         "movil": validar_movil,
         "email": validar_email,
         "consentimiento": lambda t: validar_consentimiento(t, hoy),
@@ -271,17 +388,27 @@ def validar_alta(
     alias, nie, nombre = valores.get("alias"), valores.get("nie"), valores.get("nombre")
     if isinstance(alias, str) and existe(conn, alias):
         errores["alias"] = f"ya existe un cliente con el alias {alias}"
-    if isinstance(nie, str):
-        otro = _alias_con_nie(conn, clave, nie)
+    if isinstance(nie, str) and "tipo_documento" not in errores:
+        otro = _alias_con_nie(conn, clave, nie, tipo)
         if otro:
-            errores["nie"] = f"ese NIE ya está dado de alta con el alias {otro}"
+            errores["nie"] = _ya_dado_de_alta(tipo, otro)
     if "alias" not in errores and isinstance(alias, str) and alias_revela_datos(
         alias, nie if isinstance(nie, str) else None, nombre if isinstance(nombre, str) else None
     ):
-        errores["alias"] = "el alias contiene parte del NIE o del nombre; elige otro"
+        errores["alias"] = "el alias contiene parte del documento o del nombre; elige otro"
     if errores:
         return None, errores
     return DatosTitular(**valores), {}  # type: ignore[arg-type]
+
+
+def _en_texto(campo: str, valor: object) -> str | None:
+    """Valor de un campo cifrado tal como se guarda (pgp_sym_encrypt cifra texto): el año
+    «1985», la caducidad «2027-03-31». None sigue siendo None (sin dato)."""
+    if valor is None:
+        return None
+    if isinstance(valor, date):
+        return valor.isoformat()
+    return str(valor)
 
 
 def guardar(conn: psycopg.Connection, clave: str, datos: DatosTitular) -> str:
@@ -291,21 +418,28 @@ def guardar(conn: psycopg.Connection, clave: str, datos: DatosTitular) -> str:
         with conn.transaction():
             conn.execute(
                 """
-                INSERT INTO titular (alias, nie_cif, nombre_cif, nacionalidad, movil_cif, email_cif,
+                INSERT INTO titular (alias, tipo_documento, nie_cif, nombre_cif, nacionalidad,
+                                     anno_nacimiento_cif, caducidad_tarjeta_cif, movil_cif, email_cif,
                                      consentimiento)
                 VALUES (%(alias)s,
+                        %(tipo_documento)s,
                         pgp_sym_encrypt(%(nie)s, %(clave)s, %(opciones)s),
                         pgp_sym_encrypt(%(nombre)s, %(clave)s, %(opciones)s),
                         %(nacionalidad)s,
+                        pgp_sym_encrypt(%(anno_nacimiento)s, %(clave)s, %(opciones)s),
+                        pgp_sym_encrypt(%(caducidad_tarjeta)s, %(clave)s, %(opciones)s),
                         pgp_sym_encrypt(%(movil)s, %(clave)s, %(opciones)s),
                         pgp_sym_encrypt(%(email)s, %(clave)s, %(opciones)s),
                         %(consentimiento)s)
                 """,
                 {
                     "alias": datos.alias,
+                    "tipo_documento": datos.tipo_documento,
                     "nie": datos.nie,
                     "nombre": datos.nombre,
                     "nacionalidad": datos.nacionalidad,
+                    "anno_nacimiento": _en_texto("anno_nacimiento", datos.anno_nacimiento),
+                    "caducidad_tarjeta": _en_texto("caducidad_tarjeta", datos.caducidad_tarjeta),
                     "movil": datos.movil,
                     "email": datos.email,
                     "consentimiento": datos.consentimiento,
@@ -327,8 +461,9 @@ def alta_interactiva(
     escribir: Escribir | None = None,
     hoy: date | None = None,
 ) -> str:
-    """Pide alias, NIE, nombre, nacionalidad, móvil, correo y fecha del consentimiento
-    por consola, confirma y guarda.
+    """Pide alias, documento (tipo y número), nombre, nacionalidad, año de nacimiento y
+    caducidad de la tarjeta (opcionales), móvil, correo y fecha del consentimiento por
+    consola, confirma y guarda.
 
     Devuelve el alias. Los datos personales nunca se aceptan como argumentos.
     """
@@ -350,16 +485,30 @@ def alta_interactiva(
 
     escribir("Alta de titular. Escribe los datos tal como figuran en el documento.")
     alias = _preguntar_hasta_valido(preguntar, escribir, f"Alias (vacío = {sugerido}): ", validar_alias_nuevo)
-    nie = _preguntar_hasta_valido(preguntar, escribir, "NIE: ", validar_nie)
-    otro = _alias_con_nie(conn, clave, nie)
+    tipo = _preguntar_hasta_valido(
+        preguntar, escribir, "Documento, nie o pasaporte (vacío = nie): ", validar_tipo_documento
+    )
+    nie = _preguntar_hasta_valido(
+        preguntar, escribir, f"{NOMBRE_TIPO[tipo][:1].upper()}{NOMBRE_TIPO[tipo][1:]}: ",
+        lambda t: validar_documento(tipo, t),
+    )
+    otro = _alias_con_nie(conn, clave, nie, tipo)
     if otro:
-        raise ErrorUsuario(f"ese NIE ya está dado de alta con el alias {otro}")
+        raise ErrorUsuario(_ya_dado_de_alta(tipo, otro))
     nombre = _preguntar_hasta_valido(
         preguntar, escribir, "Nombre y apellidos (como en el documento): ", validar_nombre
     )
     nacionalidad = _preguntar_hasta_valido(
         preguntar, escribir, "Nacionalidad (nombre o código, como en ICP): ",
         lambda t: validar_nacionalidad(catalogo, t),
+    )
+    anno = _preguntar_hasta_valido(
+        preguntar, escribir, "Año de nacimiento (aaaa; vacío = sin dato, solo lo piden algunos trámites): ",
+        lambda t: validar_anno_nacimiento(t, hoy),  # type: ignore[arg-type,return-value]
+    )
+    caducidad = _preguntar_hasta_valido(
+        preguntar, escribir, "Caducidad de la tarjeta (dd/mm/aaaa; vacío = sin dato, para regreso): ",
+        validar_caducidad_tarjeta,  # type: ignore[arg-type]
     )
     movil = _preguntar_hasta_valido(preguntar, escribir, "Móvil (español, 9 cifras): ", validar_movil)
     email = _preguntar_hasta_valido(preguntar, escribir, "Email: ", validar_email)
@@ -373,21 +522,26 @@ def alta_interactiva(
         intentos += 1
         if intentos > INTENTOS:
             raise ErrorUsuario("demasiados intentos: no se ha guardado nada")
-        escribir("  El alias contiene parte del NIE o del nombre; elige otro.")
+        escribir("  El alias contiene parte del documento o del nombre; elige otro.")
         alias = _preguntar_hasta_valido(preguntar, escribir, "Alias: ", validar_alias_nuevo)
 
     escribir("")
     escribir(f"  Alias:          {alias}")
-    escribir(f"  NIE:            {enmascarar_nie(nie)}")
+    escribir(f"  Documento:      {NOMBRE_TIPO[tipo]} {enmascarar_nie(nie)}")
     escribir(f"  Nombre:         {nombre}")
     escribir(f"  Nacionalidad:   {nacionalidad}")
+    escribir(f"  Año nacimiento: {'sí' if anno else '-'}")
+    escribir(f"  Caducidad:      {'sí' if caducidad else '-'}")
     escribir(f"  Móvil:          {movil}")
     escribir(f"  Email:          {email}")
     escribir(f"  Consentimiento: {consentimiento:%d/%m/%Y}")
     respuesta = preguntar("¿Guardar? Escribe «si» para confirmar: ").strip().lower()
     if respuesta not in ("si", "sí"):
         raise ErrorUsuario("cancelado: no se ha guardado nada")
-    return guardar(conn, clave, DatosTitular(alias, nie, nombre, nacionalidad, movil, email, consentimiento))
+    return guardar(conn, clave, DatosTitular(
+        alias, nie, nombre, nacionalidad, movil, email, consentimiento,
+        tipo_documento=tipo, anno_nacimiento=anno, caducidad_tarjeta=caducidad,  # type: ignore[arg-type]
+    ))
 
 
 def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
@@ -398,7 +552,8 @@ def listar(conn: psycopg.Connection, clave: str) -> list[FilaTitular]:
                    t.nacionalidad,
                    (SELECT count(*) FROM busqueda b WHERE b.titular_id = t.id),
                    EXISTS (SELECT 1 FROM pais_icp p WHERE p.nombre = t.nacionalidad),
-                   t.consentimiento, {SQL_NOMBRE_PARCIAL}
+                   t.consentimiento, {SQL_NOMBRE_PARCIAL},
+                   t.tipo_documento, t.anno_nacimiento_cif IS NOT NULL, t.caducidad_tarjeta_cif IS NOT NULL
             FROM titular t
             CROSS JOIN LATERAL (
                 SELECT pgp_sym_decrypt(t.nie_cif, %(clave)s)    AS nie,
@@ -431,12 +586,16 @@ def busquedas_de(conn: psycopg.Connection, alias: str) -> list[str]:
 
 # Lo que se puede cambiar siempre (no lo usa ICP para identificar al titular) y lo que solo
 # sin búsquedas ni cita vigente. El alias, nunca.
-CAMPOS_SIEMPRE = ("movil", "email", "consentimiento")
-CAMPOS_IDENTIDAD = ("nie", "nombre", "nacionalidad")
+# El año de nacimiento y la caducidad (0024) también siempre: un cliente con búsquedas
+# puede necesitarlos para otro trámite (y la caducidad cambia al renovar la tarjeta).
+CAMPOS_SIEMPRE = ("anno_nacimiento", "caducidad_tarjeta", "movil", "email", "consentimiento")
+CAMPOS_IDENTIDAD = ("tipo_documento", "nie", "nombre", "nacionalidad")
 CAMPOS_EDICION = CAMPOS_IDENTIDAD + CAMPOS_SIEMPRE
-COLUMNA = {"nie": "nie_cif", "nombre": "nombre_cif", "nacionalidad": "nacionalidad", "movil": "movil_cif",
-           "email": "email_cif", "consentimiento": "consentimiento"}
-CIFRADOS = {"nie", "nombre", "movil", "email"}
+COLUMNA = {"tipo_documento": "tipo_documento", "nie": "nie_cif", "nombre": "nombre_cif",
+           "nacionalidad": "nacionalidad", "anno_nacimiento": "anno_nacimiento_cif",
+           "caducidad_tarjeta": "caducidad_tarjeta_cif", "movil": "movil_cif", "email": "email_cif",
+           "consentimiento": "consentimiento"}
+CIFRADOS = {"nie", "nombre", "anno_nacimiento", "caducidad_tarjeta", "movil", "email"}
 
 
 @dataclass(frozen=True)
@@ -464,12 +623,12 @@ def editables(conn: psycopg.Connection, alias: str) -> Editables:
     if reserva_en_marcha:
         return Editables((), "hay una reserva en marcha: espera a que termine")
     if con_busquedas:
-        return Editables(CAMPOS_SIEMPRE, "tiene búsquedas (activas o en pausa): el NIE, el nombre y la "
-                         "nacionalidad no se pueden cambiar")
+        return Editables(CAMPOS_SIEMPRE, "tiene búsquedas (activas o en pausa): el documento, el nombre y "
+                         "la nacionalidad no se pueden cambiar")
     # Hoy una cita siempre cuelga de una búsqueda del titular (caso anterior); se comprueba
     # igual por si eso cambia (citas manuales, 2d).
     if tiene_cita(conn, id_titular):
-        return Editables(CAMPOS_SIEMPRE, "tiene una cita reservada vigente: el NIE, el nombre y la "
+        return Editables(CAMPOS_SIEMPRE, "tiene una cita reservada vigente: el documento, el nombre y la "
                          "nacionalidad no se pueden cambiar")
     return Editables(CAMPOS_EDICION)
 
@@ -483,10 +642,20 @@ def validar_edicion(
     permitidos = editables(conn, alias)
     hoy = hoy or hoy_madrid()
     catalogo = paises(conn)
+    actual = conn.execute("SELECT tipo_documento FROM titular WHERE alias = %s", (alias,)).fetchone()
+    # El número se valida con el tipo nuevo si se cambia, o con el que tiene.
+    tipo_escrito = campos.get("tipo_documento", "").strip()
+    try:
+        tipo = validar_tipo_documento(tipo_escrito) if tipo_escrito else (actual[0] if actual else "nie")
+    except ErrorUsuario:
+        tipo = actual[0] if actual else "nie"
     validadores: dict[str, Callable[[str], object]] = {
-        "nie": validar_nie,
+        "tipo_documento": validar_tipo_documento,
+        "nie": lambda t: validar_documento(tipo, t),
         "nombre": validar_nombre,
         "nacionalidad": lambda t: validar_nacionalidad(catalogo, t),
+        "anno_nacimiento": lambda t: validar_anno_nacimiento(t, hoy),
+        "caducidad_tarjeta": validar_caducidad_tarjeta,
         "movil": validar_movil,
         "email": validar_email,
         "consentimiento": lambda t: validar_consentimiento(t, hoy),
@@ -505,12 +674,16 @@ def validar_edicion(
         except ErrorUsuario as exc:
             errores[campo] = str(exc)
     nie, nombre = cambios.get("nie"), cambios.get("nombre")
+    if actual and cambios.get("tipo_documento") == actual[0]:
+        del cambios["tipo_documento"]  # el mismo tipo: no es un cambio
+    if "tipo_documento" in cambios and "nie" not in cambios and "nie" not in errores:
+        errores["nie"] = "al cambiar el tipo de documento, escribe también su número"
     if isinstance(nie, str):
-        otro = _alias_con_nie(conn, clave, nie)
+        otro = _alias_con_nie(conn, clave, nie, tipo)
         if otro and otro != alias:
-            errores["nie"] = f"ese NIE ya está dado de alta con el alias {otro}"
+            errores["nie"] = _ya_dado_de_alta(tipo, otro)
     if isinstance(nie, str) and alias_revela_datos(alias, nie, None):
-        errores["nie"] = "el alias del cliente contiene parte de ese NIE: da de baja y de alta con otro alias"
+        errores["nie"] = "el alias del cliente contiene parte de ese documento: da de baja y de alta con otro alias"
     if isinstance(nombre, str) and alias_revela_datos(alias, None, nombre):
         errores["nombre"] = "el alias del cliente contiene parte de ese nombre: da de baja y de alta con otro alias"
     if not cambios and not errores:
@@ -544,7 +717,8 @@ def editar(
         )
         conn.execute(
             f"UPDATE titular SET {asignaciones} WHERE id = %(id)s",  # columnas de una lista fija
-            {**{c: cambios[c] for c in campos}, "clave": clave, "opciones": OPCIONES_CIFRADO, "id": fila[0]},
+            {**{c: _en_texto(c, cambios[c]) if c in CIFRADOS else cambios[c] for c in campos},
+             "clave": clave, "opciones": OPCIONES_CIFRADO, "id": fila[0]},
         )
         conn.execute(
             "INSERT INTO titular_evento (titular_id, evento, campos, origen) VALUES (%s, 'editado', %s, %s)",
@@ -633,7 +807,12 @@ def descifrar(conn: psycopg.Connection, clave: str, alias: str) -> DatosTitular:
             SELECT alias, pgp_sym_decrypt(nie_cif, %(clave)s), pgp_sym_decrypt(nombre_cif, %(clave)s),
                    nacionalidad,
                    CASE WHEN movil_cif IS NULL THEN NULL ELSE pgp_sym_decrypt(movil_cif, %(clave)s) END,
-                   CASE WHEN email_cif IS NULL THEN NULL ELSE pgp_sym_decrypt(email_cif, %(clave)s) END
+                   CASE WHEN email_cif IS NULL THEN NULL ELSE pgp_sym_decrypt(email_cif, %(clave)s) END,
+                   consentimiento, tipo_documento,
+                   CASE WHEN anno_nacimiento_cif IS NULL THEN NULL
+                        ELSE pgp_sym_decrypt(anno_nacimiento_cif, %(clave)s) END,
+                   CASE WHEN caducidad_tarjeta_cif IS NULL THEN NULL
+                        ELSE pgp_sym_decrypt(caducidad_tarjeta_cif, %(clave)s) END
             FROM titular WHERE alias = %(alias)s
             """,
             {"clave": clave, "alias": alias},
@@ -642,4 +821,9 @@ def descifrar(conn: psycopg.Connection, clave: str, alias: str) -> DatosTitular:
         raise ErrorConfiguracion("CITA_CLAVE_DATOS no descifra el titular") from exc
     if not fila:
         raise ErrorUsuario(f"no existe el titular {alias}")
-    return DatosTitular(*fila)
+    anno, caducidad = fila[8], fila[9]
+    return DatosTitular(
+        *fila[:8],
+        anno_nacimiento=int(anno) if anno is not None else None,
+        caducidad_tarjeta=date.fromisoformat(caducidad) if caducidad is not None else None,
+    )

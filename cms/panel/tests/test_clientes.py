@@ -131,12 +131,16 @@ class Alta(ConSesion):
     def test_errores_con_422_sin_guardar(self) -> None:
         r = self.client.post("/clientes/nuevo", {"paso": "revisar"})
         self.assertEqual(r.status_code, 422)
-        self.assertEqual(set(r.context["errores"]), set(titulares.CAMPOS_ALTA))
+        # Vacíos valen el tipo (NIE), el año y la caducidad (0024: opcionales).
+        self.assertEqual(set(r.context["errores"]), set(titulares.CAMPOS_ALTA) - {"tipo_documento", "anno_nacimiento", "caducidad_tarjeta"})
         self.assertIn("no-store", r["Cache-Control"])
         manana = (lecturas.ahora_madrid().date() + timedelta(days=1)).isoformat()
         casos = [
             ("alias", "Mal Alias", "Alias no válido"),
             ("nie", "Y7654321A", "NIE"),
+            ("tipo_documento", "dni", "Tipo de documento no válido"),
+            ("anno_nacimiento", "85", "Año de nacimiento no válido"),
+            ("caducidad_tarjeta", "2027-02-30", "Fecha de caducidad no válida"),
             ("nacionalidad", "Atlantis", "no figura en el desplegable"),
             ("movil", "912345678", "Móvil no válido"),
             ("email", "sin-arroba", "Email no válido"),
@@ -154,6 +158,36 @@ class Alta(ConSesion):
         r = self.client.post("/clientes/nuevo", {**campos(nie=datos.NIE), "paso": "revisar"})
         self.assertEqual(r.status_code, 422)
         self.assertEqual(r.context["errores"]["nie"], f"Ese NIE ya está dado de alta con el alias {datos.ALIAS}.")
+
+    def test_con_pasaporte_y_datos_opcionales(self) -> None:
+        """0024 (08/12/2026): pasaporte, año de nacimiento y caducidad, cifrados; el resumen y
+        la ficha no los enseñan (solo «Ver datos completos»)."""
+        cuerpo = {**campos(tipo_documento="pasaporte", nie="ab1234567", anno_nacimiento="1961",
+                           caducidad_tarjeta="2031-07-19"), "paso": "revisar"}
+        r = self.client.post("/clientes/nuevo", cuerpo)
+        self.assertEqual(r.status_code, 200, r.context.get("errores"))
+        self.assertEqual(r.context["resumen"]["Documento"], "pasaporte " + enmascarar_nie("AB1234567"))
+        self.assertEqual(r.context["resumen"]["Año de nacimiento"], "escrito (oculto)")
+        r = self.client.post("/clientes/nuevo", {**cuerpo, "paso": "guardar"})
+        self.assertEqual(r.status_code, 303)
+        with admin() as c:
+            d = titulares.descifrar(c, datos.CLAVE, NUEVO)
+        self.assertEqual((d.tipo_documento, d.nie, d.anno_nacimiento, d.caducidad_tarjeta.isoformat()),  # type: ignore[union-attr]
+                         ("pasaporte", "AB1234567", 1961, "2031-07-19"))
+        r = self.client.get(f"/clientes/{NUEVO}")
+        self.assertContains(r, "Pasaporte")
+        self.assertContains(r, "guardado (oculto)")
+        for dato in ("AB1234567", "1961", "19/07/2031", "2031-07-19"):
+            self.assertNotContains(r, dato)
+        r = self.client.post(f"/clientes/{NUEVO}/datos")
+        self.assertContains(r, "AB1234567")
+        self.assertContains(r, "1961")
+        self.assertContains(r, "19/07/2031")
+        # Un trámite que se pide con NIE no admite a este cliente.
+        r = self.client.post("/busquedas/nueva", {"cliente": NUEVO, "perfil": "burgos-huella-tie", "nombre": "cms-pas"})
+        self.assertContains(r, "se pide con NIE y el cliente está dado de alta con pasaporte", status_code=422)
+        with admin() as c:
+            self.assertIsNone(c.execute("SELECT 1 FROM busqueda WHERE nombre = 'cms-pas'").fetchone())
 
     def _existe(self) -> bool:
         with admin() as c:
@@ -282,6 +316,23 @@ class Edicion(ConSesion):
         r = self.client.get(f"/clientes/{NUEVO}")
         self.assertContains(r, f"Cliente {NUEVO}: cambiado móvil.")
         self.assertContains(r, "Última edición")
+
+    def test_anno_y_caducidad(self) -> None:
+        """0024: se añaden sin enseñar el valor en el resumen; el registro, sin valores."""
+        cuerpo = {"paso": "revisar", "anno_nacimiento": "1961", "caducidad_tarjeta": "2031-07-19"}
+        r = self.client.post(f"/clientes/{NUEVO}/editar", cuerpo)
+        self.assertEqual(r.status_code, 200, r.context.get("errores"))
+        self.assertEqual(r.context["resumen"], {"Año de nacimiento": "escrito (oculto)",
+                                                "Caducidad de la tarjeta": "escrito (oculto)"})
+        r = self.client.post(f"/clientes/{NUEVO}/editar", {**cuerpo, "paso": "guardar"})
+        self.assertEqual(r.status_code, 303)
+        with admin() as c:
+            d = titulares.descifrar(c, datos.CLAVE, NUEVO)
+            self.assertEqual(c.execute(EVENTOS, (NUEVO,)).fetchall(), [(["anno_nacimiento", "caducidad_tarjeta"], "cms")])
+        self.assertEqual(d.anno_nacimiento, 1961)
+        r = self.client.get(f"/clientes/{NUEVO}/editar")
+        self.assertContains(r, "(ahora guardado, oculto)")
+        self.assertNotContains(r, "1961")
 
     def test_sin_cambios_y_errores(self) -> None:
         r = self.client.post(f"/clientes/{NUEVO}/editar", {"paso": "revisar"})

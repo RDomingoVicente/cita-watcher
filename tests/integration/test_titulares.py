@@ -1,12 +1,15 @@
+import dataclasses
 from collections.abc import Callable
 from datetime import date, time
 
 import psycopg
 import pytest
 
+from cita_watcher import perfiles, recorrido
 from cita_watcher.datos import busquedas, horarios, titulares
 from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
+from cita_watcher.perfiles import Perfil
 
 from .conftest import (
     CLAVE,
@@ -81,7 +84,7 @@ def test_movil_no_espanol_tres_veces_no_guarda(conn: psycopg.Connection) -> None
         titulares.alta_interactiva(
             conn,
             CLAVE,
-            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "912345678", "12345", "812345678"),
+            respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "", "", "912345678", "12345", "812345678"),
             escribir=lambda _: None,
         )
     assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
@@ -91,7 +94,7 @@ def test_nie_invalido_tres_veces_no_guarda_ni_repite_el_valor(conn: psycopg.Conn
     mensajes: list[str] = []
     with pytest.raises(ErrorUsuario, match="demasiados intentos"):
         titulares.alta_interactiva(
-            conn, CLAVE, respuestas("tf", "Y7654321A", "Y765432", "Q7654321A"), escribir=mensajes.append
+            conn, CLAVE, respuestas("tf", "", "Y7654321A", "Y765432", "Q7654321A"), escribir=mensajes.append
         )
     assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
     assert not any("765432" in m for m in mensajes)
@@ -102,7 +105,8 @@ def test_alias_que_revela_el_nombre_se_vuelve_a_pedir(conn: psycopg.Connection) 
         conn,
         CLAVE,
         respuestas(
-            "quintanilla", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "tf", "si"
+            "quintanilla", "", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "",
+            "tf", "si"
         ),
         escribir=lambda _: None,
     )
@@ -125,7 +129,7 @@ def test_cancelar_en_la_confirmacion(conn: psycopg.Connection) -> None:
         titulares.alta_interactiva(
             conn,
             CLAVE,
-            respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "no"),
+            respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "no"),
             escribir=lambda _: None,
         )
     assert conn.execute("SELECT count(*) FROM titular").fetchone() == (0,)
@@ -134,7 +138,7 @@ def test_cancelar_en_la_confirmacion(conn: psycopg.Connection) -> None:
 def test_nacionalidad_con_catalogo(conn: psycopg.Connection) -> None:
     with pytest.raises(ErrorUsuario, match="demasiados intentos"):
         titulares.alta_interactiva(
-            conn, CLAVE, respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, "Marruecos.", "Atlantis", "x"),
+            conn, CLAVE, respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, "Marruecos.", "Atlantis", "x"),
             escribir=lambda _: None,
         )
     alta_titular(conn, nacionalidad="marruecos")
@@ -226,9 +230,11 @@ def test_validar_alta_y_guardar(conn: psycopg.Connection, oyente: Callable[[], i
 
 def test_validar_alta_un_error_por_campo_sin_repetir_valores(conn: psycopg.Connection) -> None:
     vacio, errores = titulares.validar_alta(conn, CLAVE, {}, HOY)
-    assert vacio is None and set(errores) == set(titulares.CAMPOS_ALTA)
+    # Vacíos valen el tipo (NIE), el año y la caducidad (0024: opcionales).
+    assert vacio is None and set(errores) == set(titulares.CAMPOS_ALTA) - {"tipo_documento", "anno_nacimiento", "caducidad_tarjeta"}
     malos = {
-        "alias": "Mal Alias", "nie": "Y7654321A", "nombre": " ", "nacionalidad": "Atlantis",
+        "alias": "Mal Alias", "tipo_documento": "dni", "nie": "Y7654321A", "nombre": " ", "nacionalidad": "Atlantis",
+        "anno_nacimiento": "85", "caducidad_tarjeta": "31/02/2027",
         "movil": "912345678", "email": "sin-arroba", "consentimiento": "2026-12-04",
     }
     _, errores = titulares.validar_alta(conn, CLAVE, malos, HOY)
@@ -249,7 +255,7 @@ def test_validar_alta_con_lo_que_ya_hay_en_la_base(conn: psycopg.Connection) -> 
     # Alias que revela el nombre.
     otro = {**CAMPOS, "alias": "quintanilla", "nie": "X1234567L"}
     _, errores = titulares.validar_alta(conn, CLAVE, otro, HOY)
-    assert set(errores) == {"alias"} and "parte del NIE o del nombre" in errores["alias"]
+    assert set(errores) == {"alias"} and "parte del documento o del nombre" in errores["alias"]
     with pytest.raises(ErrorConfiguracion, match="no descifra"):
         titulares.validar_alta(conn, "otra-clave-distinta-0000", CAMPOS, HOY)
 
@@ -313,7 +319,7 @@ def test_siguiente_alias(conn: psycopg.Connection) -> None:
 def test_alias_vacio_en_la_cli_es_el_propuesto(conn: psycopg.Connection) -> None:
     alias = titulares.alta_interactiva(
         conn, CLAVE,
-        respuestas("", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
+        respuestas("", "", NIE_FICTICIO, NOMBRE_FICTICIO, "MARRUECOS", "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
         escribir=lambda _: None,
     )
     assert alias == "c-0001"
@@ -415,3 +421,125 @@ def test_validar_edicion_errores(conn: psycopg.Connection) -> None:
     assert errores == {} and cambios == {"nie": "X1234567L"}
     with pytest.raises(ErrorUsuario, match="no existe"):
         titulares.editables(conn, "no-existe")
+
+
+# --- Datos para más trámites (0024, 08/12/2026) ----------------------------------------------
+
+PASAPORTE = "AB1234567"
+CAMPOS_PASAPORTE = {
+    **CAMPOS, "alias": "pas-1", "tipo_documento": "pasaporte", "nie": "ab 123 4567",
+    "anno_nacimiento": "1961", "caducidad_tarjeta": "19/07/2031",
+}
+
+
+def _perfil(campos: tuple[str, ...] = ("nie", "nombre", "nacionalidad"), documento: str = "nie") -> Perfil:
+    return dataclasses.replace(perfiles.cargar("burgos-huella-tie"), campos=campos, documento=documento)
+
+
+def test_pasaporte_y_datos_opcionales_cifrados(conn: psycopg.Connection) -> None:
+    datos, errores = titulares.validar_alta(conn, CLAVE, CAMPOS_PASAPORTE, HOY)
+    assert errores == {} and datos is not None
+    titulares.guardar(conn, CLAVE, datos)
+    fila = conn.execute(
+        "SELECT tipo_documento, nie_cif, anno_nacimiento_cif, caducidad_tarjeta_cif FROM titular WHERE alias = 'pas-1'"
+    ).fetchone()
+    assert fila is not None and fila[0] == "pasaporte"
+    assert PASAPORTE.encode() not in fila[1] and b"1961" not in fila[2] and b"2031" not in fila[3]
+    guardado = titulares.descifrar(conn, CLAVE, "pas-1")
+    assert (guardado.tipo_documento, guardado.nie, guardado.anno_nacimiento, guardado.caducidad_tarjeta) == (
+        "pasaporte", PASAPORTE, 1961, date(2031, 7, 19))
+    [fila_listado] = titulares.listar(conn, CLAVE)
+    assert (fila_listado.tipo_documento, fila_listado.con_anno_nacimiento, fila_listado.con_caducidad_tarjeta) == (
+        "pasaporte", True, True)
+    assert "1961" not in repr(fila_listado) and "2031" not in repr(fila_listado)
+    # Mismo número con el mismo tipo: duplicado. Un NIE de siempre sigue sin año ni caducidad.
+    _, errores = titulares.validar_alta(conn, CLAVE, {**CAMPOS_PASAPORTE, "alias": "pas-2"}, HOY)
+    assert errores == {"nie": "ese pasaporte ya está dado de alta con el alias pas-1"}
+    alta_titular(conn)
+    nie = titulares.descifrar(conn, CLAVE, "tf")
+    assert (nie.tipo_documento, nie.anno_nacimiento, nie.caducidad_tarjeta) == ("nie", None, None)
+
+
+def test_alta_interactiva_con_pasaporte(conn: psycopg.Connection) -> None:
+    mensajes: list[str] = []
+    alias = titulares.alta_interactiva(
+        conn, CLAVE,
+        respuestas("pas-1", "pasaporte", PASAPORTE, NOMBRE_FICTICIO, "MARRUECOS", "1961", "19/07/2031",
+                   MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
+        escribir=mensajes.append, hoy=HOY,
+    )
+    datos = titulares.descifrar(conn, CLAVE, alias)
+    assert (datos.tipo_documento, datos.nie, datos.anno_nacimiento) == ("pasaporte", PASAPORTE, 1961)
+    # La confirmación no muestra el número, el año ni la fecha.
+    assert not any(PASAPORTE in m or "1961" in m or "2031" in m for m in mensajes)
+
+
+def test_faltan_para_y_alta_de_busqueda(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    datos, _ = titulares.validar_alta(conn, CLAVE, CAMPOS_PASAPORTE, HOY)
+    titulares.guardar(conn, CLAVE, datos)  # type: ignore[arg-type]
+    assert titulares.faltan_para(conn, "tf", _perfil()) == []
+    con_datos = _perfil(("nie", "nombre", "anno_nacimiento", "caducidad_tarjeta"))
+    assert titulares.faltan_para(conn, "tf", con_datos) == [
+        "el trámite pide el año de nacimiento y el cliente no lo tiene",
+        "el trámite pide la fecha de caducidad de la tarjeta y el cliente no lo tiene",
+    ]
+    assert titulares.faltan_para(conn, "pas-1", _perfil(("nie", "nombre", "anno_nacimiento"), "pasaporte")) == []
+    assert titulares.faltan_para(conn, "pas-1", _perfil()) == [
+        "el trámite se pide con NIE y el cliente está dado de alta con pasaporte"]
+    # El alta de una búsqueda lo comprueba (los perfiles de hoy piden NIE).
+    with pytest.raises(ErrorUsuario, match="no se puede crear la búsqueda: el trámite se pide con NIE"):
+        busquedas.alta(conn, "b-pas", "burgos-huella-tie", "pas-1")
+    assert conn.execute("SELECT count(*) FROM busqueda").fetchone() == (0,)
+    busquedas.alta(conn, "b-nie", "burgos-huella-tie", "tf")
+    with pytest.raises(ErrorUsuario, match="no existe el titular"):
+        titulares.faltan_para(conn, "no-existe", _perfil())
+
+
+def test_datos_entrada_no_abre_sesion_si_el_titular_no_sirve(conn: psycopg.Connection, entorno: str) -> None:
+    datos, _ = titulares.validar_alta(conn, CLAVE, CAMPOS_PASAPORTE, HOY)
+    titulares.guardar(conn, CLAVE, datos)  # type: ignore[arg-type]
+    with pytest.raises(ErrorUsuario, match="no sirve para burgos-huella-tie: el trámite se pide con NIE"):
+        recorrido.datos_entrada(conn, "pas-1", perfiles.cargar("burgos-huella-tie"))
+    alta_titular(conn)
+    entrada = recorrido.datos_entrada(conn, "tf", perfiles.cargar("burgos-huella-tie"))
+    assert entrada.nie == NIE_FICTICIO
+
+
+def test_editar_tipo_de_documento_y_datos_opcionales(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    # Cambiar el tipo sin escribir el número: error en el número.
+    cambios, errores = titulares.validar_edicion(conn, CLAVE, "tf", {"tipo_documento": "pasaporte"}, hoy=HOY_EDICION)
+    assert cambios == {} and set(errores) == {"nie"} and "número" in errores["nie"]
+    # El número se valida con el tipo nuevo (un pasaporte no lleva letra de control).
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf", {"tipo_documento": "pasaporte", "nie": PASAPORTE, "anno_nacimiento": "1961"},
+        hoy=HOY_EDICION,
+    )
+    assert errores == {}
+    assert cambios == {"tipo_documento": "pasaporte", "nie": PASAPORTE, "anno_nacimiento": 1961}
+    assert titulares.editar(conn, CLAVE, "tf", cambios) == ["tipo_documento", "nie", "anno_nacimiento"]
+    datos = titulares.descifrar(conn, CLAVE, "tf")
+    assert (datos.tipo_documento, datos.nie, datos.anno_nacimiento) == ("pasaporte", PASAPORTE, 1961)
+    texto = str(conn.execute("SELECT * FROM titular_evento").fetchall())
+    assert PASAPORTE not in texto and "1961" not in texto
+    # El mismo tipo que ya tiene no es un cambio; el número se valida como pasaporte.
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf", {"tipo_documento": "pasaporte", "nie": "AB12"}, hoy=HOY_EDICION)
+    assert set(errores) == {"nie"}
+
+
+def test_con_busquedas_se_pueden_anadir_anno_y_caducidad(conn: psycopg.Connection) -> None:
+    alta_titular(conn)
+    busquedas.alta(conn, "b1", "burgos-huella-tie", "tf")
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf", {"anno_nacimiento": "1961", "caducidad_tarjeta": "2031-07-19", "tipo_documento": "pasaporte"},
+        hoy=HOY_EDICION,
+    )
+    assert set(errores) == {"tipo_documento"} and "búsquedas" in errores["tipo_documento"]
+    cambios, errores = titulares.validar_edicion(
+        conn, CLAVE, "tf", {"anno_nacimiento": "1961", "caducidad_tarjeta": "2031-07-19"}, hoy=HOY_EDICION)
+    assert errores == {}
+    assert titulares.editar(conn, CLAVE, "tf", cambios) == ["anno_nacimiento", "caducidad_tarjeta"]
+    datos = titulares.descifrar(conn, CLAVE, "tf")
+    assert (datos.anno_nacimiento, datos.caducidad_tarjeta) == (1961, date(2031, 7, 19))

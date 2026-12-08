@@ -31,9 +31,12 @@
       <div>
         <p>{% if general %}{{ general }}{% else %}Revisa estos campos:{% endif %}</p>
         {% if errores %}<ul class="lista-errores">
-          {% if errores.nie %}<li><a href="#nie">NIE: {{ errores.nie }}</a></li>{% endif %}
+          {% if errores.tipo_documento %}<li><a href="#tipo_documento">Tipo de documento: {{ errores.tipo_documento }}</a></li>{% endif %}
+          {% if errores.nie %}<li><a href="#nie">Documento: {{ errores.nie }}</a></li>{% endif %}
           {% if errores.nombre %}<li><a href="#nombre">Nombre: {{ errores.nombre }}</a></li>{% endif %}
           {% if errores.nacionalidad %}<li><a href="#nacionalidad">Nacionalidad: {{ errores.nacionalidad }}</a></li>{% endif %}
+          {% if errores.anno_nacimiento %}<li><a href="#anno_nacimiento">Año de nacimiento: {{ errores.anno_nacimiento }}</a></li>{% endif %}
+          {% if errores.caducidad_tarjeta %}<li><a href="#caducidad_tarjeta">Caducidad de la tarjeta: {{ errores.caducidad_tarjeta }}</a></li>{% endif %}
           {% if errores.movil %}<li><a href="#movil">Móvil: {{ errores.movil }}</a></li>{% endif %}
           {% if errores.email %}<li><a href="#email">Correo: {{ errores.email }}</a></li>{% endif %}
           {% if errores.consentimiento %}<li><a href="#consentimiento">Consentimiento: {{ errores.consentimiento }}</a></li>{% endif %}
@@ -45,11 +48,23 @@
     <p class="k">Escribe solo lo que quieras cambiar: un campo vacío se queda como está. Si necesitas ver el valor exacto, usa «Ver datos completos» en la ficha.</p>
 
     {% if "nie" in editables %}
-    <div class="campo">
-      <label for="nie" class="k">NIE <span class="m tenue">(ahora {{ c.nie }})</span></label>
-      <input id="nie" name="nie" class="inp medio m" value="{{ valores.nie }}" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters"
-             {% if errores.nie %}aria-invalid="true" aria-describedby="error-nie"{% endif %}>
-      {% if errores.nie %}<p class="error-campo" id="error-nie">{{ errores.nie }}</p>{% endif %}
+    <div class="horas">
+      <div class="campo">
+        <label for="tipo_documento" class="k">Documento <span class="tenue">(ahora {{ actual.tipo }})</span></label>
+        <select id="tipo_documento" name="tipo_documento" class="inp medio"
+                {% if errores.tipo_documento %}aria-invalid="true" aria-describedby="error-tipo_documento"{% endif %}>
+          <option value=""{% if not valores.tipo_documento %} selected{% endif %}>Sin cambio</option>
+          <option value="nie"{% if valores.tipo_documento == "nie" %} selected{% endif %}>NIE</option>
+          <option value="pasaporte"{% if valores.tipo_documento == "pasaporte" %} selected{% endif %}>Pasaporte</option>
+        </select>
+        {% if errores.tipo_documento %}<p class="error-campo" id="error-tipo_documento">{{ errores.tipo_documento }}</p>{% endif %}
+      </div>
+      <div class="campo">
+        <label for="nie" class="k">Número del documento <span class="m tenue">(ahora {{ c.nie }})</span></label>
+        <input id="nie" name="nie" class="inp medio m" value="{{ valores.nie }}" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters"
+               {% if errores.nie %}aria-invalid="true" aria-describedby="error-nie"{% endif %}>
+        {% if errores.nie %}<p class="error-campo" id="error-nie">{{ errores.nie }}</p>{% endif %}
+      </div>
     </div>
     <div class="campo">
       <label for="nombre" class="k">Nombre y apellidos <span class="tenue">(ahora {{ c.nombre }})</span></label>
@@ -67,13 +82,29 @@
     </div>
     {% else %}
     <dl class="ficha">
-      <div><dt class="k">NIE</dt><dd class="m">{{ c.nie }}</dd></div>
+      <div><dt class="k">Documento</dt><dd class="m">{{ actual.tipo }} {{ c.nie }}</dd></div>
       <div><dt class="k">Nombre</dt><dd>{{ c.nombre }}</dd></div>
       <div><dt class="k">Nacionalidad</dt><dd>{{ c.nacionalidad }}</dd></div>
     </dl>
     {% endif %}
 
     {% if "movil" in editables %}
+    <div class="horas">
+      <div class="campo">
+        <label for="anno_nacimiento" class="k">Año de nacimiento{% if actual %} <span class="m tenue">(ahora {{ actual.anno }})</span>{% endif %}</label>
+        <input id="anno_nacimiento" name="anno_nacimiento" inputmode="numeric" class="inp medio m" value="{{ valores.anno_nacimiento }}" maxlength="4" autocomplete="off"
+               aria-describedby="ayuda-anno{% if errores.anno_nacimiento %} error-anno_nacimiento{% endif %}"{% if errores.anno_nacimiento %} aria-invalid="true"{% endif %}>
+        {% if errores.anno_nacimiento %}<p class="error-campo" id="error-anno_nacimiento">{{ errores.anno_nacimiento }}</p>{% endif %}
+        <p class="k" id="ayuda-anno">aaaa. Solo lo piden algunos trámites (asignación de NIE, regreso).</p>
+      </div>
+      <div class="campo">
+        <label for="caducidad_tarjeta" class="k">Caducidad de la tarjeta{% if actual %} <span class="m tenue">(ahora {{ actual.caducidad }})</span>{% endif %}</label>
+        <input id="caducidad_tarjeta" name="caducidad_tarjeta" type="date" class="inp medio" value="{{ valores.caducidad_tarjeta }}"
+               aria-describedby="ayuda-caducidad{% if errores.caducidad_tarjeta %} error-caducidad_tarjeta{% endif %}"{% if errores.caducidad_tarjeta %} aria-invalid="true"{% endif %}>
+        {% if errores.caducidad_tarjeta %}<p class="error-campo" id="error-caducidad_tarjeta">{{ errores.caducidad_tarjeta }}</p>{% endif %}
+        <p class="k" id="ayuda-caducidad">De la tarjeta actual. Solo la pide el regreso.</p>
+      </div>
+    </div>
     <div class="horas">
       <div class="campo">
         <label for="movil" class="k">Móvil <span class="m tenue">(ahora {{ c.movil|default:"—" }})</span></label>

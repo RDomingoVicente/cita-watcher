@@ -381,9 +381,33 @@ Entregas:
     vigilancia). Perfil `burgos-certificado-ue` (4038,
     NIE y nombre). Fixture 04c-acEntrada-nie-dni-pasaporte.html. DNI y pasaporte no se
     usan. De acEntrada en adelante NO VERIFICADO contra ICP real.
+  - **Paso 3, asignación de NIE y regreso** (plan aprobado el 08/12/2026), en dos partes.
+    acEntrada real en Burgos: asignación de NIE pide documento (NIE, D.N.I. marcado por
+    defecto, o pasaporte), nombre, nacionalidad y año de nacimiento; regreso, documento
+    (N.I.E. marcado o pasaporte), nombre, año de nacimiento y caducidad de la tarjeta
+    (`dd/mm/aaaa`; ICP no la marca obligatoria, se pide siempre). Decisiones del usuario:
+    asignación de NIE con **pasaporte** (quien la pide aún no tiene NIE; DNI no); año y
+    caducidad **cifrados**, opcionales en el titular y pedidos solo por el trámite.
+    - **3a, datos del titular (hecho el 08/12/2026, tests en verde; no toca ICP).**
+      Motor 0024: `titular.tipo_documento` (`nie` por defecto | `pasaporte`; el número
+      sigue en `nie_cif`), `anno_nacimiento_cif` y `caducidad_tarjeta_cif`; `titular_evento`
+      admite los campos nuevos. CMS 0006: permisos de `cita_cms` sobre esas columnas.
+      `datos/titulares.py`: pasaporte de 5 a 9 letras o cifras, año 1900–actual, caducidad
+      `dd/mm/aaaa` o `AAAA-MM-DD`; duplicados por tipo y número; año y caducidad editables
+      siempre (un cliente con búsquedas puede necesitarlos para otro trámite), el tipo de
+      documento solo sin búsquedas y con su número. `titulares.faltan_para`: al dar de alta
+      una búsqueda (CLI y CMS) y antes de abrir sesión (`recorrido.datos_entrada`), el
+      titular tiene que tener el tipo de documento del perfil y los datos que pida; si no,
+      error sin tocar ICP. CLI (`titular alta`) y CMS (alta, ficha, edición) con los campos
+      nuevos; el año y la caducidad no se enseñan enmascarados (solo «guardado»), sí en
+      «Ver datos completos».
+    - **3b, flujo y perfiles (pendiente).** `perfiles.py` (`documento` nie|pasaporte;
+      `campos` con `anno_nacimiento` y `caducidad_tarjeta`), flujo (radio del documento,
+      año y fecha; parada si perfil y página no coinciden), ofuscador, perfiles
+      `burgos-asignacion-nie` (4031) y `burgos-regreso` (20), fixtures 04d y 04e y tests.
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
-  previa. CMS 0006.
+  previa. CMS 0007 (la 0006 la usa el paso 3a).
 
 ### 2f. Perfiles en la base
 

@@ -74,7 +74,7 @@ def crear(conn: psycopg.Connection) -> None:
         (ALIAS, NIE, NOMBRE, MOVIL, EMAIL), (ALIAS_2, NIE_2, NOMBRE_2, MOVIL_2, EMAIL_2),
     ):
         titulares.alta_interactiva(
-            conn, CLAVE, _respuestas(alias, nie, nombre, NACIONALIDAD, movil, email, "2026-11-30", "si"), escribir=lambda _: None
+            conn, CLAVE, _respuestas(alias, "", nie, nombre, NACIONALIDAD, "", "", movil, email, "2026-11-30", "si"), escribir=lambda _: None
         )
     for nombre, perfil in ((ACTIVA, "burgos-huella-tie"), (SIN_HORARIO, "badajoz-huella-tie"),
                            (PAUSADA, "burgos-huella-tie")):

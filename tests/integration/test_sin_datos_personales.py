@@ -64,7 +64,7 @@ def test_flujo_completo_sin_datos_personales(
     monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(
         "builtins.input",
-        respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
+        respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
     )
     assert cli.main(["titular", "alta"]) == 0
     alta = capsys.readouterr()
@@ -118,7 +118,7 @@ def test_flujo_completo_sin_datos_personales(
     for orden in resto:
         assert cli.main(orden) == 0, orden
     # Errores: tampoco repiten datos.
-    monkeypatch.setattr("builtins.input", respuestas("otro", NIE_FICTICIO))  # NIE duplicado
+    monkeypatch.setattr("builtins.input", respuestas("otro", "", NIE_FICTICIO))  # NIE duplicado
     assert cli.main(["titular", "alta"]) == 1
     monkeypatch.setattr("builtins.input", respuestas("tf"))
     assert cli.main(["titular", "baja", "tf"]) == 0
@@ -154,7 +154,7 @@ def test_flujo_completo_sin_datos_personales(
 def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "builtins.input",
-        respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
+        respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
     )
     assert cli.main(["titular", "alta"]) == 0
     for (fila,) in conn.execute("SELECT t::text FROM titular t"):

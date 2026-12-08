@@ -116,9 +116,15 @@ def objetivos(
     ]
 
 
-def datos_entrada(conn: psycopg.Connection, alias: str | None) -> DatosEntrada:
+def datos_entrada(conn: psycopg.Connection, alias: str | None, perfil: Perfil | None = None) -> DatosEntrada:
     if alias is None:
         raise ErrorUsuario("la búsqueda no tiene titular")
+    # Antes de abrir sesión: si el titular no sirve para el trámite (tipo de documento o un
+    # dato que falta, 0024), no se toca ICP (vigilar deja la búsqueda en pausa).
+    if perfil is not None:
+        faltan = titulares.faltan_para(conn, alias, perfil)
+        if faltan:
+            raise ErrorUsuario(f"el titular {alias} no sirve para {perfil.id}: " + "; ".join(faltan))
     t = titulares.descifrar(conn, config.clave_datos(), alias)
     codigo = titulares.codigo_pais(conn, t.nacionalidad)
     if codigo is None:
@@ -254,7 +260,7 @@ def ejecutar(
         estado.salida, estado.salida_desde = salida, salida_desde  # recién comprobada arriba
     if estado.sesion is None:
         perfil = perfiles.cargar(objetivo.perfil)
-        datos = None if hasta in PASOS_SIN_DATOS else datos_entrada(conn, objetivo.titular)
+        datos = None if hasta in PASOS_SIN_DATOS else datos_entrada(conn, objetivo.titular, perfil)
         if crear_sesion is not None:
             estado.sesion = crear_sesion(perfil, datos)
         else:

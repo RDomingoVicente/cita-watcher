@@ -81,11 +81,11 @@ def orden_titular_listar(_: argparse.Namespace) -> int:
         return 0
     print(
         _tabla(
-            ["alias", "nie", "nombre", "móvil", "email", "nacionalidad", "búsquedas"],
+            ["alias", "documento", "nombre", "móvil", "email", "nacionalidad", "búsquedas"],
             [
                 (
                     f.alias,
-                    f.nie_mascara,
+                    f.nie_mascara if f.tipo_documento == "nie" else f"pasaporte {f.nie_mascara}",
                     f.nombre_mascara,
                     f.movil_mascara or "-",
                     f.email_mascara or "-",
@@ -451,7 +451,7 @@ def construir_parser() -> argparse.ArgumentParser:
     tit = sub.add_parser("titular", help="titulares (datos cifrados)").add_subparsers(
         dest="sub", required=True, metavar="<acción>"
     )
-    tit.add_parser("alta", help="pide alias, NIE, nombre y nacionalidad por consola").set_defaults(
+    tit.add_parser("alta", help="pide alias, documento (NIE o pasaporte), nombre y demás datos por consola").set_defaults(
         func=orden_titular_alta
     )
     tit.add_parser("listar", help="alias, NIE y nombre enmascarados").set_defaults(func=orden_titular_listar)

@@ -11,9 +11,11 @@
   <div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>Datos completos del cliente: no hagas capturas de esta pantalla. Al salir de ella vuelven a verse enmascarados.</p></div>
   {% endif %}
   <dl class="ficha relleno">
-    <div><dt class="k">NIE</dt><dd class="m">{% if completos %}{{ completos.nie }}{% else %}{{ c.nie }}{% endif %}</dd></div>
+    <div><dt class="k">Documento</dt><dd class="m">{% if c.tipo_documento == "pasaporte" %}Pasaporte{% else %}NIE{% endif %} {% if completos %}{{ completos.nie }}{% else %}{{ c.nie }}{% endif %}</dd></div>
     <div><dt class="k">Nombre</dt><dd>{% if completos %}{{ completos.nombre }}{% else %}{{ c.nombre }}{% endif %}</dd></div>
     <div><dt class="k">Nacionalidad</dt><dd>{{ c.nacionalidad }}{% if not c.nacionalidad_en_catalogo %} <span class="aviso">(no figura en ICP)</span>{% endif %}</dd></div>
+    <div><dt class="k">Año de nacimiento</dt><dd class="m">{% if completos %}{{ completos.anno_nacimiento|default:"—" }}{% elif c.con_anno_nacimiento %}guardado (oculto){% else %}—{% endif %}</dd></div>
+    <div><dt class="k">Caducidad de la tarjeta</dt><dd class="m">{% if completos %}{% if completos.caducidad_tarjeta %}{{ completos.caducidad_tarjeta|date:"d/m/Y" }}{% else %}—{% endif %}{% elif c.con_caducidad_tarjeta %}guardada (oculta){% else %}—{% endif %}</dd></div>
     <div><dt class="k">Móvil</dt><dd class="m">{% if completos %}{{ completos.movil|default:"—" }}{% else %}{{ c.movil|default:"—" }}{% endif %}</dd></div>
     <div><dt class="k">Correo</dt><dd class="m">{% if completos %}{{ completos.email|default:"—" }}{% else %}{{ c.email|default:"—" }}{% endif %}</dd></div>
     <div><dt class="k">Consentimiento</dt><dd class="m">{% if c.consentimiento %}{{ c.consentimiento|date:"d/m/Y" }}{% else %}<span class="aviso">sin fecha (alta anterior a la 2c)</span>{% endif %}</dd></div>

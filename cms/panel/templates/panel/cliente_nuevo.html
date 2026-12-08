@@ -31,9 +31,12 @@
         <p>{% if general %}{{ general }}{% else %}Revisa estos campos:{% endif %}</p>
         {% if errores %}<ul class="lista-errores">
           {% if errores.alias %}<li><a href="#alias">Alias: {{ errores.alias }}</a></li>{% endif %}
-          {% if errores.nie %}<li><a href="#nie">NIE: {{ errores.nie }}</a></li>{% endif %}
+          {% if errores.tipo_documento %}<li><a href="#tipo_documento">Tipo de documento: {{ errores.tipo_documento }}</a></li>{% endif %}
+          {% if errores.nie %}<li><a href="#nie">Documento: {{ errores.nie }}</a></li>{% endif %}
           {% if errores.nombre %}<li><a href="#nombre">Nombre: {{ errores.nombre }}</a></li>{% endif %}
           {% if errores.nacionalidad %}<li><a href="#nacionalidad">Nacionalidad: {{ errores.nacionalidad }}</a></li>{% endif %}
+          {% if errores.anno_nacimiento %}<li><a href="#anno_nacimiento">Año de nacimiento: {{ errores.anno_nacimiento }}</a></li>{% endif %}
+          {% if errores.caducidad_tarjeta %}<li><a href="#caducidad_tarjeta">Caducidad de la tarjeta: {{ errores.caducidad_tarjeta }}</a></li>{% endif %}
           {% if errores.movil %}<li><a href="#movil">Móvil: {{ errores.movil }}</a></li>{% endif %}
           {% if errores.email %}<li><a href="#email">Correo: {{ errores.email }}</a></li>{% endif %}
           {% if errores.consentimiento %}<li><a href="#consentimiento">Consentimiento: {{ errores.consentimiento }}</a></li>{% endif %}
@@ -49,11 +52,23 @@
       {% if errores.alias %}<p class="error-campo" id="error-alias">{{ errores.alias }}</p>{% endif %}
       <p class="k" id="ayuda-alias">Propuesto: el siguiente número de expediente. Aparece en logs y avisos, así que nunca lleva parte del NIE ni del nombre; al cliente lo encuentras buscando por su nombre o su NIE.</p>
     </div>
-    <div class="campo">
-      <label for="nie" class="k">NIE</label>
-      <input id="nie" name="nie" class="inp medio m" value="{{ valores.nie }}" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters"
-             {% if errores.nie %}aria-invalid="true" aria-describedby="error-nie"{% endif %}>
-      {% if errores.nie %}<p class="error-campo" id="error-nie">{{ errores.nie }}</p>{% endif %}
+    <div class="horas">
+      <div class="campo">
+        <label for="tipo_documento" class="k">Documento</label>
+        <select id="tipo_documento" name="tipo_documento" class="inp medio"
+                aria-describedby="ayuda-tipo{% if errores.tipo_documento %} error-tipo_documento{% endif %}"{% if errores.tipo_documento %} aria-invalid="true"{% endif %}>
+          <option value="nie"{% if valores.tipo_documento != "pasaporte" %} selected{% endif %}>NIE</option>
+          <option value="pasaporte"{% if valores.tipo_documento == "pasaporte" %} selected{% endif %}>Pasaporte</option>
+        </select>
+        {% if errores.tipo_documento %}<p class="error-campo" id="error-tipo_documento">{{ errores.tipo_documento }}</p>{% endif %}
+        <p class="k" id="ayuda-tipo">Pasaporte para la asignación de NIE (quien aún no lo tiene).</p>
+      </div>
+      <div class="campo">
+        <label for="nie" class="k">Número del documento</label>
+        <input id="nie" name="nie" class="inp medio m" value="{{ valores.nie }}" maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters"
+               {% if errores.nie %}aria-invalid="true" aria-describedby="error-nie"{% endif %}>
+        {% if errores.nie %}<p class="error-campo" id="error-nie">{{ errores.nie }}</p>{% endif %}
+      </div>
     </div>
     <div class="campo">
       <label for="nombre" class="k">Nombre y apellidos</label>
@@ -69,6 +84,22 @@
       <datalist id="paises">{% for p in paises %}<option value="{{ p }}">{% endfor %}</datalist>
       {% if errores.nacionalidad %}<p class="error-campo" id="error-nacionalidad">{{ errores.nacionalidad }}</p>{% endif %}
       <p class="k" id="ayuda-nacionalidad">Escribe y elige de la lista: es el desplegable de ICP ({{ paises|length }} países).</p>
+    </div>
+    <div class="horas">
+      <div class="campo">
+        <label for="anno_nacimiento" class="k">Año de nacimiento{% if actual %} <span class="m tenue">(ahora {{ actual.anno }})</span>{% endif %}</label>
+        <input id="anno_nacimiento" name="anno_nacimiento" inputmode="numeric" class="inp medio m" value="{{ valores.anno_nacimiento }}" maxlength="4" autocomplete="off"
+               aria-describedby="ayuda-anno{% if errores.anno_nacimiento %} error-anno_nacimiento{% endif %}"{% if errores.anno_nacimiento %} aria-invalid="true"{% endif %}>
+        {% if errores.anno_nacimiento %}<p class="error-campo" id="error-anno_nacimiento">{{ errores.anno_nacimiento }}</p>{% endif %}
+        <p class="k" id="ayuda-anno">aaaa. Solo lo piden algunos trámites (asignación de NIE, regreso).</p>
+      </div>
+      <div class="campo">
+        <label for="caducidad_tarjeta" class="k">Caducidad de la tarjeta{% if actual %} <span class="m tenue">(ahora {{ actual.caducidad }})</span>{% endif %}</label>
+        <input id="caducidad_tarjeta" name="caducidad_tarjeta" type="date" class="inp medio" value="{{ valores.caducidad_tarjeta }}"
+               aria-describedby="ayuda-caducidad{% if errores.caducidad_tarjeta %} error-caducidad_tarjeta{% endif %}"{% if errores.caducidad_tarjeta %} aria-invalid="true"{% endif %}>
+        {% if errores.caducidad_tarjeta %}<p class="error-campo" id="error-caducidad_tarjeta">{{ errores.caducidad_tarjeta }}</p>{% endif %}
+        <p class="k" id="ayuda-caducidad">De la tarjeta actual. Solo la pide el regreso.</p>
+      </div>
     </div>
     <div class="horas">
       <div class="campo">
@@ -100,7 +131,7 @@
 </form>
 {% endif %}
 <div class="banners">
-  <div class="banner info">{% icono "info" 16 %}<p>Todos los campos son obligatorios. El NIE, el nombre, el móvil y el correo se guardan cifrados; nada de esto queda en la sesión ni en los logs.</p></div>
+  <div class="banner info">{% icono "info" 16 %}<p>Todos los campos son obligatorios salvo el año de nacimiento y la caducidad de la tarjeta, que solo piden algunos trámites. El documento, el nombre, esas dos fechas, el móvil y el correo se guardan cifrados; nada de esto queda en la sesión ni en los logs.</p></div>
 </div>
 </div>
 {% endblock %}
