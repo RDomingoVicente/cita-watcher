@@ -38,7 +38,7 @@ Con ACL, el `chown` no basta y el UID 10001 no puede escribir. ntfy no arrancaba
 «unable to open database file: no such file or directory» (30/11/2026).
 
 En cada directorio que monta un contenedor que corre como 10001 (`certs`, `cache` y
-`lib` de ntfy; `certs`, `citas` y `capturas` del motor), se quitan las ACL y se dejan
+`lib` de ntfy; `certs`, `citas`, `capturas` y `logs` del motor), se quitan las ACL y se dejan
 permisos Unix normales:
 
 ```sh
@@ -193,10 +193,10 @@ Después:
 ```sh
 cp .env.example .env && chmod 600 .env       # y rellenar (ver abajo)
 chmod +x cita
-mkdir -p pgdata copias citas capturas
-synoacltool -del citas; synoacltool -del capturas   # sección «ACL de DSM»
-chown 10001:10001 citas capturas
-chmod 0700 citas && chmod 0750 capturas      # citas: justificantes con datos personales
+mkdir -p pgdata copias citas capturas logs
+synoacltool -del citas; synoacltool -del capturas; synoacltool -del logs   # sección «ACL de DSM»
+chown 10001:10001 citas capturas logs
+chmod 0700 citas && chmod 0750 capturas logs # citas: justificantes con datos personales
 # certs/: sección «Certificado de Tailscale»
 docker compose pull
 docker compose up -d db
@@ -370,6 +370,10 @@ docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WH
   dice «no puede leer el justificante de la carpeta …»: revisar dueño y permisos, nunca
   abrir `citas/` a otros usuarios.
 - `capturas/`: el HTML ofuscado de las páginas inesperadas (sin NIE ni nombre).
+- `logs/` (v0.4.0): logs del motor en JSON por líneas, un fichero por día de Madrid
+  (`AAAA-MM-DD.jsonl`), sin datos personales. `vigilar` borra los de más de
+  `logs.retencion_dias` días (30). Si el directorio no existe o no es del 10001, el motor
+  sigue (solo por stderr) y lo dice una vez en `docker compose logs watcher`.
 - `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados**. La clave
   (`CITA_CLAVE_DATOS`) no debe viajar con ellos.
 
@@ -409,6 +413,8 @@ imagen»):
 
 ```sh
 # .env (una sola vez): COMPOSE_PROFILES=cms y las variables del CMS
+# logs/ (una sola vez, v0.4.0): logs JSON del motor, que el CMS lee (pestaña Logs)
+mkdir -p logs && synoacltool -del logs; chown 10001:10001 logs && chmod 0750 logs
 ./actualizar v0.4.0      # copia, pull de las dos, migrar (0013–0016, login de cita_cms) y migrar --cms, up -d
 ```
 
@@ -463,13 +469,13 @@ claves nuevas, `NOVNC_BIND` con la IP de Tailscale del HP y `PG_PORT=5436`.
 ```sh
 cd deploy
 C="docker compose --env-file .env.local -f compose.yaml -f compose.local.yaml"
-mkdir -p citas capturas
+mkdir -p citas capturas logs
 $C build watcher
 $C up -d db
 $C run --rm watcher python -m cita_watcher migrar
 $C up -d watcher
 # Docker rootless: tu usuario es root dentro, y 10001 no puede escribir en los volúmenes
-docker exec -u 0 cita-watcher sh -c 'chown 10001:10001 /citas /capturas && chmod 0700 /citas'
+docker exec -u 0 cita-watcher sh -c 'chown 10001:10001 /citas /capturas /logs && chmod 0700 /citas'
 $C down            # al terminar (la base queda en el volumen pgdata-local)
 ```
 

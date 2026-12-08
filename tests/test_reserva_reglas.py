@@ -108,6 +108,7 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "sesion.repetir_sin_aceptar": False,
         "reserva.relevo_max_s": 1800,
         "sesion.nueva_min_s": 600,
+        "logs.retencion_dias": 30,
     }
     base.update(cambios)
     return base
@@ -135,6 +136,8 @@ def test_parametros_de_reserva() -> None:
         ("reserva.captcha_min_caracteres", 2.5, "entero"),
         ("reserva.relevo_max_s", 30, "≥ 60"),  # 0014
         ("sesion.nueva_min_s", 59, "≥ 60"),  # 0015
+        ("logs.retencion_dias", 0, "≥ 1"),  # 0022
+        ("logs.retencion_dias", 7.5, "entero"),
         ("intervalo.minimo_s", 19, "≥ 20"),  # suelo duro, también al cargar (01/12/2026)
     ],
 )

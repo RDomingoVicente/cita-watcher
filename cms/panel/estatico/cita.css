@@ -293,3 +293,27 @@ table.eventos tr.grave td:first-child { box-shadow: inset 3px 0 0 var(--error); 
   .minutos-dia { width: auto; text-align: left; }
   .pestanas a, .pestanas span { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* --- Logs del motor (§6.10, fase 2d-3b) ------------------------------------------------------ */
+.filtros-logs { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; margin: 0 0 14px; }
+.filtros-logs .campo { flex: 0 1 170px; min-width: 0; }
+.filtros-logs .texto-logs { flex: 1 1 220px; }
+.acciones-logs { display: flex; gap: 10px; align-items: center; height: 40px; }
+.directo { display: flex; gap: 10px; align-items: center; }
+.directo[hidden] { display: none; }
+.estado-directo { font-size: 12px; color: var(--ok); }
+table.logs td { vertical-align: top; }
+table.logs td.mensaje { white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+table.logs td.nivel { font-size: 12px; }
+table.logs tr.nivel-warning td { background: var(--aviso-fondo); }
+table.logs tr.nivel-warning td.nivel { color: var(--aviso); }
+table.logs tr.nivel-error td, table.logs tr.nivel-critical td { background: var(--error-fondo); }
+table.logs tr.nivel-error td.nivel, table.logs tr.nivel-critical td.nivel { color: var(--error); }
+table.logs tr.nivel-debug td.nivel { color: var(--texto-4); }
+table.logs tr.nueva td:first-child { box-shadow: inset 3px 0 0 var(--acento-barra); }
+table.logs details pre { margin: 6px 0 0; white-space: pre-wrap; color: var(--texto-3); }
+.descargas-logs { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-top: 14px; font-size: 13px; }
+@media (max-width: 899px) {
+  .filtros-logs .campo { flex: 1 1 45%; }
+  .acciones-logs { height: 48px; }
+}

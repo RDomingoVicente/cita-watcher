@@ -223,7 +223,7 @@ def orden_probar(args: argparse.Namespace) -> int:
         if hasta_breaker is not None:
             raise ErrorUsuario(f"breaker abierto hasta {local(hasta_breaker)}: no se toca ICP")
         estado = recorrido.EstadoBusqueda()
-        with sesion_icp.Motor(headless=args.headless) as motor:
+        with sesion_icp.Motor(headless=args.headless) as motor, logs.en_busqueda(encontrados[0].nombre):
             try:
                 c = recorrido.ejecutar(
                     conn, encontrados[0], estado, params, abrir_contexto=motor.contexto,
@@ -400,7 +400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = construir_parser().parse_args(argv)
     # Las órdenes interactivas no necesitan los INFO en el terminal: su rastro queda
     # en busqueda_evento.
-    logs.configurar(logging.INFO if args.orden in ("migrar", "vigilar", "probar") else logging.WARNING)
+    logs.configurar(logging.INFO if args.orden in ("migrar", "vigilar", "probar") else logging.WARNING, orden=args.orden)
     try:
         return args.func(args)
     except (ErrorUsuario, ErrorConfiguracion, ErrorMigracion) as exc:

@@ -1,16 +1,179 @@
-"""Logging a stderr (supervisord lo reenvía a los logs del contenedor).
+"""Logging del motor.
+
+- A stderr, siempre (supervisord lo reenvía a los logs del contenedor).
+- Con `CITA_LOGS_DIR` (fase 2d-3b): además en JSON por líneas, un fichero por día de
+  Madrid (`AAAA-MM-DD.jsonl`), que el CMS lee en solo lectura (pestaña Logs de Actividad).
+  Cada línea: `t` (UTC, ms), `nivel`, `componente` (el logger sin `cita_watcher.`),
+  `orden` (vigilar, probar…), `busqueda` (si la hay, por contextvar) y `mensaje`; con una
+  excepción, `traza`. `vigilar` borra los ficheros de más de `logs.retencion_dias` días
+  (0022) al arrancar, al releer los parámetros y al cambiar de día.
 
 Regla: en los logs, una búsqueda se identifica por su nombre o por el alias de su
-titular; nunca aparecen el NIE ni el nombre.
+titular; nunca aparecen el NIE ni el nombre. Un fallo al escribir el fichero no para
+nada: se dice una vez por stderr y sigue el log de stderr.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from cita_watcher.tiempo import MADRID
 
 FORMATO = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+PATRON_FICHERO = re.compile(r"^(\d{4}-\d{2}-\d{2})\.jsonl$")
+MAX_TRAZA = 8000  # caracteres de la traza de una excepción en una línea
+MAX_MENSAJE = 4000
+
+_busqueda: ContextVar[str | None] = ContextVar("busqueda", default=None)
 
 
-def configurar(nivel: int = logging.INFO) -> None:
+@contextmanager
+def en_busqueda(nombre: str) -> Iterator[None]:
+    """Las líneas escritas dentro llevan `busqueda` = nombre (nunca datos personales)."""
+    marca = _busqueda.set(nombre)
+    try:
+        yield
+    finally:
+        _busqueda.reset(marca)
+
+
+def directorio() -> Path | None:
+    valor = os.environ.get("CITA_LOGS_DIR", "").strip()
+    return Path(valor) if valor else None
+
+
+def fichero_del_dia(base: Path, dia: date) -> Path:
+    return base / f"{dia.isoformat()}.jsonl"
+
+
+def componente(nombre_logger: str) -> str:
+    if nombre_logger == "cita_watcher":
+        return "cli"
+    return nombre_logger.removeprefix("cita_watcher.")
+
+
+def purgar(base: Path, hoy: date, dias: int) -> list[str]:
+    """Borra los ficheros de días anteriores a hoy − `dias`. Devuelve los borrados."""
+    limite = hoy - timedelta(days=dias)
+    borrados = []
+    for f in sorted(base.iterdir()):
+        m = PATRON_FICHERO.match(f.name)
+        if not m:
+            continue
+        try:
+            dia = date.fromisoformat(m.group(1))
+        except ValueError:
+            continue
+        if dia < limite:
+            f.unlink(missing_ok=True)
+            borrados.append(f.name)
+    return borrados
+
+
+class ArchivoJson(logging.Handler):
+    """Una línea JSON por registro, con un único write en O_APPEND: `vigilar` y un `probar`
+    lanzado a la vez escriben en el mismo fichero sin mezclar líneas."""
+
+    def __init__(self, base: Path, orden: str | None = None) -> None:
+        super().__init__()
+        self.base = base
+        self.orden = orden
+        self.retencion_dias: int | None = None
+        self._dia: date | None = None
+        self._fd: int | None = None
+        self._fallo_dicho = False
+        base.mkdir(mode=0o750, parents=True, exist_ok=True)
+
+    def linea(self, record: logging.LogRecord) -> dict[str, object]:
+        instante = datetime.fromtimestamp(record.created, UTC)
+        datos: dict[str, object] = {
+            "t": instante.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "nivel": record.levelname,
+            "componente": componente(record.name),
+        }
+        if self.orden:
+            datos["orden"] = self.orden
+        if (b := _busqueda.get()) is not None:
+            datos["busqueda"] = b
+        datos["mensaje"] = record.getMessage()[:MAX_MENSAJE]
+        if record.exc_info:
+            datos["traza"] = logging.Formatter().formatException(record.exc_info)[-MAX_TRAZA:]
+        return datos
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            dia = datetime.fromtimestamp(record.created, UTC).astimezone(MADRID).date()
+            if dia != self._dia or self._fd is None:
+                self._abrir(dia)
+            texto = json.dumps(self.linea(record), ensure_ascii=False) + "\n"
+            os.write(self._fd, texto.encode("utf-8"))  # type: ignore[arg-type]
+        except Exception as exc:  # noqa: BLE001 - el log nunca para el motor
+            self._fallo(exc)
+
+    def _abrir(self, dia: date) -> None:
+        self._cerrar_fd()
+        self._fd = os.open(fichero_del_dia(self.base, dia), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+        cambio = self._dia is not None
+        self._dia = dia
+        if cambio and self.retencion_dias is not None:
+            self._purgar()
+
+    def fijar_retencion(self, dias: int) -> None:
+        self.retencion_dias = dias
+        self._purgar()
+
+    def _purgar(self) -> None:
+        if self.retencion_dias is None:
+            return
+        hoy = self._dia or datetime.now(MADRID).date()
+        try:
+            purgar(self.base, hoy, self.retencion_dias)
+        except OSError as exc:
+            self._fallo(exc)
+
+    def _fallo(self, exc: Exception) -> None:
+        if not self._fallo_dicho:
+            self._fallo_dicho = True
+            print(f"logs: no se puede escribir en {self.base} ({type(exc).__name__}); sigo solo por stderr",
+                  file=sys.stderr)
+
+    def _cerrar_fd(self) -> None:
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+
+    def close(self) -> None:
+        self._cerrar_fd()
+        super().close()
+
+
+def configurar(nivel: int = logging.INFO, orden: str | None = None) -> None:
     logging.basicConfig(level=nivel, format=FORMATO, stream=sys.stderr, force=True)
+    base = directorio()
+    if base is None:
+        return
+    try:
+        manejador = ArchivoJson(base, orden)
+    except OSError as exc:
+        print(f"logs: no se puede usar CITA_LOGS_DIR ({type(exc).__name__}); sigo solo por stderr", file=sys.stderr)
+        return
+    logging.getLogger().addHandler(manejador)
+
+
+def fijar_retencion(dias: int) -> None:
+    """La pone `vigilar` (parámetro `logs.retencion_dias`) y purga ya lo viejo."""
+    for h in logging.getLogger().handlers:
+        if isinstance(h, ArchivoJson):
+            h.fijar_retencion(dias)

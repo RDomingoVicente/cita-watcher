@@ -258,11 +258,20 @@ interesan por ahora (el visor solo enseña los del motor); retención de logs, 3
   filtro por tipo y por origen (motor, CLI, CMS), periodo y paginación. «Pide atención»
   (también el contador de la barra lateral) suma los avisos no entregados en 24 h. Los
   eventos de clientes no salen aquí (ya están en su ficha).
-- **2d-3b, Logs (pendiente).** El motor escribe JSON por líneas en `CITA_LOGS_DIR` (un
-  fichero por día de Madrid; componente por logger; búsqueda por contextvar; retención
-  `logs.retencion_dias` = 30); `./logs:/logs` en el compose. CMS: `/actividad/logs` con
-  filtros sin JavaScript, en directo por SSE (JS pequeño, `Last-Event-ID` = posición) y
-  descarga `.log` o `.jsonl.gz`.
+- **2d-3b, Logs (hecha el 08/12/2026, tests en verde).** Motor (`logs.py`): con
+  `CITA_LOGS_DIR`, además de stderr, JSON por líneas en un fichero por día de Madrid
+  (`AAAA-MM-DD.jsonl`; `t` en UTC, `nivel`, `componente` = logger sin `cita_watcher.`,
+  `orden`, `busqueda` por contextvar en `vigilar` y `probar`, `mensaje` y `traza`), un
+  único `write` con O_APPEND por línea; un fallo al escribir no para nada. Motor 0022:
+  `logs.retencion_dias` = 30; `vigilar` borra lo más viejo al arrancar, al releer
+  parámetros y al cambiar de día. Compose: `./logs:/logs` (CMS en solo lectura). CMS:
+  `/actividad/logs` con el día, nivel mínimo, componente, búsqueda y texto (GET, sin
+  JavaScript; un texto que parece NIE, DNI, móvil o correo no se busca ni vuelve a la
+  página), lo más reciente arriba y paginado; en directo por SSE (`logs.js`, pausa con
+  «N nuevas»; id = posición en el fichero, `Last-Event-ID` al reconectar; conexiones de
+  5 min); descarga de lo filtrado (última hora, el día o 7 días) en `.log` o `.jsonl.gz`.
+  Sin rango libre en la descarga (los 7 días cubren el caso). En local:
+  `herramientas/cms.sh ejemplos` y `cms.sh linea`.
 
 - Citas e intentos de reserva (6.7) y pantalla de la cita (6.8): justificantes en PNG,
   PDF bajo demanda, anulación registrada a mano, asistencia marcada a mano.

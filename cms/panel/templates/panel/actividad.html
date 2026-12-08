@@ -4,7 +4,7 @@
 {% block contenido %}
 <nav class="pestanas" aria-label="Actividad del sistema">
   <a class="on" aria-current="page" href="{% url 'panel:actividad' %}">Resumen</a>
-  <span class="apagado" title="Llega en la fase 2d-3b">Logs <span class="m tenue">2d-3b</span></span>
+  <a href="{% url 'panel:actividad_logs' %}">Logs</a>
 </nav>
 
 <div class="resumen indicadores">

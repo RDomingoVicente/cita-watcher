@@ -22,7 +22,7 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import avisos, breaker, db, planificador, recorrido
+from cita_watcher import avisos, breaker, db, logs, planificador, recorrido
 from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
@@ -84,7 +84,8 @@ def _ciclo(
         elif est.en_manos_desde is None:
             est.en_manos_desde = ahora
         elif bid in objetivos and (ahora - est.en_manos_desde).total_seconds() >= params.reserva_relevo_max_s:
-            recorrido.liberar(conn, objetivos[bid], est, params.reserva_relevo_max_s, notificar)
+            with logs.en_busqueda(objetivos[bid].nombre):
+                recorrido.liberar(conn, objetivos[bid], est, params.reserva_relevo_max_s, notificar)
             liberadas = True
     if liberadas:
         return TRAS_CONSULTA_S, False
@@ -130,7 +131,8 @@ def _ciclo(
 
     log.debug("franja %s: consulta de %s", franja.nombre, objetivos[bid].nombre)
     try:
-        ejecutor(conn, objetivos[bid], estados[bid], params)
+        with logs.en_busqueda(objetivos[bid].nombre):
+            ejecutor(conn, objetivos[bid], estados[bid], params)
     except intervalo.IntervaloNoCumplido as exc:
         return min(max(exc.restante.total_seconds(), 1.0), LATIDO_S), False
     except (ErrorUsuario, ErrorConfiguracion) as exc:
@@ -159,6 +161,7 @@ def ejecutar(
     db.comprobar_migraciones(conn)
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
     params = parametros.cargar(conn)
+    logs.fijar_retencion(params.logs_retencion_dias)  # 0022; sin CITA_LOGS_DIR no hace nada
     log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
     log.info("plan inicial: %s", describir_plan(conn))
 
@@ -186,6 +189,7 @@ def ejecutar(
             if recibido:
                 recibidos += 1
                 params = parametros.cargar(conn)
+                logs.fijar_retencion(params.logs_retencion_dias)
                 for est in estados.values():
                     est.pausada = False
                 log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn))

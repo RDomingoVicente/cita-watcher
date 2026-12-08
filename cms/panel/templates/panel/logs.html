@@ -1,0 +1,90 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Logs del motor{% endblock %}
+{% block contenido %}
+<nav class="pestanas" aria-label="Actividad del sistema">
+  <a href="{% url 'panel:actividad' %}">Resumen</a>
+  <a class="on" aria-current="page" href="{% url 'panel:actividad_logs' %}">Logs</a>
+</nav>
+
+{% if not hay_directorio %}
+<div class="banner aviso">{% icono "aviso" 16 %}<p>El CMS no ve el directorio de logs del motor (<span class="m">CITA_LOGS_DIR</span>). En el NAS es <span class="m">logs/</span> del stack, montado en solo lectura.</p></div>
+{% endif %}
+{% if descartado %}
+<div class="banner info">{% icono "info" 16 %}<p>El texto buscado parece un dato personal y no se ha buscado: los logs del motor nunca los llevan.</p></div>
+{% endif %}
+{% if recortado %}
+<div class="banner aviso">{% icono "aviso" 16 %}<p>El fichero de este día es muy grande: solo se ven sus últimas líneas. Descárgalo para verlo entero.</p></div>
+{% endif %}
+
+<section class="pn" aria-labelledby="titulo-logs">
+  <div class="ph">
+    <h2 id="titulo-logs" class="pt">Logs del motor <span class="m tenue">· {{ dia|date:"D d/m/Y"|lower }} · {{ total_dia|miles }} línea{{ total_dia|pluralize:"s" }}</span></h2>
+    {% if url_directo %}
+    <div class="directo" id="directo" data-url="{% url 'panel:actividad_logs_directo' %}{{ url_directo }}" hidden>
+      <span class="m estado-directo" id="estado-directo" aria-live="polite">En directo</span>
+      <button type="button" class="mod" id="pausar-directo">Pausar</button>
+    </div>
+    <noscript><span class="k">sin JavaScript: recarga para ver las nuevas</span></noscript>
+    {% else %}
+    <span class="k">{% if dia != hoy %}día cerrado{% else %}en directo solo en la primera página{% endif %}</span>
+    {% endif %}
+  </div>
+  <div class="relleno">
+    <form method="get" class="filtros-logs" role="search" autocomplete="off">
+      <div class="campo"><label for="f-dia" class="k">Día</label>
+        <select id="f-dia" name="dia" class="inp">
+          {% for d in dias %}<option value="{{ d|date:'Y-m-d' }}"{% if d == dia %} selected{% endif %}>{{ d|date:"D d/m"|lower }}{% if d == hoy %} · hoy{% endif %}</option>{% endfor %}
+        </select></div>
+      <div class="campo"><label for="f-nivel" class="k">Nivel mínimo</label>
+        <select id="f-nivel" name="nivel" class="inp">
+          {% for n, e in niveles %}<option value="{{ n }}"{% if n == filtro.nivel %} selected{% endif %}>{{ e }}</option>{% endfor %}
+        </select></div>
+      <div class="campo"><label for="f-componente" class="k">Componente</label>
+        <select id="f-componente" name="componente" class="inp">
+          <option value="">Todos</option>
+          {% for c in componentes %}<option value="{{ c }}"{% if c == filtro.componente %} selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select></div>
+      <div class="campo"><label for="f-busqueda" class="k">Búsqueda</label>
+        <select id="f-busqueda" name="busqueda" class="inp">
+          <option value="">Todas</option>
+          {% for b in busquedas %}<option value="{{ b }}"{% if b == filtro.busqueda %} selected{% endif %}>{{ b }}</option>{% endfor %}
+        </select></div>
+      <div class="campo texto-logs"><label for="f-q" class="k">Texto</label>
+        <input id="f-q" name="q" class="inp" maxlength="100" value="{{ filtro.texto }}" spellcheck="false" autocapitalize="off"></div>
+      <div class="acciones-logs">
+        <button type="submit" class="mod">Filtrar</button>
+        {% if con_filtros %}<a class="lk" href="{{ sin_filtros }}">Quitar filtros</a>{% endif %}
+      </div>
+    </form>
+
+    <div class="tabla-desplazable">
+    <table class="logs tarjetas">
+      <thead><tr><th scope="col">Hora</th><th scope="col">Nivel</th><th scope="col">Componente</th><th scope="col">Búsqueda</th><th scope="col">Mensaje</th></tr></thead>
+      <tbody id="lineas-logs">
+        {% for ln in lineas %}
+        <tr class="nivel-{{ ln.nivel|lower }}{% if ln.grave %} grave{% endif %}">
+          <td class="m fecha" data-etiqueta="Hora">{{ ln.instante|date:"H:i:s" }}</td>
+          <td class="m nivel" data-etiqueta="Nivel">{{ ln.nivel }}</td>
+          <td class="m" data-etiqueta="Componente">{{ ln.componente }}{% if ln.orden and ln.orden != "vigilar" %} <span class="tenue">({{ ln.orden }})</span>{% endif %}</td>
+          <td class="m" data-etiqueta="Búsqueda">{{ ln.busqueda|default:"—" }}</td>
+          <td class="m mensaje" data-etiqueta="Mensaje">{{ ln.mensaje }}{% if ln.traza %}<details><summary>traza</summary><pre>{{ ln.traza }}</pre></details>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr class="sin-lineas"><td colspan="5" class="vacio">{% if con_filtros %}Ninguna línea con estos filtros.{% else %}Ninguna línea este día.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="pie-tabla">{% include "panel/_paginacion.html" with p=paginacion %}</div>
+
+    <div class="descargas-logs">
+      <span class="k">Descargar lo filtrado</span>
+      {% for d in descargas %}
+      <span class="m">{{ d.etiqueta }}:{% for e in d.enlaces %} <a class="lk" href="{% url 'panel:actividad_logs_descargar' %}{{ e.url }}" download>.{{ e.formato }}</a>{% endfor %}</span>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% if url_directo %}<script src="{% url 'estatico' 'logs.js' %}?v={{ version_estaticos }}" defer></script>{% endif %}
+{% endblock %}

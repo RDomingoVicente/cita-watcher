@@ -3,7 +3,7 @@
 
 - /actividad: pestaña Resumen (2d-3a). Indicadores, breaker de 7 días y eventos
   unificados con filtros por tipo y origen, periodo y paginación. Solo lectura.
-- Pestaña Logs: llega en la 2d-3b (logs JSON del motor en el volumen `logs/`).
+- Pestaña Logs (2d-3b): vistas_logs.py (logs JSON del motor en el volumen `logs/`).
 """
 
 from __future__ import annotations

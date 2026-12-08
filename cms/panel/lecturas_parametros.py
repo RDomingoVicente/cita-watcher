@@ -64,10 +64,11 @@ GRUPOS = (
         ("reserva.captcha_quieto_s", "el CAPTCHA debe estar quieto esto antes de pulsar «Siguiente»"),
         ("reserva.captcha_min_caracteres", "caracteres mínimos del CAPTCHA escrito"),
     )),
-    ("Avisos y catálogo", (
+    ("Avisos, catálogo y logs", (
         ("avisos.recordatorio_s", "un problema que sigue se recuerda cada tanto"),
         ("catalogo.espera_s", "crawler del catálogo: espera entre provincias"),
         ("catalogo.pausa_rechazo_s", "crawler del catálogo: pausa tras un WAF_RECHAZO"),
+        ("logs.retencion_dias", "días que se guardan los logs del motor (vigilar borra los más viejos)"),
     )),
 )
 DESCRIPCION = {n: d for _, filas in GRUPOS for n, d in filas} | {

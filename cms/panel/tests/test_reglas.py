@@ -29,13 +29,22 @@ class Reglas(SimpleTestCase):
                 self.assertIsNone(escritura.search(fichero.read_text(encoding="utf-8")))
 
     def test_plantillas_sin_recursos_externos_ni_estilos_ni_scripts_en_linea(self) -> None:
-        """CSP default-src 'self': nada de fuera, ningún style= ni <script> (2a no lleva JS)."""
+        """CSP default-src 'self': nada de fuera, ningún style= ni script en línea. Desde la
+        2d-3b (logs en directo) se admite `<script src>` a un .js de estatico/, vacío."""
+        externo = re.compile(r"""<script src="\{% url 'estatico' '[\w-]+\.js' %\}\?v=\{\{ version_estaticos \}\}" defer></script>""")
         for plantilla in PLANTILLAS:
             texto = plantilla.read_text(encoding="utf-8")
             with self.subTest(plantilla=plantilla.name):
                 self.assertNotRegex(texto, r"(src|href)=\"(https?:)?//")
                 self.assertNotRegex(texto, r"\sstyle=")
-                self.assertNotRegex(texto, r"<script|<style|\son[a-z]+=")
+                self.assertNotRegex(externo.sub("", texto), r"<script|<style|\son[a-z]+=")
+
+    def test_scripts_sin_recursos_externos_ni_html_ni_eval(self) -> None:
+        """Los .js de estatico/: nada de fuera y nada que convierta texto en HTML o código."""
+        for js in (PANEL / "estatico").glob("*.js"):
+            with self.subTest(js=js.name):
+                self.assertNotRegex(js.read_text(encoding="utf-8"),
+                                    r"https?://|innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function")
 
     def test_hojas_de_estilo_sin_recursos_externos(self) -> None:
         for hoja in (PANEL / "estatico").glob("*.css"):

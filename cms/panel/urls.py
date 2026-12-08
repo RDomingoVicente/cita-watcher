@@ -1,6 +1,6 @@
 from django.urls import path
 
-from panel import vistas, vistas_actividad, vistas_citas, vistas_parametros
+from panel import vistas, vistas_actividad, vistas_citas, vistas_logs, vistas_parametros
 
 app_name = "panel"
 urlpatterns = [
@@ -31,4 +31,7 @@ urlpatterns = [
     path("parametros/<str:nombre>", vistas_parametros.parametro, name="parametro"),
     # Fase 2d-3: actividad del sistema.
     path("actividad", vistas_actividad.actividad, name="actividad"),
+    path("actividad/logs", vistas_logs.logs, name="actividad_logs"),
+    path("actividad/logs/directo", vistas_logs.directo, name="actividad_logs_directo"),
+    path("actividad/logs/descargar", vistas_logs.descargar, name="actividad_logs_descargar"),
 ]

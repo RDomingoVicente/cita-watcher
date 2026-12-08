@@ -38,6 +38,9 @@ PANTALLAS = [
     "/parametros/intervalo.minimo_s", f"/parametros/{datos.NIE}",
     "/actividad", f"/actividad?tipo={datos.NIE}&origen={datos.MOVIL}&e_pag={datos.EMAIL}",
     f"/actividad?periodo=rango&desde={datos.NIE}&hasta=2026-12-01",
+    "/actividad/logs", f"/actividad/logs?q={datos.NIE}", f"/actividad/logs?q={datos.EMAIL}&dia={datos.NIE}",
+    f"/actividad/logs?q={datos.MOVIL}&componente={datos.NOMBRE}&busqueda={datos.EMAIL}&nivel={datos.NIE}",
+    f"/actividad/logs/descargar?q={datos.NIE}&rango={datos.MOVIL}&formato={datos.EMAIL}",
 ]
 POSTS = [
     ("/busquedas/nueva", {"cliente": datos.ALIAS, "perfil": "burgos-huella-tie", "nombre": "Mal Nombre"}),

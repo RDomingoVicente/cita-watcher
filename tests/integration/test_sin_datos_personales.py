@@ -11,6 +11,7 @@ import logging
 import re
 import threading
 import time
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -56,8 +57,11 @@ def comprobar_limpio(texto: str, donde: str) -> None:
 
 
 def test_flujo_completo_sin_datos_personales(
-    conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    # Logs JSON (fase 2d-3b): cada orden de la CLI los escribe aquí; se comprueban al final.
+    monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(
         "builtins.input",
         respuestas("tf", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
@@ -126,6 +130,13 @@ def test_flujo_completo_sin_datos_personales(
     assert "vigilar: consultas a ICP" in salida_err and "1 activa(s): huella-burgos-tf" in salida_err
     comprobar_limpio(salida_out, "stdout")
     comprobar_limpio(salida_err, "stderr/logs")
+    ficheros = list((tmp_path / "logs").glob("*.jsonl"))
+    assert ficheros, "no se escribieron logs JSON"
+    json_logs = "".join(f.read_text(encoding="utf-8") for f in ficheros)
+    assert "plan inicial" in json_logs
+    comprobar_limpio(json_logs, "logs JSON")
+    monkeypatch.delenv("CITA_LOGS_DIR")
+    logs.configurar()  # suelta el fichero antes de que se borre tmp_path
 
     # Ninguna columna de ninguna tabla contiene los datos en claro (titular ya borrado,
     # pero se comprueba igual todo el esquema).
