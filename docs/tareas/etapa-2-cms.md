@@ -345,7 +345,27 @@ Entregas:
     `herramientas/catalogo.sh reconocer PROVINCIA ALIAS`.
   - Orden de las pruebas reales (el usuario, una sesión cada vez, con el NAS parado):
     los cinco trámites en Burgos; `--provincia Madrid` (captura de su citar) y huellas en
-    Madrid; el resto en Madrid; Barcelona. Nada verificado contra ICP real todavía.
+    Madrid; el resto en Madrid; Barcelona.
+  - **Reconocimiento en Burgos (08/12/2026, ICP real): los cinco llegan a acEntrada.**
+    acInfo tiene dos variantes:
+    - con Cl@ve: huellas, certificado UE y regreso;
+    - sin Cl@ve: recogida de TIE y asignación de NIE, solo input#btnEntrar «Entrar».
+
+    El clasificador las acepta por el título (fixture 03b-acInfo-sin-clave.html).
+    Formulario de acEntrada por trámite:
+
+    | Trámite | Documento | Nacionalidad | Otros campos |
+    |---|---|---|---|
+    | huellas | NIE | sí | — |
+    | recogida-tie | NIE | no | — |
+    | asignacion-nie | NIE, DNI o pasaporte | sí | año de nacimiento |
+    | certificado-ue | NIE, DNI o pasaporte | no | — |
+    | regreso | NIE o pasaporte | no | año de nacimiento, fecha de caducidad de la tarjeta |
+
+    El flujo de hoy solo rellena el de huellas (NIE, nombre y nacionalidad obligatoria): en
+    los otros cuatro para en acEntrada sin escribir nada. Campos por trámite y datos
+    nuevos del titular (año de nacimiento, caducidad de la tarjeta): pendiente de decisión
+    del usuario.
 - **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
   provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
   previa. CMS 0006.

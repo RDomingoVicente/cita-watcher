@@ -30,6 +30,11 @@ PREVIA_FALLIDA = "PREVIA_FALLIDA"
 DESCONOCIDO = "DESCONOCIDO"
 
 TITULO_OPCIONES = "Opciones de la cita"
+# acInfo. Dos variantes, verificadas contra ICP real (Burgos, 08/12/2026): con Cl@ve
+# (huellas, certificado UE, regreso: div#btnAccesoClave y div#btnEntrar) y sin Cl@ve
+# (recogida de TIE, asignación de NIE: solo input#btnEntrar «Entrar»). Las dos envían
+# forms[0] a acEntrada.
+TITULO_INFO = "Informacion de la provincia y trámite"
 PATRON_SIN_CITA = re.compile(r"no hay citas disponibles", re.IGNORECASE)
 PATRON_RECHAZO_WAF = re.compile(r"The requested URL was rejected", re.IGNORECASE)
 # Límite de peticiones (HTTP 429), visto el 29/11/2026 en el crawler del catálogo: «Too Many
@@ -69,7 +74,7 @@ def identificar(p: Pagina) -> str | None:
     """Qué página de la lista es, por sus marcas (verificadas con las fixtures)."""
     if "txtIdCitado" in p.elementos:
         return "acEntrada"
-    if "btnEntrar" in p.elementos and "btnAccesoClave" in p.elementos:
+    if "btnEntrar" in p.elementos and ("btnAccesoClave" in p.elementos or p.titulo == TITULO_INFO):
         return "acInfo"
     if "prov_selecc" in p.elementos and "sede" in p.desplegables:
         return "citar"

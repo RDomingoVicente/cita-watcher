@@ -106,6 +106,17 @@ def test_captcha_visible(widget: str) -> None:
     assert c.clasificar(analizar(html), "acEntrada").estado == c.CAPTCHA
 
 
+def test_acinfo_sin_clave() -> None:
+    """Variante real sin Cl@ve (recogida de TIE, 08/12/2026): solo «Entrar»."""
+    p = analizar(leer("acInfo_sin_clave"))
+    assert "btnAccesoClave" not in p.elementos and p.elementos["btnEntrar"]["_tag"] == "input"
+    assert c.identificar(p) == "acInfo"
+    assert c.clasificar(p, "acInfo").estado is None
+    # Un «btnEntrar» suelto con otro título no basta.
+    otra = analizar(leer("acInfo_sin_clave").replace(c.TITULO_INFO, "Otra cosa"))
+    assert c.identificar(otra) is None
+
+
 def test_caducado_en_acinfo_no_es_sesion_caducada() -> None:
     html = leer("acInfo")
     assert "caducado" in html

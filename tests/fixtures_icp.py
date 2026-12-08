@@ -10,6 +10,9 @@ FICHEROS = {
     "index.html": "01-index.html",
     "citar": "02-citar.html",
     "acInfo": "03-acInfo.html",
+    # acInfo real sin Cl@ve (recogida de TIE en Burgos, 08/12/2026, reconocimiento 2e-2):
+    # solo input#btnEntrar «Entrar»; también la de asignación de NIE.
+    "acInfo_sin_clave": "03b-acInfo-sin-clave.html",
     "acEntrada": "04-acEntrada.html",
     "acValidarEntrada": "05-acValidarEntrada.html",
     "acCitar": "06-acCitar-sin-cita.html",

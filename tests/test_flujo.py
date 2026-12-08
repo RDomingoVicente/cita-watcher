@@ -150,6 +150,15 @@ def test_hasta_acentrada_carga_el_formulario_sin_escribir_nada(banco: Banco) -> 
     assert "txtIdCitado" in r.html["acEntrada"]
 
 
+def test_acinfo_sin_clave_llega_a_acentrada(banco: Banco) -> None:
+    """Recogida de TIE y asignación de NIE (08/12/2026): acInfo solo con «Entrar»."""
+    servidor = Servidor()
+    servidor.paginas["acInfo"] = lambda: leer("acInfo_sin_clave")
+    r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada")
+    assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
+    assert servidor.documentos() == SECUENCIA[:4] and not c.violaciones
+
+
 MADRID = dataclasses.replace(PERFIL, id="madrid-huella", provincia="Madrid")
 
 
