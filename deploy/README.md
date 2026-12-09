@@ -99,12 +99,12 @@ deploy_ct /volume1/docker/cita-watcher/certs cita-watcher \
 ```
 
 - **ntfy** se reinicia sin más: tarda un segundo y la caché de mensajes se conserva.
-- **El CMS** (`cita-cms`, 8424; etapa 2) se reinicia sin más: no lleva reservas. Al
-  desplegarlo se añade al script:
-  ```sh
-  deploy_ct /volume1/docker/cita-watcher/certs cita-cms
-  ```
-  y su comprobación, `cita-cms:8000`.
+- **El CMS** (`cita-cms`, 8424; etapa 2) se reinicia sin más: no lleva reservas. Comparte
+  `certs/` con el watcher, así que **un `deploy_ct` propio no serviría**: la línea del
+  watcher ya deja el certificado nuevo en la carpeta y `deploy_ct` solo actúa si cambia.
+  El script guarda la huella antes de la línea del watcher y, si ha cambiado, hace
+  `docker restart cita-cms`; su comprobación final es `ct:cita-cms:8000` (nas-scripts,
+  05fe457, 09/12/2026).
 - **El watcher no se reinicia nunca.** Un `docker restart` pararía `vigilar` y cortaría una
   reserva en curso, quizá con la persona escribiendo el CAPTCHA. Solo websockify (noVNC,
   8423) usa el certificado y no lo recarga solo, así que se reinicia únicamente ese
@@ -273,7 +273,7 @@ del 02/12/2026):
 
 ```sh
 # Completo: motor y CMS (recrea los dos: reinicia vigilar). Para cambios del motor.
-./actualizar v0.4.0      # fija WATCHER_TAG (y CMS_TAG, si el CMS está activado) y actualiza
+./actualizar v0.4.2      # fija WATCHER_TAG (y CMS_TAG, si el CMS está activado) y actualiza
 ./actualizar             # igual, con las versiones del .env
 
 # Solo el CMS: recrea solo el contenedor cms; vigilar no se entera.
@@ -286,8 +286,8 @@ del 02/12/2026):
   en el `.env` se rechazan, para que un `pull` nunca traiga un motor nuevo por sorpresa.
 - **Dos listas de migraciones**: las del motor (`db/migrations`) las aplica la imagen del
   motor (`migrar`); las del CMS (`db/migrations-cms`: solo permisos de `cita_cms` y el
-  esquema `cms`), la del CMS (`migrar --cms`, con el usuario dueño de la base). El motor
-  no mira la lista del CMS; el CMS exige las dos exactas.
+  esquema `cms`), la del CMS (función `migrar_cms` de `actualizar`, con el usuario dueño
+  de la base). El motor no mira la lista del CMS; el CMS exige las dos exactas.
 - **Si el CMS nuevo necesita un cambio del motor** (una migración del motor que la base no
   tiene), `./actualizar cms` para antes de recrear nada, deja el `.env` como estaba y pide
   el modo completo.
@@ -296,6 +296,22 @@ del 02/12/2026):
 - Con `latest` para el CMS, comprobar antes en Harbor que `latest` ya apunta a la versión
   nueva (el CI publica cada tag `v*` también como `latest`). La versión que corre no se ve
   en el `.env`: `./actualizar` la muestra al final.
+
+**Migraciones del CMS a mano.** Lo que hace `migrar_cms`, por si hay que lanzarlo suelto
+(desde `/volume1/docker/cita-watcher`, como root). Con `db.migrar` directamente: `python
+-m cita_watcher migrar --cms` **no funciona con la imagen del CMS**, porque la CLI del motor
+importa Playwright y esa imagen no lo lleva (09/12/2026, primer despliegue del CMS: el
+motor quedó migrado y el CMS no arrancaba hasta lanzar esto).
+
+```sh
+env -i PATH="$PATH" HOME=/root \
+  PGUSER="$(sed -n 's/^POSTGRES_USER=//p' .env | tail -n1 | grep . || echo cita)" \
+  PGPASSWORD="$(sed -n 's/^POSTGRES_PASSWORD=//p' .env | tail -n1)" \
+  docker compose run --rm --no-deps -T -e PGUSER -e PGPASSWORD cms python -c '
+from cita_watcher import db
+with db.conectar() as c: print("migraciones del CMS:", db.migrar(c, pista=db.CMS))'
+docker restart cita-cms
+```
 
 **Ojo con las variables del shell.** Docker Compose da prioridad a las variables del shell
 sobre el `.env`. Si en la sesión se lanzó `set -a; . ./.env`, un cambio posterior en el
@@ -386,10 +402,10 @@ consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo esc
 
 ## CMS (etapa 2, servicio `cms`)
 
-**Aún no desplegado** (decisión del 01/12/2026: después del 08/12, criterio 2 del 1e,
-junto con la v0.4.0 del motor). El CMS va en el mismo stack que el motor
+**Desplegado el 09/12/2026 con la v0.4.2** (la v0.4.0 y la v0.4.1 no pasaron el CI y no
+se desplegaron). El CMS va en el mismo stack que el motor
 (`deploy/compose.yaml`, contenedor `cita-cms`), con su propia imagen `cita/cms`. La
-primera vez van juntos (v0.4.0: las migraciones 0013–0016 son del motor); después, los
+primera vez van juntos (las migraciones 0013–0024 son del motor); después, los
 cambios solo del CMS se despliegan con `./actualizar cms`, sin reiniciar `vigilar`.
 
 El CMS nunca habla con ICP: lee la base con el rol `cita_cms` y escribe con las mismas
@@ -404,22 +420,25 @@ El servicio va en el perfil `cms` de compose: mientras el `.env` no tenga
 `./actualizar cms`, solo el CMS (sección «Actualizar la imagen»).
 
 Variables nuevas del `.env` (explicadas en `.env.example`): `CMS_TAG` (la fija
-`./actualizar`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`,
+`./actualizar`), `CITA_CMS_PASSWORD` (login del rol, que da `migrar`), `CMS_SECRET_KEY`
+(las dos, aleatorias: `openssl rand -hex 32` y `openssl rand -hex 48`),
 `CMS_USUARIO` y `CMS_PASSWORD` (el único usuario; `preparar` la fija en cada arranque).
 Opcionales: `CMS_BIND`, `CMS_PUERTO` (8424) y `CMS_HOSTS`.
 
-Al desplegarlo (con la copia de seguridad y sin reserva en curso, como en «Actualizar la
-imagen»):
+Primer despliegue (con la copia de seguridad y sin reserva en curso, como en «Actualizar
+la imagen»). Antes, copiar al NAS el `compose.yaml` y el `actualizar` del repositorio: no
+van en las imágenes.
 
 ```sh
 # .env (una sola vez): COMPOSE_PROFILES=cms y las variables del CMS
-# logs/ (una sola vez, v0.4.0): logs JSON del motor, que el CMS lee (pestaña Logs)
+# logs/ (una sola vez): logs JSON del motor, que el CMS lee (pestaña Logs)
 mkdir -p logs && synoacltool -del logs; chown 10001:10001 logs && chmod 0750 logs
-./actualizar v0.4.0      # copia, pull de las dos, migrar (0013–0016, login de cita_cms) y migrar --cms, up -d
+./actualizar v0.4.2      # copia, pull de las dos, migrar (login de cita_cms), migraciones del CMS, up -d
 ```
 
-Después: `https://rdv-nas.tail1aac93.ts.net:8424/` desde un equipo del tailnet, y añadir
-`cita-cms` a `renew-ts-cert.sh` (sección «Renovación»). Para cambiar la contraseña del
+Después: `https://rdv-nas.tail1aac93.ts.net:8424/` desde un equipo del tailnet, y el
+reinicio de `cita-cms` en `renew-ts-cert.sh` (sección «Renovación»: no con un `deploy_ct`
+propio). Para cambiar la contraseña del
 usuario: editar `CMS_PASSWORD` y `docker compose up -d cms`.
 
 ## Arranque del NAS: Docker antes que Tailscale

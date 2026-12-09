@@ -51,7 +51,7 @@ class Pista:
 MOTOR = Pista("motor", "schema_migrations", "MIGRATIONS_DIR", "db/migrations",
               "docker compose run --rm watcher python -m cita_watcher migrar")
 CMS = Pista("cms", "schema_migrations_cms", "MIGRATIONS_CMS_DIR", "db/migrations-cms",
-            "./actualizar cms <versión> (python -m cita_watcher migrar --cms)")
+            "./actualizar cms <versión> (a mano: deploy/README.md, «Migraciones del CMS a mano»)")
 
 
 def directorio_migraciones(pista: Pista = MOTOR) -> Path:

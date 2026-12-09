@@ -10,7 +10,7 @@
 #   ./actualizar cms            solo CMS, con el CMS_TAG del .env
 #
 # Dos listas de migraciones (02/12/2026): las del motor (db/migrations) las aplica la
-# imagen del motor; las del CMS (db/migrations-cms), la del CMS con `migrar --cms`, que
+# imagen del motor; las del CMS (db/migrations-cms), la del CMS (migrar_cms, abajo), que
 # antes exige que el motor de la base sea exactamente el que espera ese CMS. Si no lo es
 # (el CMS nuevo necesita un cambio del motor), el modo «solo CMS» para sin recrear nada,
 # deja el .env como estaba y pide el modo completo.
@@ -52,11 +52,16 @@ copia_base() {
 }
 # Migraciones del CMS con la imagen del CMS y el usuario dueño de la base (el único que
 # puede dar permisos); la contraseña va por el entorno, no en la línea de órdenes.
+# Con db.migrar directamente y no con `python -m cita_watcher migrar --cms`: la CLI del
+# motor importa Playwright, que la imagen del CMS no lleva (falló así en el NAS, 09/12/2026).
 migrar_cms() {
     env -i PATH="$PATH" HOME="${HOME:-/root}" \
         PGUSER="$(valor POSTGRES_USER | grep . || echo cita)" PGPASSWORD="$(valor POSTGRES_PASSWORD)" \
-        docker compose run --rm --no-deps -T -e PGUSER -e PGPASSWORD cms \
-        python -m cita_watcher migrar --cms
+        docker compose run --rm --no-deps -T -e PGUSER -e PGPASSWORD cms python -c '
+from cita_watcher import db
+with db.conectar() as c:
+    hechas = db.migrar(c, pista=db.CMS)
+print("migraciones del CMS aplicadas: " + (", ".join(hechas) or "ninguna (al día)"))'
 }
 version_corriendo() {
     docker exec "$1" python -c 'import cita_watcher; print(cita_watcher.__version__)' 2>/dev/null || echo "?"
