@@ -1,4 +1,5 @@
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -165,6 +166,23 @@ def test_cita_cms_permisos_justos(conn: psycopg.Connection) -> None:
     assert conn.execute("SELECT has_schema_privilege('cita_ro', 'cms', 'USAGE')").fetchone() == (False,)
 
 
+# Lo que db/migrations-cms/0006_titular_datos_tramite.sql deja leer a cita_cms: busquedas.alta
+# lo necesita desde la 2e-2 (titulares.faltan_para solo mira si hay valor, sin descifrar).
+COLUMNAS_CMS_0006 = "tipo_documento, anno_nacimiento_cif, caducidad_tarjeta_cif"
+
+
+@pytest.fixture
+def lectura_cms_0006(conn: psycopg.Connection) -> Iterator[None]:
+    """El permiso de lectura de la 0006 del CMS, solo durante el test: la base compartida
+    lleva únicamente la lista del motor (test_cita_cms_permisos_justos la mira sola)."""
+    conn.execute(f"GRANT SELECT ({COLUMNAS_CMS_0006}) ON titular TO cita_cms")
+    try:
+        yield
+    finally:
+        conn.execute(f"REVOKE SELECT ({COLUMNAS_CMS_0006}) ON titular FROM cita_cms")
+
+
+@pytest.mark.usefixtures("lectura_cms_0006")
 def test_cita_cms_con_login_usa_las_funciones_de_datos(conn: psycopg.Connection, entorno: str) -> None:
     """Con su propio login, el CMS da de alta, activa y pausa (datos/), y no ve datos cifrados."""
     alta_titular(conn, "cms-tf")
