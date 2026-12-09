@@ -432,6 +432,25 @@ def test_asignacion_nie_con_pasaporte_y_anno(banco: Banco, caplog: pytest.LogCap
     _sin_datos_nuevos(servidor, r, caplog.text + (r.mensaje or "") + repr(r.detalle))
 
 
+# La barra de cookies (fija abajo) estirada a toda la ventana: tapa «Pasaporte» siempre, sea
+# cual sea el tamaño de pantalla que sortea el navegador. En el CI del 09/12/2026 la tapaba
+# solo con algunos tamaños y el test anterior fallaba a veces.
+BARRA_QUE_TAPA = "<style>#cookie-law-info-bar{top:0!important;bottom:0!important}</style></head>"
+
+
+def test_acentrada_acepta_las_cookies_antes_de_marcar_el_documento(
+    banco: Banco, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+    servidor = Servidor(titular=True)
+    servidor.paginas["acEntrada"] = lambda: leer("acEntrada_asignacion_nie").replace("</head>", BARRA_QUE_TAPA, 1)
+    datos = DatosEntrada(PASAPORTE, NOMBRE, "348", "MARRUECOS", anno_nacimiento=ANNO)
+    r, _ = banco.recorrer(servidor, datos=datos, perfil=ASIGNACION)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert "acEntrada: barra de cookies aceptada" in caplog.text
+    assert cuerpo(servidor, "/acValidarEntrada")["rdbTipoDoc"] == ["PASAPORTE"]
+
+
 def test_regreso_con_anno_y_caducidad(banco: Banco, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     servidor = Servidor(titular=True)

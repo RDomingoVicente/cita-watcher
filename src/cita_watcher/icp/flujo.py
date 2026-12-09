@@ -333,6 +333,11 @@ class Recorrido:
                 if valor is None:
                     raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"el titular no tiene {texto}")
                 rellenar.append((id_campo, f"{valor:%d/%m/%Y}" if isinstance(valor, date) else str(valor)))
+        # La barra de cookies (fija abajo) puede tapar el tipo de documento o «Enviar»: según
+        # el tamaño de pantalla que sortea el navegador, tapaba «Pasaporte» (CI, 09/12/2026)
+        # o, con tres tipos de documento (certificado UE), el botón. Se acepta antes de tocar
+        # nada; «Acepto» no navega (icp/cookies.py). NO VERIFICADO en vigilancia.
+        cookies.aceptar(pagina, "acEntrada")
         pagina.check(f"#{id_opcion}")
         if not pagina.is_checked(f"#{id_opcion}"):
             raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo=f"la opción {valor_opcion} no quedó marcada")
@@ -347,9 +352,6 @@ class Recorrido:
             pais = pagina.eval_on_selector("#txtPaisNac", "e => [e.value, e.options[e.selectedIndex]?.text.trim()]")
             if tuple(pais) != (self.datos.codigo_pais, self.datos.nombre_pais):
                 raise _Parada(cl.DESCONOCIDO, "acEntrada", motivo="la nacionalidad no quedó seleccionada")
-        # La barra de cookies puede tapar «Enviar» (certificado UE: tres tipos de documento
-        # bajan el botón). «Acepto» no navega (icp/cookies.py). NO VERIFICADO en vigilancia.
-        cookies.aceptar(pagina, "acEntrada")
         self.cliente.pausa()
         p = self._navegar(pagina, lambda: pagina.click("#btnEnviar"), "acValidarEntrada")
         if self.hasta == "acValidarEntrada":
