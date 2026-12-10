@@ -12,12 +12,13 @@ Búsquedas:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import time
 
 import psycopg
 
-from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.datos import busquedas, catalogo, horarios, titulares
 from cita_watcher.datos.nie import letra_control, palabras_nombre
 
 CLAVE = "clave-ficticia-tests-cms-0123456789"
@@ -93,6 +94,7 @@ def crear(conn: psycopg.Connection) -> None:
     conn.execute("INSERT INTO icp_recorrido (inicio, origen, busqueda_id) "
                  "SELECT now() - interval '20 minutes', 'vigilar', id FROM busqueda WHERE nombre = %s", (ACTIVA,))
     crear_actividad(conn)
+    crear_catalogo(conn)
 
 
 # Avisos de ntfy (tabla aviso, 0021) y un problema resuelto, para «Actividad del sistema»
@@ -203,3 +205,41 @@ def crear_citas(conn: psycopg.Connection) -> list[str]:
         (f"/citas/{CARPETA_EJEMPLO}",),
     )
     return hechas
+
+
+# Catálogo de trámites (2e-3): un trozo del real, con los textos de los perfiles de perfiles/
+# salvo el regreso de Burgos (otro texto: «texto distinto» en la coherencia de perfiles).
+# Melilla: objetivo sin captura (pendiente); Ceuta: con fallo del crawler; Santa Cruz de
+# Tenerife, en /icpco (no admitida por la lista cerrada).
+POLICIA, EXTRANJERIA = "TRÁMITES POLICÍA NACIONAL", "TRÁMITES OFICINAS DE EXTRANJERÍA"
+HUELLAS = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"
+RECOGIDA = "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"
+REGRESO_OTRO_TEXTO = "POLICIA - AUTORIZACION DE REGRESO"
+CAPTURA = "2026-11-24T10:00:00+00:00"
+CATALOGO = {
+    "Burgos": {"p": 9, "base_path": "/icpplus", "capturado": CAPTURA, "fuente": "icp", "tramites": [
+        {"codigo": "4010", "grupo": POLICIA, "texto": HUELLAS},
+        {"codigo": "4036", "grupo": POLICIA, "texto": RECOGIDA},
+        {"codigo": "4031", "grupo": POLICIA, "texto": "POLICIA-ASIGNACIÓN DE NIE"},
+        {"codigo": "4038", "grupo": POLICIA, "texto": "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."},
+        {"codigo": "20", "grupo": POLICIA, "texto": REGRESO_OTRO_TEXTO},
+        {"codigo": "30", "grupo": EXTRANJERIA, "texto": "ACCESO A 1ª AUT. DE RESIDENCIA DE LARGA DURACIÓN"},
+    ]},
+    "Badajoz": {"p": 6, "base_path": "/icpplus", "capturado": CAPTURA, "fuente": "icp", "tramites": [
+        {"codigo": "4010", "grupo": POLICIA, "texto": HUELLAS},
+        {"codigo": "4036", "grupo": POLICIA, "texto": RECOGIDA},
+    ]},
+    "Santa Cruz de Tenerife": {"p": 38, "base_path": "/icpco", "capturado": CAPTURA, "fuente": "icp", "tramites": [
+        {"codigo": "4010", "grupo": POLICIA, "texto": HUELLAS},
+    ]},
+}
+SIN_CAPTURA = [{"nombre": "Melilla", "p": 52, "base_path": "/icpplus", "objetivo": True},
+               {"nombre": "Ceuta", "p": 51, "base_path": "/icpplus", "objetivo": True}]
+
+
+def crear_catalogo(conn: psycopg.Connection) -> None:
+    """Idempotente: importar no duplica y una captura igual no cambia nada."""
+    catalogo.guardar_provincias(conn, SIN_CAPTURA)
+    catalogo.importar(conn, catalogo.leer_json(json.dumps(CATALOGO)), aplicar=True)
+    if catalogo.provincia(conn, "Ceuta").fallo_estado is None:  # type: ignore[union-attr]
+        catalogo.apuntar_fallo(conn, "Ceuta", "ERROR_ICP", "citar", "Se ha producido un error en el sistema")

@@ -412,9 +412,33 @@ Entregas:
       nacionalidad y año) y `burgos-regreso` (20, NIE, nombre, año y caducidad); fixtures
       04d y 04e. NO VERIFICADO contra ICP real: de acEntrada en adelante y lo que hace el
       JS externo de ICP al marcar «Pasaporte» (`invisibleNieYDniYColegiado`).
-- **2e-3, CMS (pendiente).** §6.6: trámites (alias, códigos, cobertura por provincia),
-  provincias (capturadas, pendientes, fallidas, no admitidas) e importación con vista
-  previa. CMS 0007 (la 0006 la usa el paso 3a).
+- **2e-3, CMS (hecha el 09/12/2026, tests en verde el 10/12/2026).** Plan
+  aprobado el 09/12/2026 con cuatro decisiones del usuario: la maqueta §6.6 se adapta al
+  modelo de la 2e (alias por trámite que agrupa códigos; importación con el formato de
+  `tramites.json`); el objetivo del crawler se cambia también desde el CMS; el CMS compara
+  cada perfil TOML con el catálogo; y «Consultas (todas)» queda «pendiente», sin fase.
+  Sin cambios en el motor ni en ICP: se despliega con `./actualizar cms`, sin reiniciar
+  `vigilar`.
+  - CMS 0007: lectura del catálogo; importar (INSERT y UPDATE por columna en `provincia` y
+    `provincia_tramite`, nunca DELETE); alta de trámites e INSERT/DELETE en
+    `tramite_codigo` (cambiar los códigos los reescribe); UPDATE de `provincia.objetivo`.
+    Nunca renombrar ni borrar trámites ni escribir en `catalogo_rechazo`.
+  - Pantallas (sección «Trámites»): `/tramites` (trámites con códigos, provincias con
+    captura que lo tienen y búsquedas sin borrar cuyo perfil usa alguno de sus códigos;
+    debajo, la **coherencia de los perfiles**: el código y el texto de cada perfil frente a
+    la última captura de su provincia: coincide, texto distinto, otro grupo, ya no
+    aparece, no está, provincia sin captura o fuera del catálogo); `/tramites/<alias>`
+    (cobertura por provincia, primero las que no lo tienen, y cambio de códigos);
+    `/tramites/nuevo` (alias, nombre, grupo y códigos; «nuevo» e «importar» reservados);
+    `/tramites/importar` (sube `tramites.json`, hasta 2 MB; vista previa con nuevos,
+    cambiados, ausentes y provincias saltadas; «Aplicar» guarda el mismo contenido: su
+    huella queda en la sesión y, si no coincide, 409 sin escribir); `/provincias`
+    (filtros: capturadas, pendientes, con fallo, no admitidas; último rechazo del WAF) y
+    `/provincias/<nombre>` (desplegable con filtro por grupo y qué trámite usa cada código;
+    botón para que el crawler la recorra o no).
+  - Escrituras con `datos.catalogo` (`importar`, `alta_tramite`, `fijar_codigos`,
+    `fijar_objetivo`). Los enlaces de filtro solo llevan su propio parámetro (nada
+    desconocido de la URL vuelve a la página).
 
 ### 2f. Perfiles en la base
 

@@ -1,0 +1,55 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}{{ f.nombre }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:provincias' %}">‹ Provincias</a></p>
+
+<section class="pn" aria-labelledby="titulo-provincia">
+  <div class="ph"><h1 id="titulo-provincia" class="pt">{{ f.nombre }}</h1>
+    <span class="tag {{ acceso.1 }}">{{ acceso.0 }}</span></div>
+  <dl class="ficha relleno">
+    <div><dt class="k">Aplicación de ICP</dt><dd class="m">{{ f.base_path }} · p={{ f.p }}</dd></div>
+    <div><dt class="k">Captura</dt><dd class="m">{% if f.capturada %}{{ f.capturada|fecha_corta }}{% if f.fuente %} · {{ f.fuente }}{% endif %}{% else %}sin captura{% endif %}</dd></div>
+    <div><dt class="k">Trámites</dt><dd class="m">{{ f.tramites }}{% if f.ausentes %} · {{ f.ausentes }} ya no aparece{{ f.ausentes|pluralize:"n" }}{% endif %}</dd></div>
+    {% if f.fallo_estado %}<div><dt class="k">Último fallo del crawler</dt><dd><span class="tag waf m">{{ f.fallo_estado }}</span> <span class="m">{{ f.fallo_instante|fecha_corta }}{% if f.fallo_paso %} · {{ f.fallo_paso }}{% endif %}</span>{% if f.fallo_mensaje %}<span class="detalle-celda">{{ f.fallo_mensaje }}</span>{% endif %}</dd></div>{% endif %}
+  </dl>
+  <form method="post" action="{% url 'panel:provincia_objetivo' f.nombre %}" class="relleno-x relleno-pie">
+    {% csrf_token %}
+    <p class="sub">{% if f.objetivo %}El crawler la recorre{% else %}El crawler no la recorre{% endif %}{% if not f.vigilable %} (en tandas, solo las aplicaciones verificadas; esta, a mano con <span class="m">--provincia</span>){% endif %}.
+      <input type="hidden" name="objetivo" value="{% if f.objetivo %}no{% else %}si{% endif %}">
+      <button type="submit" class="mod">{% if f.objetivo %}Que no la recorra{% else %}Que la recorra{% endif %}</button></p>
+  </form>
+</section>
+
+<section class="pn" aria-labelledby="titulo-desplegable">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h2 id="titulo-desplegable" class="pt">Desplegable de trámites</h2>
+      {% include "panel/_filtros.html" with etiqueta="Filtrar por grupo" %}
+    </div>
+  </div>
+  {% if filas %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Código</th><th scope="col">Texto</th><th scope="col">Grupo</th><th scope="col">Trámite</th><th scope="col">Visto</th></tr></thead>
+    <tbody>
+      {% for d in filas %}
+      <tr>
+        <td class="m" data-etiqueta="Código">{{ d.codigo }}</td>
+        <td class="m" data-etiqueta="Texto">{{ d.texto }}{% if d.ausente %}<span class="detalle-celda aviso">ya no aparece</span>{% endif %}</td>
+        <td data-etiqueta="Grupo">{{ d.etiqueta_grupo|lower|capfirst }}</td>
+        <td data-etiqueta="Trámite">{% for a in d.alias %}<a class="lk m" href="{% url 'panel:tramite' a %}">{{ a }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">—</span>{% endfor %}</td>
+        <td class="m" data-etiqueta="Visto">{{ d.visto|fecha_corta }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif total %}
+  <p class="vacio">Ningún trámite de este grupo.</p>
+  {% else %}
+  <p class="vacio">Sin captura: el crawler aún no ha leído su desplegable.</p>
+  {% endif %}
+  <p class="k relleno-pie">El texto es el de esta provincia, carácter a carácter: es el que busca el motor en <span class="m">citar</span>.</p>
+</section>
+{% endblock %}

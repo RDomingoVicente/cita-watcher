@@ -1,0 +1,114 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Importar catálogo{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:tramites' %}">‹ Trámites</a></p>
+{% if previa %}
+<section class="pn" aria-labelledby="titulo-previa">
+  <div class="ph"><h1 id="titulo-previa" class="pt">Vista previa · <span class="m">{{ nombre_fichero }}</span></h1>
+    <span class="k m" title="Huella del contenido que se aplicará">{{ huella }}</span></div>
+  <dl class="ficha relleno">
+    <div><dt class="k">Provincias nuevas</dt><dd class="m">{{ previa.provincias_nuevas|length }}</dd></div>
+    <div><dt class="k">Provincias con otra aplicación o p</dt><dd class="m">{{ previa.provincias_cambiadas|length }}</dd></div>
+    <div><dt class="k">Trámites nuevos</dt><dd class="m">{{ nuevos.n }}</dd></div>
+    <div><dt class="k">Trámites cambiados</dt><dd class="m">{{ cambiados.n }}</dd></div>
+    <div><dt class="k">Ya no aparecen</dt><dd class="m">{{ ausentes.n }}</dd></div>
+    <div><dt class="k">Sin cambios</dt><dd class="m">{{ sin_cambios }}</dd></div>
+  </dl>
+  {% if previa.saltadas %}
+  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>Se saltan {{ previa.saltadas|length }} provincia{{ previa.saltadas|pluralize }}: {% for n, motivo in previa.saltadas %}{{ n }} ({{ motivo }}){% if not forloop.last %}; {% endif %}{% endfor %}.</p></div>
+  {% endif %}
+  {% if previa.provincias_cambiadas %}
+  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>Cambian de aplicación o de número: {% for n, cambio in previa.provincias_cambiadas %}{{ n }} ({{ cambio }}){% if not forloop.last %}; {% endif %}{% endfor %}.</p></div>
+  {% endif %}
+  {% if not previa.hay_cambios %}
+  <div class="banner info relleno-x">{% icono "info" 16 %}<p>El fichero no cambia nada del catálogo.</p></div>
+  {% endif %}
+</section>
+
+{% if cambiados.n %}
+<section class="pn" aria-labelledby="titulo-cambiados">
+  <div class="ph"><h2 id="titulo-cambiados" class="pt">Cambiados</h2><span class="k">revísalos: el motor elige por el texto</span></div>
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Provincia</th><th scope="col">Código</th><th scope="col">Antes</th><th scope="col">Ahora</th></tr></thead>
+    <tbody>
+      {% for c in cambiados.filas %}
+      <tr><td data-etiqueta="Provincia">{{ c.provincia }}</td><td class="m" data-etiqueta="Código">{{ c.codigo }}</td>
+        <td class="m" data-etiqueta="Antes">{{ c.antes }}</td><td class="m" data-etiqueta="Ahora">{{ c.texto }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if cambiados.mas %}<p class="k relleno-pie">Y {{ cambiados.mas }} más.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if ausentes.n %}
+<section class="pn" aria-labelledby="titulo-ausentes">
+  <div class="ph"><h2 id="titulo-ausentes" class="pt">Ya no aparecen</h2><span class="k">se marcan, no se borran</span></div>
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Provincia</th><th scope="col">Código</th><th scope="col">Texto</th></tr></thead>
+    <tbody>
+      {% for c in ausentes.filas %}
+      <tr><td data-etiqueta="Provincia">{{ c.provincia }}</td><td class="m" data-etiqueta="Código">{{ c.codigo }}</td><td class="m" data-etiqueta="Texto">{{ c.texto }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if ausentes.mas %}<p class="k relleno-pie">Y {{ ausentes.mas }} más.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if nuevos.n %}
+<section class="pn" aria-labelledby="titulo-nuevos">
+  <div class="ph"><h2 id="titulo-nuevos" class="pt">Nuevos</h2><span class="k m">{{ nuevos.n }}</span></div>
+  <details class="relleno mas">
+    <summary class="k">Ver la lista</summary>
+    <div class="tabla-desplazable">
+    <table class="tarjetas">
+      <thead><tr><th scope="col">Provincia</th><th scope="col">Código</th><th scope="col">Texto</th></tr></thead>
+      <tbody>
+        {% for c in nuevos.filas %}
+        <tr><td data-etiqueta="Provincia">{{ c.provincia }}</td><td class="m" data-etiqueta="Código">{{ c.codigo }}</td><td class="m" data-etiqueta="Texto">{{ c.texto }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if nuevos.mas %}<p class="k">Y {{ nuevos.mas }} más.</p>{% endif %}
+  </details>
+</section>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="pn">
+  {% csrf_token %}
+  <input type="hidden" name="paso" value="aplicar">
+  <input type="hidden" name="contenido" value="{{ contenido }}">
+  <div class="relleno"><p class="sub">Se guarda exactamente lo revisado arriba. Nunca se borra nada: lo que ya no aparece queda marcado.</p></div>
+  <div class="ph pie-formulario">
+    <a class="mod" href="{% url 'panel:catalogo_importar' %}">Otro fichero</a>
+    <button type="submit" class="btn boton-corto"{% if not previa.hay_cambios %} disabled{% endif %}>Aplicar</button>
+  </div>
+</form>
+{% else %}
+<div class="formulario-ancho">
+<form method="post" enctype="multipart/form-data" class="pn">
+  {% csrf_token %}
+  <input type="hidden" name="paso" value="previa">
+  <div class="ph"><h1 class="pt">Importar catálogo</h1></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    <div class="campo">
+      <label for="fichero" class="k">tramites.json</label>
+      <input id="fichero" name="fichero" type="file" accept=".json,application/json" class="inp" aria-describedby="ayuda-fichero">
+      <p class="k" id="ayuda-fichero">El que genera el crawler (<span class="m">herramientas/catalogo.sh exportar</span>), de {{ max_mb }} MB como mucho. Primero verás qué cambia; nada se guarda hasta «Aplicar».</p>
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <button type="submit" class="btn boton-corto">Ver la vista previa</button>
+  </div>
+</form>
+</div>
+{% endif %}
+{% endblock %}

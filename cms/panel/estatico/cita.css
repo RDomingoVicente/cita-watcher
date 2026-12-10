@@ -317,3 +317,6 @@ table.logs details pre { margin: 6px 0 0; white-space: pre-wrap; color: var(--te
   .filtros-logs .campo { flex: 1 1 45%; }
   .acciones-logs { height: 48px; }
 }
+
+/* Catálogo de trámites (2e-3): varios enlaces en la cabecera de un panel. */
+.fila-acciones { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: flex-end; }

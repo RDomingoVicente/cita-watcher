@@ -1,0 +1,59 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Trámite {{ c.tramite.alias }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:tramites' %}">‹ Trámites</a></p>
+
+<section class="pn" aria-labelledby="titulo-tramite">
+  <div class="ph"><h1 id="titulo-tramite" class="pt">Trámite <span class="m">{{ c.tramite.alias }}</span></h1>
+    <span class="k">{{ c.tramite.etiqueta_grupo|lower|capfirst }}</span></div>
+  <dl class="ficha relleno">
+    <div><dt class="k">Nombre</dt><dd>{{ c.tramite.nombre }}</dd></div>
+    <div><dt class="k">Códigos, por preferencia</dt><dd class="m">{{ c.tramite.codigos|join:" › " }}</dd></div>
+    <div><dt class="k">Provincias con el trámite</dt><dd class="m">{{ c.con_tramite }} de {{ c.filas|length }} capturadas</dd></div>
+    <div><dt class="k">Búsquedas</dt><dd>{% if c.tramite.busquedas %}<span class="m">{{ c.tramite.busquedas }}</span>{% else %}ninguna{% endif %}{% if c.tramite.perfiles %} <span class="k">· perfiles {{ c.tramite.perfiles|join:", " }}</span>{% endif %}</dd></div>
+  </dl>
+</section>
+
+<form method="post" class="pn" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h2 class="pt">Cambiar los códigos</h2></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    <div class="campo">
+      <label for="codigos" class="k">Códigos de ICP, del preferido al último</label>
+      <input id="codigos" name="codigos" class="inp m" value="{{ codigos }}" maxlength="200" autocomplete="off" spellcheck="false"
+             aria-describedby="ayuda-codigos"{% if error %} aria-invalid="true"{% endif %}>
+      <p class="k" id="ayuda-codigos">Separados por comas. Cada código tiene que estar en el desplegable de alguna provincia y ser del mismo grupo; en cada provincia se usa el primero que tenga. Los códigos de una provincia, en su página de <a class="lk" href="{% url 'panel:provincias' %}">Provincias</a>.</p>
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <button type="submit" class="btn boton-corto">Guardar códigos</button>
+  </div>
+</form>
+
+<section class="pn" aria-labelledby="titulo-cobertura">
+  <div class="ph"><h2 id="titulo-cobertura" class="pt">Cobertura por provincia</h2>
+    <span class="k">primero las que no lo tienen</span></div>
+  {% if c.filas %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Provincia</th><th scope="col">Acceso</th><th scope="col">Código</th><th scope="col">Texto en esa provincia</th></tr></thead>
+    <tbody>
+      {% for f in c.filas %}
+      <tr>
+        <td data-etiqueta="Provincia"><a class="lk" href="{% url 'panel:provincia' f.provincia %}">{{ f.provincia }}</a></td>
+        <td data-etiqueta="Acceso"><span class="tag {{ f.acceso.1 }}">{{ f.acceso.0 }}</span></td>
+        <td class="m" data-etiqueta="Código">{% if f.codigo %}{{ f.codigo }}{% if not f.preferido %}<span class="detalle-celda">no es el preferido</span>{% endif %}{% else %}<span class="aviso">no lo tiene</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Texto">{{ f.texto|default:"—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Ninguna provincia tiene captura todavía: importa el catálogo.</p>
+  {% endif %}
+  <p class="k relleno-pie">Solo las provincias con captura. «Acceso»: vigilancia (se puede vigilar), solo reconocimiento (crawler y reconocimiento, aún sin vigilar) o no admitida por la lista cerrada del motor.</p>
+</section>
+{% endblock %}

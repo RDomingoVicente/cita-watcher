@@ -1,0 +1,66 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Trámites{% endblock %}
+{% block contenido %}
+<section class="pn" aria-labelledby="titulo-tramites">
+  <div class="ph">
+    <h1 id="titulo-tramites" class="pt">Trámites</h1>
+    <div class="fila-acciones">
+      <a class="lk" href="{% url 'panel:provincias' %}">Provincias</a>
+      <a class="lk" href="{% url 'panel:catalogo_importar' %}">Importar catálogo</a>
+      <a class="lk" href="{% url 'panel:tramite_nuevo' %}">Nuevo trámite</a>
+    </div>
+  </div>
+  <p class="sub relleno-x">Cada trámite vale para todas las provincias y agrupa uno o varios códigos de ICP por orden de preferencia: en cada provincia se usa el primero que tenga, con el texto de esa provincia. {{ p.capturadas }} provincia{{ p.capturadas|pluralize }} con captura.</p>
+  {% if p.filas %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Trámite</th><th scope="col">Grupo</th><th scope="col">Códigos</th><th scope="col">Provincias</th><th scope="col">Búsquedas</th></tr></thead>
+    <tbody>
+      {% for t in p.filas %}
+      <tr>
+        <td data-etiqueta="Trámite"><a class="seleccionar" href="{% url 'panel:tramite' t.alias %}"><span class="nombre m">{{ t.alias }}</span><span class="detalle-celda">{{ t.nombre }}</span></a></td>
+        <td data-etiqueta="Grupo">{{ t.etiqueta_grupo|lower|capfirst }}</td>
+        <td class="m" data-etiqueta="Códigos">{{ t.codigos|join:" › " }}</td>
+        <td class="m" data-etiqueta="Provincias">{% if t.provincias %}{{ t.provincias }} de {{ p.capturadas }}{% else %}<span class="aviso">ninguna</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Búsquedas">{% if t.busquedas %}{{ t.busquedas }}{% else %}<span class="tenue">—</span>{% endif %}{% if t.perfiles %}<span class="detalle-celda">{{ t.perfiles|join:", " }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Todavía no hay trámites: da de alta el primero con «Nuevo trámite».</p>
+  {% endif %}
+  <p class="k relleno-pie">«Búsquedas»: las que no están borradas y usan un perfil con alguno de sus códigos. Hasta la fase 2f, las búsquedas se crean con los perfiles (TOML) y no con el trámite.</p>
+</section>
+
+<section class="pn" aria-labelledby="titulo-coherencia">
+  <div class="ph">
+    <h2 id="titulo-coherencia" class="pt">Perfiles frente al catálogo</h2>
+    <span class="k">{% if avisos %}<span class="aviso">{{ avisos }} por revisar</span>{% else %}todos coinciden{% endif %}</span>
+  </div>
+  <p class="sub relleno-x">El motor elige el trámite en <span class="m">citar</span> por el texto visible, carácter a carácter. Si el texto del perfil no es el de la última captura de su provincia, la búsqueda parará allí.</p>
+  {% if p.coherencia %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Perfil</th><th scope="col">Provincia</th><th scope="col">Código</th><th scope="col">Trámite</th><th scope="col">Estado</th></tr></thead>
+    <tbody>
+      {% for c in p.coherencia %}
+      <tr>
+        <td class="m" data-etiqueta="Perfil">{{ c.perfil }}</td>
+        <td data-etiqueta="Provincia"><a class="lk" href="{% url 'panel:provincia' c.provincia %}">{{ c.provincia }}</a></td>
+        <td class="m" data-etiqueta="Código">{{ c.codigo }}</td>
+        <td data-etiqueta="Trámite">{% if c.alias %}{% for a in c.alias %}<a class="lk m" href="{% url 'panel:tramite' a %}">{{ a }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}<span class="tenue">sin trámite con ese código</span>{% endif %}</td>
+        <td data-etiqueta="Estado"><span class="tag {{ c.clase }}">{{ c.etiqueta }}</span>{% if c.en_catalogo %}<span class="detalle-celda">perfil: <span class="m">{{ c.texto }}</span></span><span class="detalle-celda">ICP: <span class="m">{{ c.en_catalogo }}</span></span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">No hay perfiles válidos.</p>
+  {% endif %}
+  {% if p.perfiles_invalidos %}<p class="k relleno-pie aviso">Perfiles que no se pueden leer (no se usan): {{ p.perfiles_invalidos|join:", " }}.</p>{% endif %}
+</section>
+{% endblock %}

@@ -18,14 +18,14 @@ from panel.formato import hora_o_fecha
 
 log = logging.getLogger(__name__)
 
-# (clave, texto, ruta con nombre o None si aún no existe, fase en que llega)
+# (clave, texto, ruta con nombre o None si aún no existe, fase en que llega; None: pendiente)
 SECCIONES = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
     ("clientes", "Clientes", "panel:clientes", None),
-    ("tramites", "Trámites", None, "2e"),
+    ("tramites", "Trámites", "panel:tramites", None),
     ("citas", "Citas reservadas", "panel:citas", None),
     ("relevo", "Relevo", None, "2g"),
-    ("consultas", "Consultas (todas)", None, "2d"),
+    ("consultas", "Consultas (todas)", None, None),  # sin decidir (09/12/2026)
     ("actividad", "Actividad del sistema", "panel:actividad", None),
     ("parametros", "Parámetros", "panel:parametros", None),
     ("catalogo", "Catálogo y perfiles", None, "2f"),
@@ -33,7 +33,7 @@ SECCIONES = (
 NAV_MOVIL = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
     ("citas", "Citas", "panel:citas", None),
-    ("consultas", "Consultas", None, "2d"),
+    ("consultas", "Consultas", None, None),
     ("relevo", "Relevo", None, "2g"),
     ("parametros", "Ajustes", "panel:parametros", None),
 )

@@ -1,0 +1,41 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Nuevo trámite{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:tramites' %}">‹ Trámites</a></p>
+<div class="formulario-ancho">
+<form method="post" class="pn" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h1 class="pt">Nuevo trámite</h1></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    <div class="campo">
+      <label for="alias" class="k">Alias</label>
+      <input id="alias" name="alias" class="inp medio m" value="{{ v.alias }}" maxlength="40" autocomplete="off" spellcheck="false" autocapitalize="off"
+             aria-describedby="ayuda-alias">
+      <p class="k" id="ayuda-alias">Minúsculas, cifras y guiones (por ejemplo, <span class="m">renovacion-tie</span>). No se puede cambiar después.</p>
+    </div>
+    <div class="campo">
+      <label for="nombre" class="k">Nombre</label>
+      <input id="nombre" name="nombre" class="inp" value="{{ v.nombre }}" maxlength="100" autocomplete="off">
+    </div>
+    <div class="campo">
+      <label for="grupo" class="k">Grupo</label>
+      <select id="grupo" name="grupo" class="inp medio">
+        {% for clave, etiqueta in grupos %}<option value="{{ clave }}"{% if clave == v.grupo %} selected{% endif %}>{{ etiqueta|lower|capfirst }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="campo">
+      <label for="codigos" class="k">Códigos de ICP, del preferido al último</label>
+      <input id="codigos" name="codigos" class="inp m" value="{{ v.codigos }}" maxlength="200" autocomplete="off" spellcheck="false"
+             aria-describedby="ayuda-codigos">
+      <p class="k" id="ayuda-codigos">Separados por comas. Cada uno tiene que estar en el desplegable de alguna provincia y ser del grupo elegido: búscalos en <a class="lk" href="{% url 'panel:provincias' %}">Provincias</a>. Los textos los toma de cada provincia.</p>
+    </div>
+  </div>
+  <div class="ph pie-formulario">
+    <a class="mod" href="{% url 'panel:tramites' %}">Cancelar</a>
+    <button type="submit" class="btn boton-corto">Dar de alta</button>
+  </div>
+</form>
+</div>
+{% endblock %}

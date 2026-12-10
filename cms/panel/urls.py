@@ -1,6 +1,6 @@
 from django.urls import path
 
-from panel import vistas, vistas_actividad, vistas_citas, vistas_logs, vistas_parametros
+from panel import vistas, vistas_actividad, vistas_catalogo, vistas_citas, vistas_logs, vistas_parametros
 
 app_name = "panel"
 urlpatterns = [
@@ -34,4 +34,12 @@ urlpatterns = [
     path("actividad/logs", vistas_logs.logs, name="actividad_logs"),
     path("actividad/logs/directo", vistas_logs.directo, name="actividad_logs_directo"),
     path("actividad/logs/descargar", vistas_logs.descargar, name="actividad_logs_descargar"),
+    # Fase 2e-3: catálogo de trámites. «nuevo» e «importar», antes que el alias (reservados).
+    path("tramites", vistas_catalogo.tramites, name="tramites"),
+    path("tramites/nuevo", vistas_catalogo.tramite_nuevo, name="tramite_nuevo"),
+    path("tramites/importar", vistas_catalogo.importar, name="catalogo_importar"),
+    path("tramites/<slug:alias>", vistas_catalogo.tramite, name="tramite"),
+    path("provincias", vistas_catalogo.provincias, name="provincias"),
+    path("provincias/<str:nombre>", vistas_catalogo.provincia, name="provincia"),
+    path("provincias/<str:nombre>/objetivo", vistas_catalogo.provincia_objetivo, name="provincia_objetivo"),
 ]

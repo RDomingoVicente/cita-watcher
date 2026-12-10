@@ -200,14 +200,23 @@ PARADA «sin cerrar» (a decidir en la 2d).
 
 ### 6.6 Trámites
 
-- Importar JSON (`[{codigo, grupo, texto}]`) con vista previa por código: NUEVO /
-  CAMBIADO (pide confirmar) / SIN CAMBIOS. Nunca borra: lo ausente se marca «no visto
-  en la última importación».
-- Alta manual: código, alias, grupo, texto (debe coincidir carácter a carácter con
-  ICP; el motor elige por texto visible).
-- Catálogo: alias, código, texto · grupo, nº de búsquedas, Modificar. Filtros por
-  grupo y «Sin alias» (alias editable en la fila). **Sin alias no se puede usar en
-  una búsqueda.**
+Adaptada al modelo de la 2e el 09/12/2026 (decisión del usuario al aprobar la 2e-3): el
+alias es del trámite, vale para todas las provincias y agrupa códigos por orden de
+preferencia; el texto lo pone cada provincia. Lo de antes (un alias por código, importar
+`[{codigo, grupo, texto}]`, alta con el texto) queda sustituido por esto:
+
+- Trámites: alias y nombre, grupo, códigos por preferencia («4031 › 4096»), provincias con
+  captura que lo tienen («2 de 3») y búsquedas. Debajo, los perfiles frente al catálogo
+  (coincide / texto distinto / ya no aparece / no está / provincia sin captura).
+- Un trámite: ficha, cambio de códigos (separados por comas, validados contra el
+  catálogo y el grupo) y cobertura por provincia (acceso, código usado y su texto;
+  primero las que no lo tienen).
+- Alta: alias, nombre, grupo y códigos. El texto no se escribe: sale de cada provincia.
+- Importar `tramites.json` con vista previa: provincias nuevas, trámites NUEVOS,
+  CAMBIADOS (antes y ahora) y que ya no aparecen; provincias saltadas por tener una captura
+  más reciente; «Aplicar» guarda lo revisado. Nunca borra: lo ausente queda marcado.
+- Provincias: filtros Capturadas · Pendientes · Con fallo · No admitidas; por provincia, su
+  desplegable (filtro por grupo) y si el crawler la recorre.
 
 ### 6.7 Citas e intentos de reserva
 

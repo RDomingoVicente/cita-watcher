@@ -16,7 +16,7 @@
       {% if s.url %}
         <a href="{{ s.url }}" title="{{ s.texto }}"{% if s.on %} class="on" aria-current="page"{% endif %}>{% icono s.clave %}{{ s.texto }}{% if s.clave == "actividad" and atencion %}<span class="contador aviso" aria-label="{{ atencion }} cosas piden atención">{{ atencion }}</span>{% endif %}</a>
       {% else %}
-        <span class="pendiente" aria-disabled="true" title="Llega en la fase {{ s.fase }}">{% icono s.clave %}{{ s.texto }}<span class="m fase">{{ s.fase }}</span></span>
+        <span class="pendiente" aria-disabled="true" title="{% if s.fase %}Llega en la fase {{ s.fase }}{% else %}Pendiente: sin fase decidida{% endif %}">{% icono s.clave %}{{ s.texto }}<span class="m fase">{{ s.fase|default:"pendiente" }}</span></span>
       {% endif %}
     {% endfor %}
     <div class="hueco"></div>
@@ -55,7 +55,7 @@
     <nav class="nav" aria-label="Secciones">
       {% for s in nav_movil %}
         {% if s.url %}<a href="{{ s.url }}"{% if s.on %} class="on" aria-current="page"{% endif %}>{% icono s.clave 20 %}{{ s.texto }}</a>
-        {% else %}<span class="pendiente" aria-disabled="true" title="Llega en la fase {{ s.fase }}">{% icono s.clave 20 %}{{ s.texto }}</span>{% endif %}
+        {% else %}<span class="pendiente" aria-disabled="true" title="{% if s.fase %}Llega en la fase {{ s.fase }}{% else %}Pendiente: sin fase decidida{% endif %}">{% icono s.clave 20 %}{{ s.texto }}</span>{% endif %}
       {% endfor %}
     </nav>
   </div>

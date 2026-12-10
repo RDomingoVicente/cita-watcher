@@ -39,6 +39,10 @@ PANTALLAS = [
     "/actividad", f"/actividad?tipo={datos.NIE}&origen={datos.MOVIL}&e_pag={datos.EMAIL}",
     f"/actividad?periodo=rango&desde={datos.NIE}&hasta=2026-12-01",
     "/actividad/logs", f"/actividad/logs?q={datos.NIE}", f"/actividad/logs?q={datos.EMAIL}&dia={datos.NIE}",
+    # 2e-3: catálogo (datos públicos de ICP); parámetros desconocidos que no vuelven.
+    "/tramites", "/tramites/huellas", "/tramites/nuevo", "/tramites/importar", f"/tramites/{datos.NIE.lower()}",
+    "/provincias", f"/provincias?filtro={datos.NIE}&x={datos.EMAIL}", "/provincias/Burgos",
+    f"/provincias/Burgos?grupo={datos.MOVIL}&y={datos.NIE}", f"/provincias/{datos.NOMBRE}",
     f"/actividad/logs?q={datos.MOVIL}&componente={datos.NOMBRE}&busqueda={datos.EMAIL}&nivel={datos.NIE}",
     f"/actividad/logs/descargar?q={datos.NIE}&rango={datos.MOVIL}&formato={datos.EMAIL}",
 ]

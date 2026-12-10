@@ -10,7 +10,8 @@ import re
 from datetime import datetime
 
 from cita_watcher import config
-from cita_watcher.datos import busquedas, citas, horarios, parametros, titulares
+from cita_watcher.datos import busquedas, catalogo, citas, horarios, parametros, titulares
+from cita_watcher.errores import ErrorUsuario
 
 from panel.bd import conectar
 
@@ -116,3 +117,32 @@ def fijar_franjas(valores: dict, base: dict[str, datetime]) -> datetime | None:
     cambió desde `base`, ErrorUsuario y nada se guarda. None si no había cambios."""
     with conectar() as conn:
         return parametros.fijar_varios(conn, valores, origen=ORIGEN, solo=parametros.EDITABLES_CMS, base=base)
+
+
+# --- Catálogo de trámites (fase 2e-3) -------------------------------------------------------
+
+# Rutas del CMS bajo /tramites/: un trámite con este alias no tendría página propia.
+ALIAS_RESERVADOS = ("nuevo", "importar")
+
+
+def importar_catalogo(texto: str) -> catalogo.Previa:
+    """tramites.json, guardado (nunca borra). ErrorUsuario si el fichero no vale."""
+    with conectar() as conn:
+        return catalogo.importar(conn, catalogo.leer_json(texto), aplicar=True)
+
+
+def alta_tramite(alias: str, nombre: str, grupo: str, codigos: list[str]) -> None:
+    if alias in ALIAS_RESERVADOS:
+        raise ErrorUsuario(f"el alias {alias} está reservado por el CMS")
+    with conectar() as conn:
+        catalogo.alta_tramite(conn, alias, nombre, grupo, codigos)
+
+
+def fijar_codigos(alias: str, codigos: list[str]) -> None:
+    with conectar() as conn:
+        catalogo.fijar_codigos(conn, alias, codigos)
+
+
+def fijar_objetivo(provincia: str, objetivo: bool) -> None:
+    with conectar() as conn:
+        catalogo.fijar_objetivo(conn, provincia, objetivo)

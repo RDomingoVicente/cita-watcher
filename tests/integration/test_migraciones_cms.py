@@ -223,3 +223,33 @@ def test_permisos_de_la_2d_actividad(base_limpia: psycopg.Connection) -> None:
         "SELECT has_table_privilege('cita_cms', 'aviso', 'SELECT'), "
         "has_table_privilege('cita_cms', 'aviso', 'INSERT, UPDATE, DELETE, TRUNCATE')"
     ).fetchone() == (True, False)
+
+
+def test_permisos_de_la_2e_catalogo(base_limpia: psycopg.Connection) -> None:
+    """0007_catalogo (2e-3): lee el catálogo, lo importa (nunca borra), da de alta trámites y
+    reescribe sus códigos, y marca qué provincias recorre el crawler. Nada más."""
+    c = base_limpia
+    tablas = ("provincia", "provincia_tramite", "tramite", "tramite_codigo", "catalogo_rechazo")
+    for t in tablas:
+        assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (False,), t
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    for t in tablas:
+        assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (True,), t
+    assert _columnas(c, "provincia", "INSERT") == {"nombre", "p", "base_path", "capturada", "fuente"}
+    assert _columnas(c, "provincia", "UPDATE") == {
+        "p", "base_path", "capturada", "fuente", "objetivo",
+        "fallo_estado", "fallo_paso", "fallo_mensaje", "fallo_instante",
+    }
+    assert _columnas(c, "provincia_tramite", "INSERT") == {"provincia_id", "codigo", "grupo", "texto", "visto"}
+    assert _columnas(c, "provincia_tramite", "UPDATE") == {"grupo", "texto", "visto", "ausente"}
+    assert _columnas(c, "tramite", "INSERT") == {"alias", "nombre", "grupo"}
+    assert _columnas(c, "tramite", "UPDATE") == set()
+    assert _columnas(c, "tramite_codigo", "INSERT") == {"alias", "codigo", "prioridad"}
+    assert _columnas(c, "tramite_codigo", "UPDATE") == set()
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'tramite_codigo', 'DELETE'), "
+        "has_table_privilege('cita_cms', 'tramite', 'DELETE'), "
+        "has_table_privilege('cita_cms', 'provincia', 'DELETE'), "
+        "has_table_privilege('cita_cms', 'provincia_tramite', 'DELETE'), "
+        "has_table_privilege('cita_cms', 'catalogo_rechazo', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+    ).fetchone() == (True, False, False, False, False)

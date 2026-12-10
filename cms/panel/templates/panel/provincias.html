@@ -1,0 +1,44 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Provincias{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:tramites' %}">‹ Trámites</a></p>
+{% if rechazo %}
+<div class="banners">
+  <div class="banner aviso">{% icono "aviso" 16 %}<p>Último rechazo del WAF al crawler: {{ rechazo.instante|fecha_corta }}, en {{ rechazo.provincia }}{% if rechazo.tipo %} ({{ rechazo.tipo }}){% endif %}.</p></div>
+</div>
+{% endif %}
+<section class="pn" aria-labelledby="titulo-provincias">
+  <div class="ph">
+    <div class="titulo-filtros">
+      <h1 id="titulo-provincias" class="pt">Provincias</h1>
+      {% include "panel/_filtros.html" with etiqueta="Filtrar provincias" %}
+    </div>
+    <a class="lk" href="{% url 'panel:catalogo_importar' %}">Importar catálogo</a>
+  </div>
+  {% if filas %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Provincia</th><th scope="col">Acceso</th><th scope="col">Crawler</th><th scope="col">Captura</th><th scope="col">Trámites</th><th scope="col">Último fallo</th></tr></thead>
+    <tbody>
+      {% for r in filas %}{% with f=r.f %}
+      <tr>
+        <td data-etiqueta="Provincia"><a class="seleccionar" href="{% url 'panel:provincia' f.nombre %}"><span class="nombre">{{ f.nombre }}</span><span class="detalle-celda m">p={{ f.p }} · {{ f.base_path }}</span></a></td>
+        <td data-etiqueta="Acceso"><span class="tag {{ r.acceso.1 }}">{{ r.acceso.0 }}</span></td>
+        <td data-etiqueta="Crawler">{% if f.objetivo %}la recorre{% else %}<span class="tenue">no</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Captura">{% if f.capturada %}{{ f.capturada|fecha_corta }}{% if f.fuente and f.fuente != "icp" %}<span class="detalle-celda">{{ f.fuente }}</span>{% endif %}{% else %}<span class="tenue">sin captura</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Trámites">{{ f.tramites }}{% if f.ausentes %}<span class="detalle-celda">{{ f.ausentes }} ya no aparece{{ f.ausentes|pluralize:"n" }}</span>{% endif %}</td>
+        <td data-etiqueta="Último fallo">{% if f.fallo_estado %}<span class="tag waf m">{{ f.fallo_estado }}</span><span class="detalle-celda m">{{ f.fallo_instante|fecha_corta }}{% if f.fallo_paso %} · {{ f.fallo_paso }}{% endif %} · {{ f.fallo_intentos }} intento{{ f.fallo_intentos|pluralize }}</span>{% else %}<span class="tenue">—</span>{% endif %}</td>
+      </tr>
+      {% endwith %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif total %}
+  <p class="vacio">Ninguna provincia con este filtro.</p>
+  {% else %}
+  <p class="vacio">El catálogo está vacío: impórtalo con «Importar catálogo».</p>
+  {% endif %}
+  <p class="k relleno-pie">«Pendientes»: el crawler las recorre y aún no tienen captura. Las fallidas se reintentan a mano con <span class="m">catalogo.sh</span> (<span class="m">--provincia</span>); el CMS nunca habla con ICP.</p>
+</section>
+{% endblock %}
