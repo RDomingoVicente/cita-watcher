@@ -222,8 +222,8 @@ def provincia(conn: psycopg.Connection, nombre: str) -> FilaProvincia | None:
 def pendientes(conn: psycopg.Connection) -> tuple[list[FilaProvincia], list[FilaProvincia]]:
     """(para la tanda, el resto) entre las objetivo aún sin capturar y que no fallaron antes
     (las fallidas se reintentan a mano con --provincia). Las tandas solo recorren
-    aplicaciones verificadas (urls.PREFIJOS_VIGILANCIA); Madrid y Barcelona, a mano con
-    --provincia (fase 2e-2)."""
+    aplicaciones verificadas (urls.PREFIJOS_VIGILANCIA, con Madrid y Barcelona desde el
+    10/12/2026); una admitida sin verificar, a mano con --provincia."""
     sin = [f for f in provincias(conn) if f.objetivo and f.capturada is None and f.fallo_estado is None]
     return [f for f in sin if f.vigilable], [f for f in sin if not f.vigilable]
 

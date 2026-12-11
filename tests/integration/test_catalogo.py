@@ -12,6 +12,7 @@ import pytest
 from cita_watcher import cli
 from cita_watcher.datos import catalogo
 from cita_watcher.errores import ErrorUsuario
+from cita_watcher.icp import urls
 
 RAIZ = Path(__file__).resolve().parents[2]
 SEMILLA = RAIZ / "herramientas" / "catalogo"
@@ -107,16 +108,23 @@ def test_una_captura_mas_antigua_se_salta(conn: psycopg.Connection) -> None:
     assert conn.execute("SELECT texto FROM provincia_tramite").fetchone() == ("HUELLAS",)
 
 
-def test_provincias_objetivo_pendientes_y_fallos(conn: psycopg.Connection) -> None:
+def test_provincias_objetivo_pendientes_y_fallos(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     filas = catalogo.leer_provincias_toml((SEMILLA / "provincias.toml").read_text(encoding="utf-8"))
     nuevas, _ = catalogo.guardar_provincias(conn, filas)
     assert nuevas == len(filas)
     admitidas, fuera = catalogo.pendientes(conn)
-    # Las tandas solo cogen aplicaciones verificadas: Barcelona (objetivo, /icpplustieb, en
-    # la lista cerrada desde la 2e-2) va a mano con --provincia.
+    # Las tandas solo cogen aplicaciones verificadas para vigilar. Barcelona (objetivo,
+    # /icpplustieb) lo está desde el 10/12/2026: entra en la tanda.
+    assert "Barcelona" in {f.nombre for f in admitidas}
+    assert all(f.vigilable for f in admitidas) and not any(f.vigilable for f in fuera)
+    # Una aplicación admitida pero aún sin verificar (como Barcelona en la 2e-2) va a mano
+    # con --provincia.
+    monkeypatch.setattr(urls, "PREFIJOS_VIGILANCIA", ("/icpplus/",))
+    admitidas, fuera = catalogo.pendientes(conn)
     assert "Barcelona" not in {f.nombre for f in admitidas}
     assert "Barcelona" in {f.nombre for f in fuera} and next(f for f in fuera if f.nombre == "Barcelona").admitida
     assert all(f.vigilable for f in admitidas) and not any(f.vigilable for f in fuera)
+    monkeypatch.undo()
 
     catalogo.fijar_objetivo(conn, "Burgos", True)
     catalogo.apuntar_fallo(conn, "Burgos", "ERROR_ICP", "index.html", "x" * 500)
