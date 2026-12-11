@@ -118,8 +118,9 @@ def test_prefijos_de_madrid_y_barcelona() -> None:
     assert urls.prefijo(f"{O}/icpplus/citar") == "/icpplus/"
     assert urls.prefijo(f"{O}/icpco/citar") is None
     assert urls.prefijo(f"https://otro.example/icpplus/citar") is None
-    # Vigilar, solo lo verificado; y siempre dentro de la lista cerrada.
-    assert urls.PREFIJOS_VIGILANCIA == ("/icpplus/",)
+    # Vigilar, solo lo verificado (Madrid y Barcelona, desde el 10/12/2026); y siempre
+    # dentro de la lista cerrada.
+    assert urls.PREFIJOS_VIGILANCIA == ("/icpplus/", "/icpplustiem/", "/icpplustieb/")
     assert set(urls.PREFIJOS_VIGILANCIA) <= set(urls.PREFIJOS_ADMITIDOS)
     assert urls.decidir(f"{O}/icpplustiem/muestraMensajesTramite", "xhr", "POST", "citar") is Decision.PERMITIR
     assert urls.decidir(f"{O}/icpplustiem/resources/js/a.js", "script") is Decision.PERMITIR

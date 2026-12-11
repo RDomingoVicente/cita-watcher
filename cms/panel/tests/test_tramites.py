@@ -58,7 +58,7 @@ class Tramites(ConSesion):
         self.assertEqual(filas["huellas"].provincias, 3)
         self.assertEqual(filas["recogida-tie"].provincias, 2)
         self.assertEqual(filas["asignacion-nie"].codigos, ("4031", "4096", "4079", "4130"))
-        self.assertEqual(set(filas["huellas"].perfiles), {"badajoz-huella-tie", "burgos-huella-tie"})
+        self.assertEqual(set(filas["huellas"].perfiles), {"badajoz-huella-tie", "barcelona-huella-tie", "burgos-huella-tie", "madrid-huella-tie"})
         with admin() as c:
             esperadas = c.execute(
                 "SELECT count(*) FROM busqueda WHERE archivada IS NULL "
@@ -79,8 +79,12 @@ class Tramites(ConSesion):
         self.assertEqual(regreso.estado, "texto")
         self.assertEqual(regreso.en_catalogo, datos.REGRESO_OTRO_TEXTO)
         self.assertEqual(regreso.alias, ("regreso",))
+        # Madrid y Barcelona no están en el catálogo de test (perfiles del 10/12/2026).
+        self.assertEqual(estados["madrid-huella-tie"].estado, "sin_provincia")
+        self.assertEqual(estados["barcelona-huella-tie"].estado, "sin_provincia")
         self.assertContains(r, "texto distinto")
-        self.assertContains(r, "1 por revisar")
+        self.assertContains(r, "provincia fuera del catálogo")
+        self.assertContains(r, "3 por revisar")
 
     def test_cobertura_primero_las_que_no_lo_tienen(self) -> None:
         r = self.client.get(reverse("panel:tramite", args=["recogida-tie"]))

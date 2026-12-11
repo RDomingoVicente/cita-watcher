@@ -9,6 +9,13 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "icp"
 FICHEROS = {
     "index.html": "01-index.html",
     "citar": "02-citar.html",
+    # citar real de Madrid (/icpplustiem/, reconocimiento de huellas del 10/12/2026): 47
+    # oficinas, «Cualquier oficina» por defecto, 4010 en tramiteGrupo[1]. Ofuscada y sin
+    # ;jsessionid.
+    "citar_madrid": "02b-citar-madrid.html",
+    # citar real de Barcelona (/icpplustieb/, 10/12/2026): 29 oficinas; por lo demás, como
+    # el de Madrid. Ofuscada y sin ;jsessionid.
+    "citar_barcelona": "02c-citar-barcelona.html",
     "acInfo": "03-acInfo.html",
     # acInfo real sin Cl@ve (recogida de TIE en Burgos, 08/12/2026, reconocimiento 2e-2):
     # solo input#btnEntrar «Entrar»; también la de asignación de NIE.

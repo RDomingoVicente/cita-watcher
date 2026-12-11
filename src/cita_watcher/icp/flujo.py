@@ -25,9 +25,9 @@ Reglas (CLAUDE.md y E1.4):
   de index.html), `challenge_s` y `challenge_paginas` (documentos de challenge cargados: el normal
   son 1 o 2, el clásico y el cargador; muchos más, F5 lo repite). La sesión añade `navegador_s` y `carga_1m`.
 - Todo lo que devuelve (mensaje, ofertas, HTML) sale ofuscado y comprobado.
-- Prefijos (`prefijos`): por defecto, urls.PREFIJOS_VIGILANCIA (solo /icpplus/, el
-  verificado). Una provincia de otra aplicación (Madrid, Barcelona) para en index.html sin
-  tocar su citar, salvo que quien llama pase otros (el crawler del catálogo, 2e-2).
+- Prefijos (`prefijos`): por defecto, urls.PREFIJOS_VIGILANCIA (/icpplus/ y, desde el
+  10/12/2026, Madrid y Barcelona). Una provincia de una aplicación que no esté en
+  `prefijos` para en index.html sin tocar su citar.
 """
 
 from __future__ import annotations

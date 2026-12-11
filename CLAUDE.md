@@ -133,8 +133,10 @@ bloquea la IP de casa durante horas o días.
   `acCitar` y, solo en **modo reserva** (tras `HAY_CITA`), las páginas de la reserva
   (`urls.PAGINAS_RESERVA`, todas verificadas el 27/11/2026).
   Prefijos admitidos: `/icpplus/` y, desde la 2e-2, `/icpplustiem/` (Madrid) y
-  `/icpplustieb/` (Barcelona); vigilar y probar solo usan `urls.PREFIJOS_VIGILANCIA`
-  (`/icpplus/`) hasta que el usuario verifique las otras.
+  `/icpplustieb/` (Barcelona); vigilar y probar solo usan `urls.PREFIJOS_VIGILANCIA`:
+  `/icpplus/` y, desde el 10/12/2026, `/icpplustiem/` (Madrid) y `/icpplustieb/`
+  (Barcelona), verificadas hasta acCitar con SIN_CITA (`probar` del 11/12/2026); HAY_CITA
+  y la reserva en esas dos, sin verificar.
 - **Reserva automática** (`icp/reserva.py`): comprobar cada página antes de cada clic y,
   si algo no cuadra, **parar** (sin reintentos ni caminos alternativos). Una cita por
   titular (advisory lock y `cita_reservada`); interruptor `reserva.automatica`. Nunca

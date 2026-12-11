@@ -13,11 +13,14 @@ Prefijos (aplicación de cada provincia; fase 2e-2, decisión del usuario del 08
   ellas Burgos y Badajoz), /icpplustiem/ (Madrid) y /icpplustieb/ (Barcelona). Las
   páginas de ICP son las mismas; cambia el sufijo de la ruta. /icpco/ y /icpplustie/
   siguen fuera.
-- PREFIJOS_VIGILANCIA, los que el flujo usa por defecto (vigilar, probar): solo
-  /icpplus/, el único verificado contra ICP real. /icpplustiem/ y /icpplustieb/ solo
-  los usan el crawler del catálogo y su modo reconocimiento (hasta acEntrada) hasta que
-  el usuario los verifique con `probar`; entonces se añaden aquí, en el código (la base
-  nunca decide qué se visita).
+- PREFIJOS_VIGILANCIA, los que el flujo usa por defecto (vigilar, probar): /icpplus/ y,
+  desde el 10/12/2026 (decisión del usuario), /icpplustiem/ (Madrid) y /icpplustieb/
+  (Barcelona). Las dos, verificadas contra ICP real hasta acEntrada (reconocimiento de
+  huellas: mismas páginas, formularios, campos y scripts que en Burgos; fixtures
+  02b-citar-madrid.html y 02c-citar-barcelona.html) y, con el `probar` del usuario del
+  11/12/2026, hasta acCitar (SIN_CITA; acValidarEntrada como la 05 y acCitar como la
+  06b de Burgos). NO VERIFICADAS: HAY_CITA y las páginas de la reserva. Un prefijo nuevo se añade aquí, en el
+  código, tras su reconocimiento: la base nunca decide qué se visita.
 
 Verificado con el HAR del recorrido manual (docs/icp-peticiones.md, 21/11/2026):
 
@@ -47,7 +50,9 @@ from urllib.parse import unquote, urlsplit
 HOST = "icp.administracionelectronica.gob.es"
 ORIGEN = f"https://{HOST}"
 PREFIJOS_ADMITIDOS = ("/icpplus/", "/icpplustiem/", "/icpplustieb/")
-PREFIJOS_VIGILANCIA = ("/icpplus/",)  # /icpplustiem/ y /icpplustieb/: NO VERIFICADOS (2e-2)
+# /icpplustiem/ y /icpplustieb/: verificadas hasta acCitar con SIN_CITA (11/12/2026);
+# HAY_CITA y la reserva, sin verificar.
+PREFIJOS_VIGILANCIA = PREFIJOS_ADMITIDOS
 PREFIJO = PREFIJOS_ADMITIDOS[0]
 URL_INDEX = f"{ORIGEN}{PREFIJO}index.html"
 

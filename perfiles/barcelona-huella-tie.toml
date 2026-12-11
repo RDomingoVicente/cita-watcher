@@ -1,0 +1,17 @@
+# Barcelona, toma de huellas (TIE). Códigos y textos del HTML real de citar de Barcelona
+# (/icpplustieb/, reconocimiento del 10/12/2026; tests/fixtures/icp/02c-citar-barcelona.html):
+# el mismo código y texto que en Burgos. Verificado hasta acCitar (SIN_CITA,
+# `probar` del usuario del 11/12/2026); HAY_CITA y la reserva, sin verificar.
+id = "barcelona-huella-tie"
+provincia = "Barcelona"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre", "nacionalidad"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Barcelona)
+codigo = "4010"
+texto = "POLICÍA-TOMA DE HUELLAS (EXPEDICIÓN DE TARJETA) INICIAL, RENOVACIÓN, DUPLICADO Y LEY 14/2013"

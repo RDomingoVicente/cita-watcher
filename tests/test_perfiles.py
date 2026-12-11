@@ -92,6 +92,39 @@ def test_tramites_de_burgos_en_su_citar(perfil_id: str) -> None:
     assert opciones[p.tramite.codigo] == p.tramite.texto
 
 
+def test_perfil_de_madrid_coincide_con_su_citar_real() -> None:
+    """madrid-huella-tie frente al index y al citar reales de Madrid (10/12/2026)."""
+    p = perfiles.cargar("madrid-huella-tie", PERFILES)
+    index = analizar(leer("index.html"))
+    [provincia] = [o for o in index.desplegables["form"] if o.texto == p.provincia]
+    assert provincia.valor.startswith("/icpplustiem/citar?")
+    citar = analizar(leer("citar_madrid"))
+    assert citar.valor("prov_selecc") == p.provincia
+    sede = [perfiles.Opcion(o.valor, o.texto) for o in citar.desplegables["sede"]]
+    assert sede[0] == p.oficina == perfiles.Opcion("99", "Cualquier oficina")
+    assert len(sede) == 48  # «Cualquier oficina» y 47 oficinas
+    [grupo] = [id_ for id_, texto in citar.etiquetas.items() if texto == p.etiqueta_grupo]
+    assert grupo == "tramiteGrupo[1]"
+    opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
+    assert opciones[p.tramite.codigo] == p.tramite.texto
+
+
+def test_perfil_de_barcelona_coincide_con_su_citar_real() -> None:
+    p = perfiles.cargar("barcelona-huella-tie", PERFILES)
+    index = analizar(leer("index.html"))
+    [provincia] = [o for o in index.desplegables["form"] if o.texto == p.provincia]
+    assert provincia.valor.startswith("/icpplustieb/citar?")
+    citar = analizar(leer("citar_barcelona"))
+    assert citar.valor("prov_selecc") == p.provincia
+    sede = [perfiles.Opcion(o.valor, o.texto) for o in citar.desplegables["sede"]]
+    assert sede[0] == p.oficina == perfiles.Opcion("99", "Cualquier oficina")
+    assert len(sede) == 30  # «Cualquier oficina» y 29 oficinas
+    [grupo] = [id_ for id_, texto in citar.etiquetas.items() if texto == p.etiqueta_grupo]
+    assert grupo == "tramiteGrupo[1]"
+    opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
+    assert opciones[p.tramite.codigo] == p.tramite.texto
+
+
 def test_perfiles_con_pasaporte_y_datos_nuevos() -> None:
     asignacion = perfiles.cargar("burgos-asignacion-nie", PERFILES)
     assert asignacion.documento == "pasaporte" and "anno_nacimiento" in asignacion.campos

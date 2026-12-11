@@ -9,6 +9,7 @@ import pytest
 
 from cita_watcher.datos import catalogo
 from cita_watcher.errores import ErrorUsuario
+from cita_watcher.icp import urls
 
 RAIZ = Path(__file__).resolve().parents[1]
 SEMILLA = RAIZ / "herramientas" / "catalogo"
@@ -63,11 +64,13 @@ def test_json_no_valido(texto: str, mensaje: str) -> None:
         catalogo.leer_json(texto)
 
 
-def test_admitida_y_vigilable_segun_la_lista_cerrada() -> None:
-    assert catalogo.admitida("/icpplus") and catalogo.vigilable("/icpplus")
-    # Madrid y Barcelona (2e-2): en la lista cerrada, sin verificar para vigilar.
-    for base in ("/icpplustiem", "/icpplustieb"):
-        assert catalogo.admitida(base) and not catalogo.vigilable(base)
-        assert catalogo.acceso(base) == "reconocimiento"
+def test_admitida_y_vigilable_segun_la_lista_cerrada(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Madrid y Barcelona, verificadas para vigilar el 10/12/2026.
+    for base in ("/icpplus", "/icpplustiem", "/icpplustieb"):
+        assert catalogo.admitida(base) and catalogo.vigilable(base) and catalogo.acceso(base) == "vigilancia"
+    # Un prefijo admitido pero aún sin verificar (como estaban en la 2e-2): reconocimiento.
+    monkeypatch.setattr(urls, "PREFIJOS_VIGILANCIA", ("/icpplus/",))
+    assert catalogo.admitida("/icpplustieb") and not catalogo.vigilable("/icpplustieb")
+    assert catalogo.acceso("/icpplustieb") == "reconocimiento"
     assert not catalogo.admitida("/icpco") and not catalogo.admitida("/icpplustie")
     assert (catalogo.acceso("/icpplus"), catalogo.acceso("/icpco")) == ("vigilancia", "no")

@@ -365,6 +365,27 @@ Entregas:
     El flujo de hoy solo rellena el de huellas (NIE, nombre y nacionalidad obligatoria): en
     los otros cuatro para en acEntrada sin escribir nada. Campos por trámite y datos
     nuevos del titular (año de nacimiento, caducidad de la tarjeta).
+  - **Madrid (10/12/2026, plan aprobado por el usuario).** Captura del citar de Madrid
+    (16 trámites) y Barcelona (23) con `catalogo.sh provincia`; los cinco trámites están
+    en las dos con los mismos códigos y textos que en Burgos. Reconocimiento de huellas en
+    Madrid (ICP real): index, citar, acInfo y acEntrada con las mismas páginas,
+    formularios, campos y scripts que en Burgos; cambian el texto de la provincia, las
+    oficinas (47, «Cualquier oficina» por defecto) y el `;jsessionid` en las rutas (el
+    cliente ya lo quita). `/icpplustiem/` pasa a `PREFIJOS_VIGILANCIA`; fixture
+    `02b-citar-madrid.html` (sin `;jsessionid`) y perfil `madrid-huella-tie`. **`probar`
+    del usuario en el HP (11/12/2026, búsqueda pausada `madrid-huella`, consulta 135):**
+    SIN_CITA en acCitar; acValidarEntrada con la estructura de la 05 de Burgos y acCitar,
+    la variante «Información» (06b); solo cambian el prefijo y los tokens. **Sin
+    verificar:** HAY_CITA y las páginas de la reserva en `/icpplustiem/`. Después, versión
+    para el NAS (reinicia `vigilar`).
+  - **Barcelona (10/12/2026, mismo día y mismo cambio, decisión del usuario).**
+    Reconocimiento de huellas: las cuatro páginas iguales que las de Madrid (títulos,
+    formularios, campos y scripts); 29 oficinas. `/icpplustieb/` también en
+    `PREFIJOS_VIGILANCIA` (que queda igual a `PREFIJOS_ADMITIDOS`); fixture
+    `02c-citar-barcelona.html` y perfil `barcelona-huella-tie`. `probar` del usuario
+    (11/12/2026, `barcelona-huella`, consulta 136): SIN_CITA en acCitar, mismas páginas
+    que Madrid (05 y 06b). Sin verificar, como Madrid, HAY_CITA y la reserva. Una sola
+    versión para las dos.
   - Orden decidido por el usuario (08/12/2026): recogida de TIE, certificado UE solo con
     NIE, y después asignación de NIE y regreso con los datos nuevos. Imagen y NAS, al final
     (v0.4.0).

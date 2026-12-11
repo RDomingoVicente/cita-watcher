@@ -84,6 +84,10 @@ class Servidor:
                           body='<div id="divMensajesTramite" class="mf-layout--row"></div>')
         elif ruta.startswith("/TSPD/") or "ruxitagentjs" in ruta:
             route.fulfill(status=200, content_type="application/javascript", body="")
+        elif prefijo and (JS / "icpplus" / nombre).is_file():
+            # Los scripts de ICP son los mismos con cualquier prefijo (Madrid, 10/12/2026:
+            # mismas versiones); solo están guardados los de /icpplus/.
+            route.fulfill(status=200, content_type="application/javascript", body=(JS / "icpplus" / nombre).read_bytes())
         elif (JS / ruta.lstrip("/")).is_file():
             route.fulfill(status=200, content_type="application/javascript", body=(JS / ruta.lstrip("/")).read_bytes())
         else:

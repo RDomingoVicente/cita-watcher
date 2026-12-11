@@ -159,25 +159,31 @@ def test_acinfo_sin_clave_llega_a_acentrada(banco: Banco) -> None:
     assert servidor.documentos() == SECUENCIA[:4] and not c.violaciones
 
 
-MADRID = dataclasses.replace(PERFIL, id="madrid-huella", provincia="Madrid")
+MADRID = perfiles.cargar("madrid-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+BARCELONA = perfiles.cargar("barcelona-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+
+DOCUMENTOS_MADRID = [
+    ("GET", "/icpplus/index.html"),
+    ("GET", "/icpplustiem/citar"),
+    ("POST", "/icpplustiem/acInfo"),
+    ("POST", "/icpplustiem/acEntrada"),
+]
 
 
 def servidor_madrid() -> Servidor:
+    """El citar real de Madrid (10/12/2026); acInfo y acEntrada, las de Burgos (iguales)."""
     servidor = Servidor()
-    citar = leer("citar")
-    assert citar.count('value="Burgos"') == 1
-    servidor.paginas["citar"] = lambda: citar.replace('value="Burgos"', 'value="Madrid"')
+    servidor.paginas["citar"] = lambda: leer("citar_madrid")
     return servidor
 
 
-def test_madrid_sin_verificar_para_en_index_sin_ir_a_su_citar(banco: Banco) -> None:
-    """Por defecto (vigilar, probar), solo /icpplus/: Madrid (/icpplustiem/) para antes."""
+def test_madrid_verificada_llega_a_acentrada_por_defecto(banco: Banco) -> None:
+    """Madrid en PREFIJOS_VIGILANCIA (10/12/2026): vigilar y probar van a su citar."""
     servidor = servidor_madrid()
-    r, c = banco.recorrer(servidor, datos=None, hasta="acInfo", perfil=MADRID)
-    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "index.html")
-    assert r.detalle["motivo"] == "provincia de una aplicación sin verificar"
-    assert r.detalle["prefijo"] == "/icpplustiem/"
-    assert servidor.documentos() == SECUENCIA[:1] and not c.violaciones
+    r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada", perfil=MADRID)
+    assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
+    assert servidor.documentos() == DOCUMENTOS_MADRID
+    assert not c.violaciones
 
 
 def test_madrid_con_los_prefijos_del_crawler_llega_a_acentrada(banco: Banco) -> None:
@@ -185,13 +191,48 @@ def test_madrid_con_los_prefijos_del_crawler_llega_a_acentrada(banco: Banco) -> 
     r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada", perfil=MADRID,
                           prefijos=urls.PREFIJOS_ADMITIDOS)
     assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
-    assert servidor.documentos() == [
-        ("GET", "/icpplus/index.html"),
-        ("GET", "/icpplustiem/citar"),
-        ("POST", "/icpplustiem/acInfo"),
-        ("POST", "/icpplustiem/acEntrada"),
+    assert servidor.documentos() == DOCUMENTOS_MADRID
+    assert not c.violaciones
+
+
+def test_madrid_recorrido_completo_sin_cita(banco: Banco) -> None:
+    """Con el titular ficticio hasta acCitar. De acValidarEntrada en adelante, las páginas
+    de Burgos, iguales a las de Madrid en el probar del 11/12/2026 (SIN_CITA)."""
+    servidor_titular = Servidor(titular=True)
+    servidor_titular.paginas["citar"] = lambda: leer("citar_madrid")
+    r, c = banco.recorrer(servidor_titular, perfil=MADRID)
+    assert r.estado == cl.SIN_CITA, r.detalle
+    assert servidor_titular.documentos() == DOCUMENTOS_MADRID + [
+        ("POST", "/icpplustiem/acValidarEntrada"),
+        ("POST", "/icpplustiem/acCitar"),
     ]
     assert not c.violaciones
+
+
+def test_barcelona_verificada_llega_a_acentrada_por_defecto(banco: Banco) -> None:
+    """Barcelona en PREFIJOS_VIGILANCIA (10/12/2026), con su citar real."""
+    servidor = Servidor()
+    servidor.paginas["citar"] = lambda: leer("citar_barcelona")
+    r, c = banco.recorrer(servidor, datos=None, hasta="acEntrada", perfil=BARCELONA)
+    assert (r.estado, r.paso_alcanzado) == (None, "acEntrada")
+    assert servidor.documentos() == [
+        ("GET", "/icpplus/index.html"),
+        ("GET", "/icpplustieb/citar"),
+        ("POST", "/icpplustieb/acInfo"),
+        ("POST", "/icpplustieb/acEntrada"),
+    ]
+    assert not c.violaciones
+
+
+def test_aplicacion_sin_verificar_para_en_index_sin_ir_a_su_citar(banco: Banco) -> None:
+    """Con unos prefijos que no la incluyen (como Madrid antes del 10/12/2026), para antes
+    de su citar."""
+    servidor = servidor_madrid()
+    r, c = banco.recorrer(servidor, datos=None, hasta="acInfo", perfil=MADRID, prefijos=("/icpplus/",))
+    assert (r.estado, r.paso_alcanzado) == (cl.DESCONOCIDO, "index.html")
+    assert r.detalle["motivo"] == "provincia de una aplicación sin verificar"
+    assert r.detalle["prefijo"] == "/icpplustiem/"
+    assert servidor.documentos() == SECUENCIA[:1] and not c.violaciones
 
 
 def test_recorrido_completo_sin_cita_y_sin_datos_personales(
