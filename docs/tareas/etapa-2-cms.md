@@ -504,8 +504,9 @@ nueva, que la búsqueda toma en su siguiente sesión. Dos pasos: 2f-1 (motor) y 
   y sube a acentrada los que coinciden (los que no, se enseñan y no cambian). Exige además
   `sesion.nueva_min_s` entre navegadores nuevos, como `probar` (el challenge del 14/12).
 - CMS: «Nueva búsqueda» y la coherencia del catálogo leen la base; la imagen del CMS ya
-  no lleva los TOML. **Sin verificar contra ICP real:** un `probar` con el perfil leído de
-  la base (debe recorrer igual que con el TOML).
+  no lleva los TOML. **Verificado contra ICP real el 14/12/2026:** `probar` de
+  burgos-huella-2 con el perfil leído de la base (consulta 137, SIN_CITA en acCitar, versión 9
+  de burgos-huella-tie en `consulta.perfil_version_id`). Publicada en la v0.4.7.
 
 **2f-2 (CMS), pendiente:** `/perfiles` con resumen por provincia y desplegable de
 provincia; alta desde el catálogo (código y texto de `provincia_tramite`) y en lote desde un

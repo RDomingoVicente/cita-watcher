@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cita-watcher"
-version = "0.4.6"
+version = "0.4.7"
 description = "Monitor de disponibilidad de citas en ICP: detecta, avisa y deja la reserva a una persona"
 requires-python = ">=3.12"
 # Playwright fijado a la versión de la imagen base (Dockerfile).
