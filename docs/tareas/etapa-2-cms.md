@@ -475,6 +475,44 @@ Entregas:
 
 ### 2f. Perfiles en la base
 
+Plan aprobado por el usuario el 14/12/2026 con tres decisiones: (1) un perfil nuevo nace
+«sin_reconocer» y no se activa hasta pasar `catalogo.sh reconocer`; (2) el motor no vuelve a
+los TOML si falta la base; (3) un perfil se puede editar con búsquedas activas: versión
+nueva, que la búsqueda toma en su siguiente sesión. Dos pasos: 2f-1 (motor) y 2f-2 (CMS).
+
+**2f-1, hecha el 14/12/2026 (tests en verde el 14/12/2026):**
+
+- Motor 0025: `perfil` (id) y `perfil_version` (vigencia con EXCLUDE, provincia, grupo,
+  oficina 99, trámite, documento, campos y `verificacion`: sin_reconocer, acentrada o
+  accitar; CHECK con las reglas de `perfiles.validar`). La propia migración siembra los 16
+  TOML (las cuatro huellas en accitar, el resto en acentrada): `./actualizar` no necesita
+  ninguna orden más (cambio sobre el plan del 11/12, que preveía `perfil sembrar`).
+  Clave foránea `busqueda.perfil → perfil` (las búsquedas con un perfil que ya no estuviera
+  en `perfiles/` dejarían un perfil sin versión, inutilizable). `consulta.perfil_version_id`.
+- CMS 0008: solo lectura de las dos tablas.
+- `perfiles.py`: modelo, reglas, `cargar_toml` (directorio obligatorio), `leer_toml` y
+  `diferencias_acentrada` (formulario de acEntrada frente al perfil: campos exactos y
+  documento ofrecido). `datos/perfiles.py`: `cargar`, `listar`, `sin_version`, `historial`,
+  `guardar` (alta o versión nueva, siempre sin_reconocer; mismo contenido: sin cambios),
+  `subir_verificacion` (nunca baja) y `fijar_verificacion` (a mano). Cada cambio, NOTIFY.
+- `recorrido`: la versión vigente al abrir sesión; `vigilar` no usa una sin_reconocer
+  (`probar` sí, para verificarla); la versión va en cada consulta; SIN_CITA o HAY_CITA la
+  suben a accitar. `busquedas.activar`: no sin versión vigente ni sin_reconocer.
+- CLI: `perfil listar [--provincia]`, `perfil ver ID`, `perfil importar FICHERO.toml` y
+  `perfil verificacion ID NIVEL`.
+- `catalogo.sh reconocer`: compara acEntrada con los perfiles de esa provincia y ese código
+  y sube a acentrada los que coinciden (los que no, se enseñan y no cambian). Exige además
+  `sesion.nueva_min_s` entre navegadores nuevos, como `probar` (el challenge del 14/12).
+- CMS: «Nueva búsqueda» y la coherencia del catálogo leen la base; la imagen del CMS ya
+  no lleva los TOML. **Sin verificar contra ICP real:** un `probar` con el perfil leído de
+  la base (debe recorrer igual que con el TOML).
+
+**2f-2 (CMS), pendiente:** `/perfiles` con resumen por provincia y desplegable de
+provincia; alta desde el catálogo (código y texto de `provincia_tramite`) y en lote desde un
+trámite; «Nueva búsqueda» por provincia; verificación de cada perfil a la vista.
+
+Plan original (01/12/2026):
+
 - Migración nueva: perfiles con versión (como los horarios: se cierra el vigente y se abre
   el nuevo).
 - **Cambio en el motor:** `cita_watcher.perfiles` lee de la base; los TOML de `perfiles/`

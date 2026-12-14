@@ -176,10 +176,12 @@ def lectura_cms_0006(conn: psycopg.Connection) -> Iterator[None]:
     """El permiso de lectura de la 0006 del CMS, solo durante el test: la base compartida
     lleva únicamente la lista del motor (test_cita_cms_permisos_justos la mira sola)."""
     conn.execute(f"GRANT SELECT ({COLUMNAS_CMS_0006}) ON titular TO cita_cms")
+    conn.execute("GRANT SELECT ON perfil, perfil_version TO cita_cms")  # CMS 0008 (2f-1): busquedas.alta
     try:
         yield
     finally:
         conn.execute(f"REVOKE SELECT ({COLUMNAS_CMS_0006}) ON titular FROM cita_cms")
+        conn.execute("REVOKE SELECT ON perfil, perfil_version FROM cita_cms")
 
 
 @pytest.mark.usefixtures("lectura_cms_0006")

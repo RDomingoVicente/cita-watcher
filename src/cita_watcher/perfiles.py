@@ -1,4 +1,8 @@
-"""Perfiles de trámite (perfiles/<id>.toml, E1.2).
+"""Perfiles de trámite: modelo, reglas y lectura de los TOML de perfiles/ (E1.2).
+
+Desde la 2f-1 (migración 0025, 14/12/2026) los perfiles que usan el motor y el CMS están
+en la base (`cita_watcher.datos.perfiles`); los TOML quedan como semilla, para importar
+(`perfil importar`) y para los tests. Nunca se vuelve a ellos si falta la base.
 
 Cada desplegable de citar se elige por su código (el `value` de la opción) y se
 verifica su texto visible. El grupo del trámite se localiza por la etiqueta visible de
@@ -13,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cita_watcher.config import directorio_perfiles
 from cita_watcher.errores import ErrorUsuario
 
 PATRON_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -34,6 +37,13 @@ OFICINA_PRESELECCIONADA = ("99", "Cualquier oficina")
 # Campos de acEntrada: «nie» (número del documento) y «nombre» siempre; nacionalidad,
 # año de nacimiento (txtAnnoCitado) y caducidad de la tarjeta (txtFecha) según el trámite.
 CAMPOS = {"nie", "nombre", "nacionalidad", "anno_nacimiento", "caducidad_tarjeta"}
+# Hasta dónde se ha visto un perfil contra ICP real (0025), de menos a más.
+VERIFICACIONES = ("sin_reconocer", "acentrada", "accitar")
+# Elemento de acEntrada que corresponde a cada campo (fixtures 04 a 04e) y radio de cada
+# documento (los mismos ids que usa icp/flujo.py).
+ID_CAMPO = {"txtIdCitado": "nie", "txtDesCitado": "nombre", "txtPaisNac": "nacionalidad",
+            "txtAnnoCitado": "anno_nacimiento", "txtFecha": "caducidad_tarjeta"}
+RADIO_DOCUMENTO = {"rdbTipoDocNie": "nie", "rdbTipoDocPas": "pasaporte"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,9 @@ class Perfil:
     tramite: Opcion
     documento: str
     campos: tuple[str, ...]
+    # Solo los leídos de la base (0025): versión vigente y hasta dónde está verificada.
+    version_id: int | None = None
+    verificacion: str | None = None
 
     @property
     def etiqueta_grupo(self) -> str:
@@ -108,10 +121,14 @@ def validar(datos: dict[str, Any], origen: str) -> Perfil:
     )
 
 
-def cargar(perfil_id: str, directorio: Path | None = None) -> Perfil:
+def validar_id(perfil_id: str) -> None:
     if not PATRON_ID.match(perfil_id):
         raise ErrorUsuario("id de perfil no válido: minúsculas, cifras y guiones")
-    directorio = directorio or directorio_perfiles()
+
+
+def cargar_toml(perfil_id: str, directorio: Path) -> Perfil:
+    """Un perfil de un TOML de `directorio` (semilla, `perfil importar` y tests)."""
+    validar_id(perfil_id)
     fichero = directorio / f"{perfil_id}.toml"
     if not fichero.is_file():
         disponibles = ", ".join(sorted(p.stem for p in directorio.glob("*.toml"))) or "ninguno"
@@ -125,17 +142,42 @@ def cargar(perfil_id: str, directorio: Path | None = None) -> Perfil:
     return validar(datos, fichero.name)
 
 
-def listar_validos(directorio: Path | None = None) -> list[Perfil]:
-    """Perfiles de `perfiles/` que pasan la validación, por id. Los inválidos se omiten,
-    también los ilegibles (permisos, otra codificación que no sea UTF-8).
+def leer_toml(fichero: Path) -> Perfil:
+    """Un fichero TOML cualquiera (`perfil importar`): el id lo declara el propio fichero."""
+    try:
+        datos = tomllib.loads(fichero.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ErrorUsuario(f"{fichero.name}: TOML inválido: {exc}") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ErrorUsuario(f"no se puede leer {fichero}: {exc}") from None
+    perfil = validar(datos, fichero.name)
+    validar_id(perfil.id)
+    return perfil
 
-    Los usa el CMS (fase 2a) como lista de trámites hasta que el catálogo esté en la base.
-    """
-    directorio = directorio or directorio_perfiles()
-    validos = []
-    for fichero in sorted(directorio.glob("*.toml")):
-        try:
-            validos.append(cargar(fichero.stem, directorio))
-        except (ErrorUsuario, OSError, UnicodeDecodeError):
-            continue
-    return validos
+
+def diferencias_acentrada(perfil: Perfil, html: str) -> list[str]:
+    """Lo que no cuadra entre el perfil y el formulario de acEntrada (vacío si coincide).
+
+    Los campos tienen que ser exactamente los del perfil (el flujo para si la página pide
+    uno que el perfil no lleva o al revés) y la página tiene que ofrecer su documento. Sin
+    radios de documento (no se ha visto en ICP), solo se admite el NIE."""
+    # Aquí y no arriba: el CMS importa este módulo y no carga nada del paquete icp.
+    from cita_watcher.icp.pagina import analizar
+
+    p = analizar(html)
+    en_pagina = {campo for id_, campo in ID_CAMPO.items() if id_ in p.elementos}
+    documentos = {doc for id_, doc in RADIO_DOCUMENTO.items() if id_ in p.elementos}
+    if not any(id_.startswith("rdbTipoDoc") for id_ in p.elementos):
+        documentos = {"nie"}
+    diferencias = []
+    if "nie" not in en_pagina or "nombre" not in en_pagina:
+        diferencias.append("la página no tiene los campos de documento y nombre (¿es acEntrada?)")
+    sobran = sorted(en_pagina - set(perfil.campos))
+    faltan = sorted(set(perfil.campos) - en_pagina)
+    if sobran:
+        diferencias.append("la página pide " + ", ".join(sobran) + " y el perfil no")
+    if faltan:
+        diferencias.append("el perfil lleva " + ", ".join(faltan) + " y la página no lo pide")
+    if perfil.documento not in documentos:
+        diferencias.append(f"la página no ofrece {perfil.documento} (ofrece: {', '.join(sorted(documentos)) or 'nada'})")
+    return diferencias

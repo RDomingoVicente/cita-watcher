@@ -2,7 +2,7 @@
 rol cita_cms; donde hay una función de cita_watcher.datos.catalogo se usa esa.
 
 - Trámites con alias: códigos, provincias que lo tienen y búsquedas que lo usan.
-- Coherencia de los perfiles: el trámite de cada perfil TOML comparado con el desplegable
+- Coherencia de los perfiles: el trámite de cada perfil (en la base desde la 2f-1) comparado con el desplegable
   capturado de su provincia. El motor elige la opción por el texto visible: un texto que no
   coincide hace parar la búsqueda en `citar`.
 - Cobertura de un trámite, provincias y el desplegable de una provincia.
@@ -18,8 +18,9 @@ from datetime import datetime
 
 import psycopg
 
-from cita_watcher import config, perfiles
+from cita_watcher import perfiles
 from cita_watcher.datos import catalogo
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.perfiles import ETIQUETAS_GRUPO
 
 FILTROS_PROVINCIA = (
@@ -91,18 +92,12 @@ class PantallaTramites:
     filas: list[FilaTramite]
     capturadas: int
     coherencia: list[Coherencia]
-    perfiles_invalidos: list[str]
+    perfiles_invalidos: list[str]  # sin versión vigente (0025): no se pueden usar
 
 
-def _perfiles() -> tuple[list[perfiles.Perfil], list[str]]:
-    """Perfiles válidos y los nombres de los que no se pueden leer (no rompen la página)."""
-    validos = perfiles.listar_validos()
-    try:
-        todos = sorted(p.stem for p in config.directorio_perfiles().glob("*.toml"))
-    except OSError:
-        todos = [p.id for p in validos]
-    ids = {p.id for p in validos}
-    return validos, [n for n in todos if n not in ids]
+def _perfiles(conn: psycopg.Connection) -> tuple[list[perfiles.Perfil], list[str]]:
+    """Versión vigente de cada perfil y los que no tienen ninguna (no rompen la página)."""
+    return datos_perfiles.listar(conn), datos_perfiles.sin_version(conn)
 
 
 def _alias_de(perfil: perfiles.Perfil, tramites: list[catalogo.FilaTramite]) -> tuple[str, ...]:
@@ -111,7 +106,7 @@ def _alias_de(perfil: perfiles.Perfil, tramites: list[catalogo.FilaTramite]) -> 
 
 def pantalla_tramites(conn: psycopg.Connection) -> PantallaTramites:
     tramites = catalogo.tramites(conn)
-    validos, invalidos = _perfiles()
+    validos, invalidos = _perfiles(conn)
     busquedas_por_perfil = dict(conn.execute(
         "SELECT perfil, count(*) FROM busqueda WHERE archivada IS NULL GROUP BY perfil"
     ).fetchall())

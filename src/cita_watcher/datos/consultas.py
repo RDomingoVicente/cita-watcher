@@ -24,6 +24,7 @@ def registrar(
     inicio: datetime,
     fin: datetime | None,
     horario_id: int | None = None,
+    perfil_version_id: int | None = None,
     paso: str | None = None,
     ip: str | None = None,
     asn: int | None = None,
@@ -37,13 +38,13 @@ def registrar(
     with conn.transaction():
         fila = conn.execute(
             """
-            INSERT INTO consulta (busqueda_id, horario_id, inicio, fin, estado, paso_alcanzado,
-                                  ip_salida, asn, support_id, mensaje, html_ref, detalle)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO consulta (busqueda_id, horario_id, perfil_version_id, inicio, fin, estado,
+                                  paso_alcanzado, ip_salida, asn, support_id, mensaje, html_ref, detalle)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (busqueda_id, horario_id, inicio, fin, estado, paso, ip, asn, support_id, mensaje,
-             html_ref, Jsonb(detalle or {})),
+            (busqueda_id, horario_id, perfil_version_id, inicio, fin, estado, paso, ip, asn, support_id,
+             mensaje, html_ref, Jsonb(detalle or {})),
         ).fetchone()
         assert fila is not None
         consulta_id = fila[0]

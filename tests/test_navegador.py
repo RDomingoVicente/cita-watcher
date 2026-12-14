@@ -109,7 +109,7 @@ def test_perfil_nuevo_en_cada_recorrido_y_borrado_al_cerrar(monkeypatch: pytest.
 
 def test_recorrido_hasta_acinfo_con_el_navegador_del_recorrido() -> None:
     plantilla_o_saltar()
-    perfil = perfiles.cargar("burgos-huella-tie", RAIZ / "perfiles")
+    perfil = perfiles.cargar_toml("burgos-huella-tie", RAIZ / "perfiles")
     servidor = Servidor()
     with navegador.contexto_recorrido() as contexto:
         contexto.route("**/*", servidor)  # antes que el del cliente (ver icp/cliente.py)

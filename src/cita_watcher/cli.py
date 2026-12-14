@@ -17,8 +17,9 @@ from pathlib import Path
 
 import psycopg
 
-from cita_watcher import avisos, breaker, config, db, logs, recorrido, salud, vigilar
+from cita_watcher import avisos, breaker, config, db, logs, perfiles, recorrido, salud, vigilar
 from cita_watcher.datos import busquedas, catalogo, horarios, parametros, titulares
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import instante_local, local
@@ -412,6 +413,58 @@ def orden_tramite_codigos(args: argparse.Namespace) -> int:
     return 0
 
 
+def orden_perfil_listar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = datos_perfiles.listar(conn, args.provincia)
+        huerfanos = datos_perfiles.sin_version(conn)
+    print(_tabla(
+        ["perfil", "provincia", "trámite", "documento", "campos", "verificación"],
+        [(p.id, p.provincia, f"{p.tramite.codigo} · {p.tramite.texto}", p.documento, ", ".join(p.campos),
+          p.verificacion) for p in filas],
+    ))
+    if huerfanos and args.provincia is None:
+        print(f"sin versión vigente (no se pueden usar): {', '.join(huerfanos)}")
+    return 0
+
+
+def orden_perfil_ver(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        versiones = datos_perfiles.historial(conn, args.perfil)
+    if not versiones:
+        print(f"{args.perfil}: sin versiones")
+        return 0
+    p = versiones[0].perfil
+    print(f"{p.id}: {p.provincia} · {p.grupo_tramite} · {p.tramite.codigo} · {p.tramite.texto}")
+    print(_tabla(
+        ["versión", "desde", "hasta", "documento", "campos", "trámite", "verificación", "origen"],
+        [(v.id, local(v.desde), local(v.hasta) if v.hasta else None, v.perfil.documento,
+          ", ".join(v.perfil.campos), v.perfil.tramite.codigo,
+          v.verificacion + (f" ({local(v.verificado)})" if v.verificado else ""), v.origen)
+         for v in versiones],
+    ))
+    return 0
+
+
+def orden_perfil_importar(args: argparse.Namespace) -> int:
+    perfil = perfiles.leer_toml(args.fichero)
+    with _conectar_al_dia() as conn:
+        resultado = datos_perfiles.guardar(conn, perfil)
+    print({
+        "alta": f"perfil {perfil.id} dado de alta, sin reconocer: catalogo.sh reconocer antes de activarlo",
+        "version": f"perfil {perfil.id}: versión nueva, sin reconocer (las búsquedas activas la toman en su "
+                   "siguiente sesión, pero vigilar no la usa hasta reconocerla)",
+        "sin_cambios": f"perfil {perfil.id}: igual que la versión vigente, no se cambia nada",
+    }[resultado])
+    return 0
+
+
+def orden_perfil_verificacion(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        datos_perfiles.fijar_verificacion(conn, args.perfil, args.nivel)
+    print(f"perfil {args.perfil}: verificación {args.nivel}")
+    return 0
+
+
 # --- argumentos --------------------------------------------------------------
 
 
@@ -531,6 +584,23 @@ def construir_parser() -> argparse.ArgumentParser:
     tc.add_argument("alias")
     tc.add_argument("codigos", help="4031,4096")
     tc.set_defaults(func=orden_tramite_codigos)
+
+    per = sub.add_parser("perfil", help="perfiles de trámite (en la base, con versiones)").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    pl = per.add_parser("listar", help="versión vigente de cada perfil")
+    pl.add_argument("--provincia", help="solo los de esta provincia (texto de ICP: Madrid, Burgos…)")
+    pl.set_defaults(func=orden_perfil_listar)
+    pv = per.add_parser("ver", help="versiones del perfil, con su verificación")
+    pv.add_argument("perfil")
+    pv.set_defaults(func=orden_perfil_ver)
+    pi = per.add_parser("importar", help="alta o versión nueva desde un TOML (queda sin reconocer)")
+    pi.add_argument("fichero", type=Path)
+    pi.set_defaults(func=orden_perfil_importar)
+    pf = per.add_parser("verificacion", help="fija a mano la verificación de la versión vigente")
+    pf.add_argument("perfil")
+    pf.add_argument("nivel", choices=perfiles.VERIFICACIONES)
+    pf.set_defaults(func=orden_perfil_verificacion)
     return p
 
 

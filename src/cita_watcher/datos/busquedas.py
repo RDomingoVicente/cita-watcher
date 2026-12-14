@@ -1,7 +1,7 @@
 """Búsquedas: unen un titular (alias) con un perfil de trámite.
 
-Nacen inactivas. Solo se activan si tienen titular y un horario vigente o
-programado. Cada activación y pausa queda en busqueda_evento.
+Nacen inactivas. Solo se activan si tienen titular, un horario vigente o programado y
+un perfil con versión vigente que no esté «sin reconocer» (0025). Cada activación y pausa queda en busqueda_evento.
 """
 
 from __future__ import annotations
@@ -13,9 +13,8 @@ from datetime import datetime
 
 import psycopg
 
-from cita_watcher import perfiles
 from cita_watcher.datos import notificar_cambio
-from cita_watcher.datos import titulares
+from cita_watcher.datos import perfiles, titulares
 from cita_watcher.datos.horarios import Horario, tiene_vigente_o_programado
 from cita_watcher.errores import ErrorUsuario
 
@@ -55,7 +54,7 @@ def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str
 def alta(conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli") -> None:
     if not PATRON_NOMBRE.match(nombre):
         raise ErrorUsuario("nombre de búsqueda no válido: minúsculas, cifras y guiones, hasta 40 caracteres")
-    datos_perfil = perfiles.cargar(perfil)
+    datos_perfil = perfiles.cargar(conn, perfil)  # versión vigente en la base (0025)
     with conn.transaction():
         fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
         if not fila:
@@ -102,6 +101,25 @@ def _seleccion(
     ).fetchall()
 
 
+def _motivo_perfil(conn: psycopg.Connection, busqueda_id: int) -> str | None:
+    """Una búsqueda no se activa sin versión vigente de su perfil ni con un perfil «sin
+    reconocer» (0025, decisión del usuario del 14/12/2026)."""
+    fila = conn.execute(
+        """
+        SELECT b.perfil, v.verificacion FROM busqueda b
+        LEFT JOIN perfil_version v ON v.perfil_id = b.perfil AND v.vigencia @> now()
+        WHERE b.id = %s
+        """,
+        (busqueda_id,),
+    ).fetchone()
+    assert fila is not None
+    if fila[1] is None:
+        return f"su perfil {fila[0]} no tiene versión vigente"
+    if fila[1] == "sin_reconocer":
+        return f"su perfil {fila[0]} está sin reconocer (catalogo.sh reconocer)"
+    return None
+
+
 def activar(
     conn: psycopg.Connection, nombre: str | None = None, alias: str | None = None, origen: str = "cli"
 ) -> Resultado:
@@ -130,7 +148,7 @@ def activar(
             elif not tiene_vigente_o_programado(conn, busqueda_id):
                 motivo = "no tiene horario vigente ni programado"
             else:
-                motivo = None
+                motivo = _motivo_perfil(conn, busqueda_id)
             if motivo:
                 if nombre is not None:
                     raise ErrorUsuario(f"no se puede activar {nombre_b}: {motivo}")

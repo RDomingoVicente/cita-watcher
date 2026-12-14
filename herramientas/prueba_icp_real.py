@@ -30,7 +30,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from cita_watcher import config, db, perfiles
+from cita_watcher import config, db
+from cita_watcher.datos import perfiles
 from cita_watcher.datos import titulares
 from cita_watcher.icp import intervalo, navegador
 from cita_watcher.icp.cliente import ClienteICP
@@ -77,7 +78,8 @@ def main() -> int:
     if args.hasta == "acCitar" and not args.titular:
         ap.error("--hasta acCitar necesita --titular")
 
-    perfil = perfiles.cargar(args.perfil)
+    with db.conectar() as conn:
+        perfil = perfiles.cargar(conn, args.perfil)  # en la base desde la 0025
     if args.guardar_html:
         # Antes de tocar ICP: un fallo de permisos no debe gastar el recorrido.
         args.guardar_html.mkdir(parents=True, exist_ok=True)

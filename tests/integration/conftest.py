@@ -69,7 +69,6 @@ def entorno(nombre_bd: str, migraciones_aplicadas: list[str], monkeypatch: pytes
     """Variables de entorno de la CLI apuntando a la base de pruebas."""
     monkeypatch.setenv("PGDATABASE", nombre_bd)
     monkeypatch.setenv("MIGRATIONS_DIR", str(MIGRACIONES))
-    monkeypatch.setenv("CITA_PERFILES_DIR", str(PERFILES))
     monkeypatch.setenv("CITA_CLAVE_DATOS", CLAVE)
     return nombre_bd
 

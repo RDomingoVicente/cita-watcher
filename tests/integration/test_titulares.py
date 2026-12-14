@@ -7,12 +7,14 @@ import pytest
 
 from cita_watcher import perfiles, recorrido
 from cita_watcher.datos import busquedas, horarios, titulares
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.perfiles import Perfil
 
 from .conftest import (
     CLAVE,
+    PERFILES,
     EMAIL_FICTICIO,
     MOVIL_FICTICIO,
     NIE_FICTICIO,
@@ -433,7 +435,7 @@ CAMPOS_PASAPORTE = {
 
 
 def _perfil(campos: tuple[str, ...] = ("nie", "nombre", "nacionalidad"), documento: str = "nie") -> Perfil:
-    return dataclasses.replace(perfiles.cargar("burgos-huella-tie"), campos=campos, documento=documento)
+    return dataclasses.replace(perfiles.cargar_toml("burgos-huella-tie", PERFILES), campos=campos, documento=documento)
 
 
 def test_pasaporte_y_datos_opcionales_cifrados(conn: psycopg.Connection) -> None:
@@ -500,9 +502,9 @@ def test_datos_entrada_no_abre_sesion_si_el_titular_no_sirve(conn: psycopg.Conne
     datos, _ = titulares.validar_alta(conn, CLAVE, CAMPOS_PASAPORTE, HOY)
     titulares.guardar(conn, CLAVE, datos)  # type: ignore[arg-type]
     with pytest.raises(ErrorUsuario, match="no sirve para burgos-huella-tie: el trámite se pide con NIE"):
-        recorrido.datos_entrada(conn, "pas-1", perfiles.cargar("burgos-huella-tie"))
+        recorrido.datos_entrada(conn, "pas-1", datos_perfiles.cargar(conn, "burgos-huella-tie"))
     alta_titular(conn)
-    entrada = recorrido.datos_entrada(conn, "tf", perfiles.cargar("burgos-huella-tie"))
+    entrada = recorrido.datos_entrada(conn, "tf", datos_perfiles.cargar(conn, "burgos-huella-tie"))
     assert entrada.nie == NIE_FICTICIO
 
 

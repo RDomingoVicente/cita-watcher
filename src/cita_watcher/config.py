@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from cita_watcher.errores import ErrorConfiguracion
 
@@ -21,6 +20,3 @@ def clave_datos() -> str:
         )
     return clave
 
-
-def directorio_perfiles() -> Path:
-    return Path(os.environ.get("CITA_PERFILES_DIR", "perfiles"))

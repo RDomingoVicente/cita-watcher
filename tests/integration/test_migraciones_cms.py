@@ -253,3 +253,17 @@ def test_permisos_de_la_2e_catalogo(base_limpia: psycopg.Connection) -> None:
         "has_table_privilege('cita_cms', 'provincia_tramite', 'DELETE'), "
         "has_table_privilege('cita_cms', 'catalogo_rechazo', 'INSERT, UPDATE, DELETE, TRUNCATE')"
     ).fetchone() == (True, False, False, False, False)
+
+
+def test_permisos_de_la_2f_perfiles(base_limpia: psycopg.Connection) -> None:
+    """0008_perfiles (2f-1): el CMS lee los perfiles (motor 0025) y no escribe en ellos."""
+    c = base_limpia
+    for t in ("perfil", "perfil_version"):
+        assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (False,), t
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    for t in ("perfil", "perfil_version"):
+        assert c.execute(
+            "SELECT has_table_privilege('cita_cms', %s, 'SELECT'), "
+            "has_table_privilege('cita_cms', %s, 'INSERT, UPDATE, DELETE, TRUNCATE')",
+            (t, t),
+        ).fetchone() == (True, False), t

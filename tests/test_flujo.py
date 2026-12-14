@@ -38,7 +38,7 @@ from .aislamiento import contexto_aislado  # noqa: E402
 from .fixtures_icp import NIE, NOMBRE, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
-PERFIL = perfiles.cargar("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+PERFIL = perfiles.cargar_toml("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
 DATOS = DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS")
 _ids = iter(range(2_000_000, 3_000_000))
 
@@ -159,8 +159,8 @@ def test_acinfo_sin_clave_llega_a_acentrada(banco: Banco) -> None:
     assert servidor.documentos() == SECUENCIA[:4] and not c.violaciones
 
 
-MADRID = perfiles.cargar("madrid-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
-BARCELONA = perfiles.cargar("barcelona-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+MADRID = perfiles.cargar_toml("madrid-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+BARCELONA = perfiles.cargar_toml("barcelona-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
 
 DOCUMENTOS_MADRID = [
     ("GET", "/icpplus/index.html"),
@@ -346,7 +346,7 @@ def test_nacionalidad_ausente_para_sin_escribir_datos(banco: Banco) -> None:
         sin_datos(v.ruta + (v.cuerpo or ""), "peticiones")
 
 
-RECOGIDA = perfiles.cargar("burgos-recogida-tie", Path(__file__).resolve().parents[1] / "perfiles")
+RECOGIDA = perfiles.cargar_toml("burgos-recogida-tie", Path(__file__).resolve().parents[1] / "perfiles")
 
 
 def servidor_recogida() -> Servidor:
@@ -400,7 +400,7 @@ def test_perfil_con_nacionalidad_en_pagina_sin_ella_para_sin_escribir(banco: Ban
 
 
 
-CERTIFICADO_UE = perfiles.cargar("burgos-certificado-ue", Path(__file__).resolve().parents[1] / "perfiles")
+CERTIFICADO_UE = perfiles.cargar_toml("burgos-certificado-ue", Path(__file__).resolve().parents[1] / "perfiles")
 
 
 def test_certificado_ue_solo_con_nie_y_sin_datos_personales(
@@ -433,8 +433,8 @@ def test_certificado_ue_solo_con_nie_y_sin_datos_personales(
 # --- Asignación de NIE y regreso (paso 3b, 08/12/2026) ---------------------------------------
 
 DIR_PERFILES = Path(__file__).resolve().parents[1] / "perfiles"
-ASIGNACION = perfiles.cargar("burgos-asignacion-nie", DIR_PERFILES)
-REGRESO = perfiles.cargar("burgos-regreso", DIR_PERFILES)
+ASIGNACION = perfiles.cargar_toml("burgos-asignacion-nie", DIR_PERFILES)
+REGRESO = perfiles.cargar_toml("burgos-regreso", DIR_PERFILES)
 PASAPORTE = "AB1234567"
 ANNO = 1961
 CADUCIDAD = date(2031, 7, 19)

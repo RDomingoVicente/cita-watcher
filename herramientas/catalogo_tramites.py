@@ -26,7 +26,11 @@ Modos:
   Resuelve el alias en esa provincia con el catálogo de la base (código y texto de su
   desplegable; antes hay que capturar su ``citar`` con ``--provincia``) y recorre
   index → citar → acInfo → acEntrada, **y para ahí**: no escribe ni envía el formulario,
-  no consulta citas y no lleva datos de ningún titular. Guarda el HTML ofuscado de cada
+  no consulta citas y no lleva datos de ningún titular. Desde la 2f-1 (0025) compara el
+  formulario con los perfiles de esa provincia y ese código: si coincide, el perfil pasa
+  a «acentrada»; si no, enseña la diferencia y no cambia nada. Abre un navegador nuevo:
+  respeta ``sesion.nueva_min_s`` (0015) como ``probar`` (el ``challenge_f5`` del
+  14/12/2026 llegó tras lanzar varios seguidos). Guarda el HTML ofuscado de cada
   página en ``capturas-prueba/reconocimiento/<provincia>-<alias>/`` (fuera de git
   hasta revisarlo; ``CITA_RECONOCIMIENTO_DIR`` lo cambia) e imprime los campos de acEntrada. Mismas reglas que el crawl:
   comprobación de salida, suelo global, pausa tras ``WAF_RECHAZO``. Toca ICP real: **lo
@@ -53,12 +57,13 @@ from pathlib import Path
 
 from cita_watcher import db
 from cita_watcher.datos import catalogo, parametros
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.icp import intervalo, navegador, urls
 from cita_watcher.icp.clasificador import WAF_RECHAZO
 from cita_watcher.icp.cliente import ClienteICP
 from cita_watcher.icp.flujo import recorrer
 from cita_watcher.icp.pagina import analizar
-from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Opcion, Perfil
+from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, Opcion, Perfil, diferencias_acentrada
 
 RAIZ = Path(__file__).resolve().parents[1]
 FIXTURES = RAIZ / "tests" / "fixtures" / "icp"
@@ -346,7 +351,9 @@ def modo_reconocer(nombre: str, alias: str) -> int:
     print(f"salida: AS{s.asn} ({s.ip})")
 
     with db.conectar() as conn:
-        permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si no se cumple el suelo
+        # IntervaloNoCumplido o SesionNuevaNoCumplida si no se cumple el suelo o el mínimo
+        # entre navegadores nuevos (sesion.nueva_min_s): no se toca ICP.
+        permiso = intervalo.reservar(conn, "probar", sesion_nueva=True)
 
     with navegador.contexto_recorrido(headless=False) as ctx:
         cliente = ClienteICP(ctx, permiso)
@@ -372,7 +379,29 @@ def modo_reconocer(nombre: str, alias: str) -> int:
     for c in campos_formulario(r.html.get("acEntrada", "")):
         extra = {k: v for k, v in c.items() if k not in ("id", "tag", "etiqueta")}
         print(f"  {c['tag']:8} {c['id']:24} {c['etiqueta'] or '':40} {extra}")
+    with db.conectar() as conn:
+        conciliar_perfiles(conn, prov.nombre, resuelto.codigo, r.html.get("acEntrada", ""))
     return 0
+
+
+def conciliar_perfiles(conn, provincia: str, codigo: str, html: str) -> list[tuple[str, list[str]]]:
+    """Perfiles vigentes de esa provincia y ese código frente al formulario de acEntrada:
+    el que coincide sube a «acentrada» (nunca baja); el que no, se enseña con sus
+    diferencias y no se cambia (corregirlo es una versión nueva: `perfil importar`)."""
+    resultado = []
+    candidatos = [p for p in datos_perfiles.listar(conn, provincia) if p.tramite.codigo == codigo]
+    if not candidatos:
+        print(f"ningún perfil de {provincia} con el código {codigo}: nada que marcar")
+    for p in candidatos:
+        diferencias = diferencias_acentrada(p, html)
+        resultado.append((p.id, diferencias))
+        if diferencias:
+            print(f"perfil {p.id}: NO coincide con acEntrada; no se marca. " + "; ".join(diferencias))
+        elif p.version_id is not None and datos_perfiles.subir_verificacion(conn, p.version_id, "acentrada"):
+            print(f"perfil {p.id}: coincide con acEntrada; verificado hasta acEntrada")
+        else:
+            print(f"perfil {p.id}: coincide con acEntrada (ya estaba verificado: {p.verificacion})")
+    return resultado
 
 
 def modo_todas(maximo: int) -> int:

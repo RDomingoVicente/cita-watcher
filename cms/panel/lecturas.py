@@ -13,8 +13,8 @@ from datetime import date, datetime, time, timedelta
 
 import psycopg
 
-from cita_watcher import breaker, perfiles, planificador
-from cita_watcher.datos import busquedas, parametros, titulares
+from cita_watcher import breaker, planificador
+from cita_watcher.datos import busquedas, parametros, perfiles, titulares
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorConfiguracion
 from cita_watcher.tiempo import MADRID
@@ -75,7 +75,7 @@ def describir_franja(f: planificador.Franja) -> str:
 
 @dataclass(frozen=True)
 class Tramite:
-    """Hasta la 2e, el perfil TOML hace de trámite (decisión del 01/12/2026)."""
+    """El perfil hace de trámite (decisión del 01/12/2026). En la base desde la 2f-1 (0025)."""
 
     perfil: str
     codigo: str
@@ -88,10 +88,11 @@ class Tramite:
         return f"{self.perfil} · {self.codigo}"
 
 
-def tramites() -> dict[str, Tramite]:
+def tramites(conn: psycopg.Connection) -> dict[str, Tramite]:
+    """Versión vigente de cada perfil (motor 0025; CMS 0008 para leerlos)."""
     return {
         p.id: Tramite(p.id, p.tramite.codigo, p.tramite.texto, p.provincia, p.oficina.texto)
-        for p in perfiles.listar_validos()
+        for p in perfiles.listar(conn)
     }
 
 
@@ -126,7 +127,7 @@ def busquedas_del_periodo(conn: psycopg.Connection, periodo: Periodo, ahora: dat
         params = parametros.cargar(conn)
     except ErrorConfiguracion:
         params = None
-    catalogo = tramites()
+    catalogo = tramites(conn)
     ids = _ids(conn)
     filas: list[FilaBusqueda] = []
     for b in busquedas.listar(conn):
@@ -732,7 +733,7 @@ def cliente(conn: psycopg.Connection, clave: str, alias: str) -> PantallaCliente
     fila = next((f for f in clientes_listado(conn, clave) if f.alias == alias), None)
     if fila is None:
         return None
-    catalogo = tramites()
+    catalogo = tramites(conn)
     creadas = dict(conn.execute(
         "SELECT b.nombre, b.creada FROM busqueda b JOIN titular t ON t.id = b.titular_id WHERE t.alias = %s", (alias,)
     ).fetchall())
@@ -913,7 +914,7 @@ ORDER BY coalesce(s.abierta, r.reservada) DESC
 
 
 def _filas_citas(conn: psycopg.Connection, filtro: str = "", args: tuple = ()) -> list[FilaCita]:
-    catalogo = tramites()
+    catalogo = tramites(conn)
     ahora = datetime.now(MADRID)
     plazo = plazo_reserva_s(conn)
     filas = []

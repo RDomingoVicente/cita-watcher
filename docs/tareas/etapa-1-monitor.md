@@ -128,7 +128,8 @@ Ejemplo completo en el NAS (como root, en /volume1/docker/cita-watcher):
 
 ## E1.2 Perfiles de trámite
 
-`perfiles/<id>.toml`, uno por combinación de provincia y trámite:
+`perfiles/<id>.toml`, uno por combinación de provincia y trámite (desde la 2f-1, 14/12/2026, en
+la base: tablas `perfil` y `perfil_version`; los TOML quedan como semilla):
 
 ```toml
 id = "burgos-huella-tie"

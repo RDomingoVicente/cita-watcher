@@ -43,7 +43,7 @@ from .aislamiento import contexto_aislado  # noqa: E402
 from .fixtures_icp import EMAIL, MOVIL, NIE, NOMBRE, con_titular, leer  # noqa: E402
 from .servidor_icp import Servidor  # noqa: E402
 
-PERFIL = perfiles.cargar("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
+PERFIL = perfiles.cargar_toml("burgos-huella-tie", Path(__file__).resolve().parents[1] / "perfiles")
 DATOS = DatosEntrada(NIE, NOMBRE, "348", "MARRUECOS")
 CONTACTO = reserva.Contacto("+34 " + MOVIL, EMAIL)
 _ids = iter(range(4_000_000, 5_000_000))

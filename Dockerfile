@@ -49,11 +49,12 @@ RUN pip install --no-cache-dir invisible-playwright==0.61.0 \
 # === FIN NUEVO ===
 
 COPY db ./db
+# Perfiles TOML: semilla (`perfil importar perfiles/<id>.toml`) y tests; el motor los lee
+# de la base desde la 2f-1 (migración 0025).
 COPY perfiles ./perfiles
 # Página del móvil para el relevo del CAPTCHA; arranque.sh la copia a la carpeta de noVNC.
 COPY herramientas/novnc-captcha.html /app/novnc/captcha.html
-ENV MIGRATIONS_DIR=/app/db/migrations \
-    CITA_PERFILES_DIR=/app/perfiles
+ENV MIGRATIONS_DIR=/app/db/migrations
 
 # Etapa de tests: podman build --target test .
 # Los tests de integración se saltan aquí (sin PGHOST); el CI los ejecuta aparte.

@@ -167,7 +167,7 @@ def consultas(request: HttpRequest, nombre: str) -> HttpResponse:
 def _opciones_nueva(conn: psycopg.Connection) -> dict[str, object]:
     clientes = lecturas.clientes(conn)
     por_provincia: dict[str, list[lecturas.Tramite]] = {}
-    for t in sorted(lecturas.tramites().values(), key=lambda t: (t.provincia, t.perfil)):
+    for t in sorted(lecturas.tramites(conn).values(), key=lambda t: (t.provincia, t.perfil)):
         por_provincia.setdefault(t.provincia, []).append(t)
     return {
         "sin_busqueda": [c for c in clientes if c.busquedas == 0],

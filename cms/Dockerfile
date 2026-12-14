@@ -18,14 +18,12 @@ COPY pyproject.toml ./
 COPY src ./src
 RUN pip install --no-cache-dir --no-deps . && rm -rf src build
 
-# Migraciones (para comprobar que el esquema es el de esta imagen) y perfiles (trámites
-# hasta la fase 2e).
+# Migraciones (para comprobar que el esquema es el de esta imagen). Los perfiles, en la
+# base desde la 2f-1 (motor 0025): la imagen ya no lleva los TOML.
 COPY db ./db
-COPY perfiles ./perfiles
 COPY cms ./cms
 ENV MIGRATIONS_DIR=/app/db/migrations \
-    MIGRATIONS_CMS_DIR=/app/db/migrations-cms \
-    CITA_PERFILES_DIR=/app/perfiles
+    MIGRATIONS_CMS_DIR=/app/db/migrations-cms
 WORKDIR /app/cms
 
 # Etapa de tests: necesitan PostgreSQL, así que no se lanzan en el build; el CI los

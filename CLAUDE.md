@@ -69,7 +69,10 @@ Antes de cualquier cambio, leer:
   alta en dos pasos, listado enmascarado, ficha y baja; motor 0017 `consentimiento` y CMS
   `0001_clientes`) y edición de clientes (0018, CMS 0002) en `main` el 03/12/2026. **2d**
   dividida en 2d-1 citas, 2d-2 parámetros y 2d-3 actividad; **2d-1** (0019, CMS 0003)
-  en `main` el 03/12/2026 (listado por periodos con histórico, justificante PNG/PDF). **2d-2** (franjas editables y resto de parámetros con historial; 0020, CMS 0004) hecha el 04/12/2026, tests en verde. **2d-3a** (actividad: resumen, eventos y avisos ntfy registrados en la tabla `aviso`; 0021, CMS 0005) hecha el 07/12/2026; **2d-3b** (logs JSON del motor en `logs/`, retención 30 días, 0022; pestaña Logs con directo por SSE y descarga) hecha el 08/12/2026. **2e** (catálogo de trámites en la base): **2e-1** (0023: provincias, desplegables por provincia y 5 trámites por alias; `catalogo` y `tramite` en la CLI; el crawler escribe en la base) hecha el 08/12/2026; **2e-2** (Madrid y Barcelona en la lista cerrada sin vigilar, `PREFIJOS_VIGILANCIA`; reconocimiento hasta acEntrada con `catalogo.sh reconocer`) hecha el 08/12/2026, pendiente de las pruebas reales; **2e-3** (pantallas del catálogo en el CMS: trámites, coherencia de perfiles, provincias e importación con vista previa; CMS 0007, sin cambios en el motor) hecha el 09/12/2026, tests en verde el 10/12. **CMS desplegado en el NAS el 09/12/2026 con la v0.4.2**
+  en `main` el 03/12/2026 (listado por periodos con histórico, justificante PNG/PDF). **2d-2** (franjas editables y resto de parámetros con historial; 0020, CMS 0004) hecha el 04/12/2026, tests en verde. **2d-3a** (actividad: resumen, eventos y avisos ntfy registrados en la tabla `aviso`; 0021, CMS 0005) hecha el 07/12/2026; **2d-3b** (logs JSON del motor en `logs/`, retención 30 días, 0022; pestaña Logs con directo por SSE y descarga) hecha el 08/12/2026. **2e** (catálogo de trámites en la base): **2e-1** (0023: provincias, desplegables por provincia y 5 trámites por alias; `catalogo` y `tramite` en la CLI; el crawler escribe en la base) hecha el 08/12/2026; **2e-2** (Madrid y Barcelona en la lista cerrada sin vigilar, `PREFIJOS_VIGILANCIA`; reconocimiento hasta acEntrada con `catalogo.sh reconocer`) hecha el 08/12/2026, pendiente de las pruebas reales; **2e-3** (pantallas del catálogo en el CMS: trámites, coherencia de perfiles, provincias e importación con vista previa; CMS 0007, sin cambios en el motor) hecha el 09/12/2026, tests en verde el 10/12. **2f-1** (perfiles en la base: motor 0025 con siembra de los 16 TOML, CMS 0008; `perfil
+  listar|ver|importar|verificacion`; verificación por versión: sin_reconocer → acentrada
+  con `catalogo.sh reconocer` → accitar al llegar a acCitar) hecha el 14/12/2026, tests
+  en verde (14/12), en `main`; falta el `probar` real con el perfil leído de la base. **CMS desplegado en el NAS el 09/12/2026 con la v0.4.2**
   (v0.4.0 y v0.4.1 con el CI en rojo, sin desplegar; las migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).
@@ -79,7 +82,7 @@ Antes de cualquier cambio, leer:
 - src/cita_watcher/      código del motor (icp/: cliente, flujo y clasificador; datos/: titulares y búsquedas)
 - cms/                   CMS en Django (etapa 2): cms/ (settings), panel/ (vistas, plantillas, estatico/, tests/);
                          imagen propia (cms/Dockerfile)
-- perfiles/              perfiles de formulario por trámite (TOML)
+- perfiles/              perfiles por trámite en TOML: semilla de la 0025 y tests (en la base desde la 2f-1)
 - tests/                 pytest; tests/fixtures/icp/: HTML real de cada página, ofuscado
 - db/migrations/         migraciones SQL del motor, versionadas (NNNN_descripcion.sql)
 - db/migrations-cms/     migraciones del CMS: solo permisos de `cita_cms` y esquema `cms` (README)

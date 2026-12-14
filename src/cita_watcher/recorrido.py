@@ -2,11 +2,13 @@
 
 1. Comprobación de salida (ASN de `parametro`): al abrir sesión y cada
    `salida.revalidar_s`. Si falla: fila PREVIA_FALLIDA y no se toca ICP.
-2. Perfil y datos del titular (antes del turno: un error de configuración no gasta turno).
+2. Perfil (versión vigente en la base, 0025) y datos del titular (antes del turno: un
+   error de configuración no gasta turno). `vigilar` no usa un perfil «sin_reconocer».
 3. Turno: intervalo.reservar (suelo global en la base). IntervaloNoCumplido sube a quien
    llama, que espera.
 4. Consulta en la sesión de la búsqueda (icp/sesion.py): la abre o la reutiliza.
-5. Registro en `consulta` (+ `cita_ofertada`) y, si conviene, el HTML ofuscado.
+5. Registro en `consulta` (+ `cita_ofertada`, con la versión del perfil) y, si conviene,
+   el HTML ofuscado. Llegar a acCitar (SIN_CITA o HAY_CITA) verifica el perfil hasta ahí.
 6. Reacción: breaker, aviso por rachas de ERROR_ICP/ERROR_RED, cerrar o mantener sesión.
    Ante HAY_CITA, reserva automática (icp/reserva.py, decisión del 25/11/2026) si
    `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita. En el
@@ -35,8 +37,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from cita_watcher import avisos, breaker, config, perfiles, problemas
+from cita_watcher import avisos, breaker, config, problemas
 from cita_watcher.datos import busquedas, citas, consultas, titulares
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.errores import ErrorUsuario
@@ -83,6 +86,7 @@ class EstadoBusqueda:
     en_manos_desde: datetime | None = None  # lo fija vigilar; plazo: reserva.relevo_max_s (0014)
     consulta_relevo: int | None = None  # la consulta del HAY_CITA (su sesion_reserva, si la hay)
     pausada: bool = False  # error de configuración: hasta el próximo aviso
+    perfil_version_id: int | None = None  # versión del perfil con la que se abrió la sesión (0025)
 
 
 @dataclass(frozen=True)
@@ -139,6 +143,7 @@ def cerrar(estado: EstadoBusqueda) -> None:
             estado.sesion.cerrar()
         finally:
             estado.sesion = None
+    estado.perfil_version_id = None
     estado.salida = None
     estado.salida_desde = None
 
@@ -259,7 +264,11 @@ def ejecutar(
         cerrar(estado)
         estado.salida, estado.salida_desde = salida, salida_desde  # recién comprobada arriba
     if estado.sesion is None:
-        perfil = perfiles.cargar(objetivo.perfil)
+        perfil = datos_perfiles.cargar(conn, objetivo.perfil)
+        if origen == "vigilar" and perfil.verificacion == "sin_reconocer":
+            raise ErrorUsuario(
+                f"el perfil {perfil.id} está sin reconocer: catalogo.sh reconocer (o perfil verificacion)"
+            )
         datos = None if hasta in PASOS_SIN_DATOS else datos_entrada(conn, objetivo.titular, perfil)
         if crear_sesion is not None:
             estado.sesion = crear_sesion(perfil, datos)
@@ -272,6 +281,8 @@ def ejecutar(
                 guardar_html=dir_html is not None, espera_challenge_s=params.icp_espera_challenge_s,
                 repetir_sin_aceptar=params.sesion_repetir_sin_aceptar,
             )
+        estado.perfil_version_id = perfil.version_id
+    version = estado.perfil_version_id  # cerrar() la olvida: se apunta antes
 
     # 3. Turno (suelo global y, si se abre navegador, mínimo entre sesiones nuevas, 0015).
     # Si no toca, sube IntervaloNoCumplido sin tocar ICP.
@@ -290,7 +301,7 @@ def ejecutar(
         texto = ofuscador.texto(primera)
         cerrar(estado)
         cid = consultas.registrar(
-            conn, busqueda_id=objetivo.busqueda_id, horario_id=objetivo.horario_id,
+            conn, busqueda_id=objetivo.busqueda_id, horario_id=objetivo.horario_id, perfil_version_id=version,
             estado=cl.DESCONOCIDO, inicio=inicio, fin=datetime.now(UTC),
             detalle={"motivo": "error inesperado", "error": type(exc).__name__, "mensaje_error": texto},
         )
@@ -321,8 +332,8 @@ def ejecutar(
         )
     salida = estado.salida
     cid = consultas.registrar(
-        conn, busqueda_id=objetivo.busqueda_id, horario_id=objetivo.horario_id, estado=r.estado,
-        inicio=r.inicio, fin=r.fin, paso=r.paso_alcanzado,
+        conn, busqueda_id=objetivo.busqueda_id, horario_id=objetivo.horario_id, perfil_version_id=version,
+        estado=r.estado, inicio=r.inicio, fin=r.fin, paso=r.paso_alcanzado,
         ip=salida.ip if salida else None, asn=salida.asn if salida else None,
         support_id=r.support_id, mensaje=r.mensaje, html_ref=html_ref, detalle=r.detalle, ofertas=r.ofertas,
     )
@@ -332,6 +343,8 @@ def ejecutar(
     resultado_reserva = None
     if r.estado in (cl.SIN_CITA, cl.HAY_CITA):
         breaker.cerrar(conn)
+        if version is not None:  # llegó a acCitar con esta versión del perfil
+            datos_perfiles.subir_verificacion(conn, version, "accitar")
     if r.estado == cl.HAY_CITA:
         estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
         estado.consulta_relevo = cid

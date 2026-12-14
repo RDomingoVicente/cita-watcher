@@ -61,6 +61,6 @@
   {% else %}
   <p class="vacio">No hay perfiles válidos.</p>
   {% endif %}
-  {% if p.perfiles_invalidos %}<p class="k relleno-pie aviso">Perfiles que no se pueden leer (no se usan): {{ p.perfiles_invalidos|join:", " }}.</p>{% endif %}
+  {% if p.perfiles_invalidos %}<p class="k relleno-pie aviso">Perfiles sin versión vigente (no se pueden usar): {{ p.perfiles_invalidos|join:", " }}.</p>{% endif %}
 </section>
 {% endblock %}
