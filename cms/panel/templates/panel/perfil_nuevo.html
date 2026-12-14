@@ -1,0 +1,32 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Nuevo perfil{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:perfiles' %}{% if provincia %}?provincia={{ provincia|urlencode }}{% endif %}">‹ Perfiles{% if provincia %} de {{ provincia }}{% endif %}</a></p>
+<div class="formulario-ancho">
+<form method="post" class="pn" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <div class="ph"><h1 class="pt">Nuevo perfil</h1></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    {% if propuesto %}
+    <input type="hidden" name="provincia" value="{{ propuesto.provincia }}">
+    <input type="hidden" name="tramite" value="{{ alias }}">
+    <dl class="ficha">
+      <div><dt class="k">Id</dt><dd class="m">{{ propuesto.id }}</dd></div>
+      <div><dt class="k">Provincia</dt><dd>{{ propuesto.provincia }}</dd></div>
+      <div><dt class="k">Código · texto</dt><dd class="m">{{ propuesto.tramite.codigo }} · {{ propuesto.tramite.texto }}</dd></div>
+      <div><dt class="k">Oficina</dt><dd class="m">{{ propuesto.oficina.codigo }} · {{ propuesto.oficina.texto }}</dd></div>
+      <div><dt class="k">Documento</dt><dd>{{ documento }}</dd></div>
+      <div><dt class="k">Campos de acEntrada</dt><dd>{% for c in campos %}{% if c.marcado %}{{ c.texto }}{% if not forloop.last %}, {% endif %}{% endif %}{% endfor %}</dd></div>
+    </dl>
+    <p class="k">Código y texto, del catálogo de {{ propuesto.provincia }}; documento y campos, de la plantilla del trámite. Nace sin reconocer: si su formulario pide otra cosa, se corrige en su ficha antes de reconocerlo.</p>
+    {% endif %}
+  </div>
+  <div class="ph pie-formulario">
+    <a class="mod" href="{% url 'panel:perfiles' %}{% if provincia %}?provincia={{ provincia|urlencode }}{% endif %}">Cancelar</a>
+    {% if propuesto %}<button type="submit" class="btn boton-corto">Crear perfil</button>{% endif %}
+  </div>
+</form>
+</div>
+{% endblock %}

@@ -5,6 +5,8 @@
 <div class="formulario-ancho">
 <form method="post" class="pn" novalidate>
   {% csrf_token %}
+  {# Intro en un campo envía con el primer botón: que sea «Crear», no «Ver sus trámites». #}
+  <button type="submit" class="solo-lector" tabindex="-1" aria-hidden="true">Crear búsqueda</button>
   <div class="ph"><h1 class="pt">Nueva búsqueda</h1></div>
   <div class="relleno">
     {% if errores or general %}
@@ -48,19 +50,28 @@
       <p class="k">¿No está? <a class="lk" href="{% url 'panel:cliente_nuevo' %}">Nuevo cliente</a>.</p>
     </fieldset>
 
-    <div class="campo">
-      <label for="perfil" class="k">2 · Trámite y provincia</label>
-      <select id="perfil" name="perfil" class="inp"{% if errores.perfil %} aria-invalid="true" aria-describedby="error-perfil"{% endif %}>
-        <option value=""{% if not valores.perfil %} selected{% endif %}>Elige un trámite…</option>
-        {% for provincia, tramites in provincias %}
-        <optgroup label="{{ provincia }}">
-          {% for t in tramites %}<option value="{{ t.perfil }}"{% if valores.perfil == t.perfil %} selected{% endif %}>{{ t.perfil }} · {{ t.codigo }} · {{ t.oficina|lower }}</option>{% endfor %}
-        </optgroup>
+    <fieldset id="perfil" class="grupo"{% if errores.perfil %} aria-describedby="error-perfil"{% endif %}>
+      <legend class="k">2 · Provincia y trámite</legend>
+      <div class="fila-busqueda">
+        <label for="provincia" class="solo-lector">Provincia</label>
+        <select id="provincia" name="provincia" class="inp medio"{% if errores.perfil and not valores.provincia %} aria-invalid="true"{% endif %}>
+          <option value=""{% if not valores.provincia %} selected{% endif %}>Elige una provincia…</option>
+          {% for p in provincias %}<option value="{{ p }}"{% if p == valores.provincia %} selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>
+        <button type="submit" name="paso" value="provincia" class="mod">Ver sus trámites</button>
+      </div>
+      {% if valores.provincia %}
+        <div class="opciones">
+        {% for t in tramites_provincia %}
+          <label class="opcion"><input type="radio" id="perfil-{{ t.perfil }}" name="perfil" value="{{ t.perfil }}"{% if valores.perfil == t.perfil %} checked{% endif %}><span class="m">{{ t.perfil }}</span><span class="k">{{ t.codigo }} · {{ t.texto|truncatechars:60 }}</span>{% if t.sin_reconocer %}<span class="tag sin-horario">sin reconocer</span>{% endif %}</label>
         {% endfor %}
-      </select>
+        </div>
+        {% if tramites_provincia|length > 0 %}<p class="k">Un perfil <span class="tag sin-horario">sin reconocer</span> deja crear la búsqueda, pero no activarla hasta reconocerlo.</p>{% endif %}
+      {% else %}
+        <p class="sub">Elige la provincia y pulsa «Ver sus trámites». Si falta un trámite, créale el perfil en <a class="lk" href="{% url 'panel:perfiles' %}">Catálogo y perfiles</a>.</p>
+      {% endif %}
       {% if errores.perfil %}<p class="error-campo" id="error-perfil">{{ errores.perfil }}</p>{% endif %}
-      <p class="k">Hasta la fase 2e, los trámites son los perfiles de <span class="m">perfiles/</span> (el perfil hace de alias).</p>
-    </div>
+    </fieldset>
 
     <div class="campo">
       <label for="nombre" class="k">3 · Nombre de la búsqueda</label>
@@ -79,7 +90,7 @@
 
 <div class="banners">
   <div class="banner info">{% icono "info" 16 %}<p>La búsqueda nace inactiva y sin horario. Al crearla pasas a su pantalla de horario para definir la ventana; sin ventana no se puede activar.</p></div>
-  <div class="banner aviso">{% icono "aviso" 16 %}<p>Un perfil no verificado contra ICP se prueba con <span class="m">probar</span> antes de activar la búsqueda.</p></div>
+  <div class="banner aviso">{% icono "aviso" 16 %}<p>Un perfil sin reconocer no se puede activar: se reconoce contra ICP (hasta acEntrada) y llega a acCitar en su primera consulta.</p></div>
 </div>
 </div>
 {% endblock %}

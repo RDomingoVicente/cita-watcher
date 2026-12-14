@@ -14,18 +14,22 @@ Datos públicos de ICP: sin datos personales.
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass, replace
 from datetime import datetime
 
 import psycopg
 
-from cita_watcher.datos import notificar_cambio
+from cita_watcher.datos import catalogo, notificar_cambio
 from cita_watcher.errores import ErrorUsuario
-from cita_watcher.perfiles import VERIFICACIONES, Opcion, Perfil, validar_id
+from cita_watcher.perfiles import OFICINA_PRESELECCIONADA, VERIFICACIONES, Opcion, Perfil, validar_id
 
 log = logging.getLogger(__name__)
 
 ORIGENES = ("cli", "cms")
+# Primera clave del advisory lock de `guardar` (la segunda, el hash del id del perfil).
+CLAVE_PERFIL = 0x9E2F
 
 _COLUMNAS = """
     v.perfil_id, v.provincia, v.oficina_codigo, v.oficina_texto, v.grupo, v.tramite_codigo,
@@ -108,15 +112,20 @@ def _mismo_contenido(a: Perfil, b: Perfil) -> bool:
     return replace(a, **quitar) == replace(b, **quitar)  # type: ignore[arg-type]
 
 
-def guardar(conn: psycopg.Connection, perfil: Perfil, origen: str = "cli") -> str:
+def guardar(conn: psycopg.Connection, perfil: Perfil, origen: str = "cli", solo_alta: bool = False) -> str:
     """Da de alta el perfil o le abre una versión nueva (cierra la vigente), siempre
     «sin_reconocer». Devuelve «alta», «version» o «sin_cambios» (mismo contenido: no se
-    toca nada y conserva su verificación)."""
+    toca nada y conserva su verificación). Con `solo_alta`, ErrorUsuario si ya existe."""
     if origen not in ORIGENES:
         raise ValueError(f"origen no válido: {origen}")
     validar_id(perfil.id)
     with conn.transaction():
-        existe = conn.execute("SELECT 1 FROM perfil WHERE id = %s FOR UPDATE", (perfil.id,)).fetchone()
+        # Un advisory lock por perfil y no SELECT … FOR UPDATE: el CMS (CMS 0009) no tiene
+        # UPDATE en `perfil`, que es lo que pide FOR UPDATE.
+        conn.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (CLAVE_PERFIL, perfil.id))
+        existe = conn.execute("SELECT 1 FROM perfil WHERE id = %s", (perfil.id,)).fetchone()
+        if existe is not None and solo_alta:
+            raise ErrorUsuario(f"ya existe el perfil {perfil.id}")
         if existe is None:
             conn.execute("INSERT INTO perfil (id) VALUES (%s)", (perfil.id,))
             resultado = "alta"
@@ -181,3 +190,149 @@ def fijar_verificacion(conn: psycopg.Connection, perfil_id: str, nivel: str) -> 
     )
     notificar_cambio(conn)
     log.info("perfil %s: verificación fijada a mano en %s", perfil_id, nivel)
+
+
+# --- Perfiles desde el catálogo (fase 2f-2, plan aprobado el 14/12/2026) -----------------
+# Provincia, grupo, código y texto, del catálogo (`catalogo.resolver`); documento y campos,
+# de la plantilla del trámite (0026). Nacen «sin_reconocer», como todo lo que se guarda.
+
+def id_para(provincia: str, alias: str) -> str:
+    """«<provincia>-<alias>» en minúsculas, sin acentos (decisión del 14/12/2026: los 16
+    perfiles anteriores conservan su id, como burgos-huella-tie)."""
+    base = unicodedata.normalize("NFKD", f"{provincia}-{alias}").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:64].rstrip("-")
+
+
+# Qué pasaría al crear el perfil del trámite en una provincia (clave, texto).
+CREAR, YA_TIENE, NO_LO_TIENE, NO_VIGILABLE, ID_OCUPADO = (
+    "crear", "ya_tiene", "no_lo_tiene", "no_vigilable", "id_ocupado")
+ESTADOS_CANDIDATO = {
+    CREAR: "se puede crear",
+    YA_TIENE: "ya tiene perfil",
+    NO_LO_TIENE: "no tiene el trámite",
+    NO_VIGILABLE: "no se puede vigilar",
+    ID_OCUPADO: "el id ya es de otro perfil",
+}
+
+
+@dataclass(frozen=True)
+class Candidato:
+    provincia: str
+    id: str  # el que tendría el perfil nuevo
+    estado: str  # clave de ESTADOS_CANDIDATO
+    resuelto: catalogo.Resuelto | None
+    existentes: tuple[str, ...]  # perfiles vigentes de esa provincia con un código del trámite
+
+    @property
+    def etiqueta(self) -> str:
+        return ESTADOS_CANDIDATO[self.estado]
+
+
+def _tramite(conn: psycopg.Connection, alias: str) -> catalogo.FilaTramite:
+    tramite = next((t for t in catalogo.tramites(conn) if t.alias == alias), None)
+    if tramite is None:
+        raise ErrorUsuario(f"no existe el trámite {alias}")
+    return tramite
+
+
+def _candidato(conn: psycopg.Connection, tramite: catalogo.FilaTramite, nombre: str, base_path: str,
+               vigentes: list[Perfil], ids: set[str]) -> Candidato:
+    r = catalogo.resolver(conn, tramite.alias, nombre)
+    existentes = tuple(p.id for p in vigentes if p.provincia == nombre and p.grupo_tramite == tramite.grupo
+                       and p.tramite.codigo in tramite.codigos)
+    nuevo = id_para(nombre, tramite.alias)
+    if r is None:
+        estado = NO_LO_TIENE
+    elif not catalogo.vigilable(base_path):
+        estado = NO_VIGILABLE
+    elif existentes:
+        estado = YA_TIENE
+    elif nuevo in ids:
+        estado = ID_OCUPADO
+    else:
+        estado = CREAR
+    return Candidato(nombre, nuevo, estado, r, existentes)
+
+
+def _ids(conn: psycopg.Connection) -> set[str]:
+    return {i for (i,) in conn.execute("SELECT id FROM perfil")}
+
+
+def candidatos(conn: psycopg.Connection, alias: str) -> list[Candidato]:
+    """Cada provincia con captura y si se le puede crear el perfil de ese trámite, por nombre."""
+    tramite = _tramite(conn, alias)
+    vigentes, ids = listar(conn), _ids(conn)
+    return [
+        _candidato(conn, tramite, f.nombre, f.base_path, vigentes, ids)
+        for f in catalogo.provincias(conn) if f.capturada is not None
+    ]
+
+
+def candidato(conn: psycopg.Connection, alias: str, provincia: str) -> Candidato | None:
+    """El de una provincia; None si no está en el catálogo o no tiene captura."""
+    tramite = _tramite(conn, alias)
+    f = catalogo.provincia(conn, provincia)
+    if f is None or f.capturada is None:
+        return None
+    return _candidato(conn, tramite, f.nombre, f.base_path, listar(conn, provincia), _ids(conn))
+
+
+def desde_catalogo(conn: psycopg.Connection, provincia: str, alias: str) -> Perfil:
+    """El perfil que se crearía (sin guardar). ErrorUsuario si no se puede crear."""
+    c = candidato(conn, alias, provincia)
+    if c is None:
+        raise ErrorUsuario(f"{provincia} no está en el catálogo o no tiene captura")
+    if c.estado != CREAR:
+        detalle = f" ({', '.join(c.existentes)})" if c.existentes else ""
+        raise ErrorUsuario(f"{alias} en {provincia}: {c.etiqueta}{detalle}")
+    assert c.resuelto is not None
+    plantilla = catalogo.plantilla(conn, alias)
+    return Perfil(
+        id=c.id, provincia=provincia, oficina=Opcion(*OFICINA_PRESELECCIONADA), grupo_tramite=c.resuelto.grupo,
+        tramite=Opcion(c.resuelto.codigo, c.resuelto.texto), documento=plantilla.documento, campos=plantilla.campos,
+    )
+
+
+def alta_lote(conn: psycopg.Connection, alias: str, provincias: list[str], origen: str = "cli") -> list[str]:
+    """Crea el perfil del trámite en cada provincia: todos o ninguno (si una no se puede,
+    ErrorUsuario y no se guarda nada). Devuelve los ids, en el orden recibido."""
+    if not provincias:
+        raise ErrorUsuario("elige al menos una provincia")
+    if len(set(provincias)) != len(provincias):
+        raise ErrorUsuario("provincias repetidas")
+    ids = []
+    with conn.transaction():
+        for provincia in provincias:
+            perfil = desde_catalogo(conn, provincia, alias)
+            guardar(conn, perfil, origen=origen, solo_alta=True)
+            ids.append(perfil.id)
+    return ids
+
+
+def editar(conn: psycopg.Connection, perfil_id: str, documento: str, campos: list[str],
+           texto_del_catalogo: bool = False, origen: str = "cli") -> str:
+    """Versión nueva con otro documento o campos y, si se pide, el texto que tiene hoy su
+    código en el catálogo de la provincia. Devuelve lo mismo que `guardar`."""
+    vigente = cargar(conn, perfil_id)
+    ordenados = catalogo.validar_documento_campos(documento, campos)
+    tramite = vigente.tramite
+    if texto_del_catalogo:
+        fila = conn.execute(
+            "SELECT pt.grupo, pt.texto FROM provincia_tramite pt JOIN provincia p ON p.id = pt.provincia_id "
+            "WHERE p.nombre = %s AND pt.codigo = %s AND NOT pt.ausente",
+            (vigente.provincia, tramite.codigo),
+        ).fetchone()
+        if fila is None:
+            raise ErrorUsuario(f"el código {tramite.codigo} no está en el catálogo actual de {vigente.provincia}")
+        if fila[0] != vigente.grupo_tramite:
+            raise ErrorUsuario(f"el código {tramite.codigo} es de otro grupo en el catálogo de {vigente.provincia}")
+        tramite = Opcion(tramite.codigo, fila[1])
+    nuevo = replace(vigente, documento=documento, campos=ordenados, tramite=tramite, version_id=None, verificacion=None)
+    return guardar(conn, nuevo, origen=origen)
+
+
+def busquedas_de(conn: psycopg.Connection, perfil_id: str) -> list[tuple[str, bool]]:
+    """(nombre, activa) de las búsquedas sin archivar que usan el perfil."""
+    return conn.execute(
+        "SELECT nombre, activa FROM busqueda WHERE perfil = %s AND archivada IS NULL ORDER BY nombre", (perfil_id,)
+    ).fetchall()

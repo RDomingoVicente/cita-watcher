@@ -28,7 +28,7 @@ import psycopg
 
 from cita_watcher.errores import ErrorUsuario
 from cita_watcher.icp import urls
-from cita_watcher.perfiles import ETIQUETAS_GRUPO
+from cita_watcher.perfiles import DOCUMENTOS, ETIQUETAS_GRUPO
 
 GRUPOS = tuple(ETIQUETAS_GRUPO)  # policia, extranjeria
 GRUPO_POR_ETIQUETA = {v: k for k, v in ETIQUETAS_GRUPO.items()}
@@ -36,6 +36,8 @@ BASE_PATHS = ("/icpplus", "/icpplustie", "/icpplustieb", "/icpplustiem", "/icpco
 PATRON_ALIAS = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 PATRON_CODIGO = re.compile(r"^[0-9]{1,6}$")
 NUEVO, CAMBIADO, SIN_CAMBIOS, AUSENTE = "nuevo", "cambiado", "sin_cambios", "ausente"
+# Orden en que se guardan y se enseñan los campos de acEntrada (el de los TOML).
+ORDEN_CAMPOS = ("nie", "nombre", "nacionalidad", "anno_nacimiento", "caducidad_tarjeta")
 
 
 def admitida(base_path: str) -> bool:
@@ -490,3 +492,44 @@ def fijar_codigos(conn: psycopg.Connection, alias: str, codigos: list[str]) -> N
 def _insertar_codigos(conn: psycopg.Connection, alias: str, codigos: list[str]) -> None:
     for prioridad, c in enumerate(codigos, start=1):
         conn.execute("INSERT INTO tramite_codigo (alias, codigo, prioridad) VALUES (%s, %s, %s)", (alias, c, prioridad))
+
+
+# --- Plantilla de cada trámite (0026, fase 2f-2) ----------------------------------------
+# Lo que el catálogo no sabe: con qué documento se pide y qué campos tiene acEntrada. Un
+# perfil creado desde el catálogo (`datos.perfiles.desde_catalogo`) la toma de aquí.
+
+@dataclass(frozen=True)
+class Plantilla:
+    documento: str
+    campos: tuple[str, ...]
+
+
+def plantilla(conn: psycopg.Connection, alias: str) -> Plantilla:
+    fila = conn.execute("SELECT documento, campos FROM tramite WHERE alias = %s", (alias,)).fetchone()
+    if fila is None:
+        raise ErrorUsuario(f"no existe el trámite {alias}")
+    return Plantilla(fila[0], tuple(fila[1]))
+
+
+def validar_documento_campos(documento: str, campos: list[str] | tuple[str, ...]) -> tuple[str, ...]:
+    """Las reglas de `perfiles.validar` para el documento y los campos (también en los CHECK
+    de `tramite` y `perfil_version`). Devuelve los campos en el orden canónico."""
+    if documento not in DOCUMENTOS:
+        raise ErrorUsuario("documento no admitido (nie o pasaporte)")
+    if not set(campos) <= set(ORDEN_CAMPOS) or len(set(campos)) != len(campos):
+        raise ErrorUsuario(f"campos no válidos (de entre {', '.join(ORDEN_CAMPOS)}, sin repetir)")
+    if not {"nie", "nombre"} <= set(campos):
+        raise ErrorUsuario("los campos tienen que incluir nie y nombre")
+    return tuple(c for c in ORDEN_CAMPOS if c in campos)
+
+
+def fijar_plantilla(conn: psycopg.Connection, alias: str, documento: str, campos: list[str]) -> None:
+    """Cambia la plantilla del trámite. Solo vale para los perfiles que se creen después: los
+    que ya existen no cambian (cada uno se edita en su ficha)."""
+    ordenados = validar_documento_campos(documento, campos)
+    cambiada = conn.execute(
+        "UPDATE tramite SET documento = %s, campos = %s WHERE alias = %s RETURNING alias",
+        (documento, list(ordenados), alias),
+    ).fetchone()
+    if cambiada is None:
+        raise ErrorUsuario(f"no existe el trámite {alias}")

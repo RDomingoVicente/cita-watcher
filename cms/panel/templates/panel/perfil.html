@@ -1,0 +1,67 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Perfil {{ p.id }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:perfiles' %}?provincia={{ p.provincia|urlencode }}">‹ Perfiles de {{ p.provincia }}</a></p>
+
+<section class="pn" aria-labelledby="titulo-perfil">
+  <div class="ph"><h1 id="titulo-perfil" class="pt">Perfil <span class="m">{{ p.id }}</span></h1>
+    <span class="tag {{ f.fila.verificacion.1 }}">{{ f.fila.verificacion.0 }}</span></div>
+  <dl class="ficha relleno">
+    <div><dt class="k">Provincia</dt><dd><a class="lk" href="{% url 'panel:provincia' p.provincia %}">{{ p.provincia }}</a></dd></div>
+    <div><dt class="k">Trámite</dt><dd>{% for a in f.fila.alias %}<a class="lk m" href="{% url 'panel:tramite' a %}">{{ a }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">ningún trámite con ese código</span>{% endfor %}</dd></div>
+    <div><dt class="k">Código · texto</dt><dd class="m">{{ p.tramite.codigo }} · {{ p.tramite.texto }}</dd></div>
+    <div><dt class="k">Oficina</dt><dd class="m">{{ p.oficina.codigo }} · {{ p.oficina.texto }}</dd></div>
+    <div><dt class="k">Documento</dt><dd>{{ documento_actual }}</dd></div>
+    <div><dt class="k">Campos de acEntrada</dt><dd>{{ campos_actuales|join:", " }}</dd></div>
+    <div><dt class="k">Catálogo</dt><dd><span class="tag {{ f.fila.coherencia.clase }}">{{ f.fila.coherencia.etiqueta }}</span>{% if f.fila.coherencia.en_catalogo %}<span class="detalle-celda">ICP: <span class="m">{{ f.fila.coherencia.en_catalogo }}</span></span>{% endif %}</dd></div>
+    <div><dt class="k">Búsquedas</dt><dd>{% for nombre, activa in f.busquedas %}<span class="m">{{ nombre }}</span>{% if activa %} <span class="tag activa">activa</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}ninguna{% endfor %}</dd></div>
+  </dl>
+  {% if p.verificacion == "sin_reconocer" %}
+  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}
+    <div><p>Sin reconocer: sus búsquedas no se pueden activar ni se vigilan hasta reconocerlo contra ICP (llega a acEntrada sin enviar nada y compara el formulario con el perfil).</p>
+    {% if comando %}<p>Con el motor del NAS parado, en el HP: <span class="m">{{ comando }}</span>; después, en el NAS, <span class="m">python -m cita_watcher perfil verificacion {{ p.id }} acentrada</span> si coincide. Desde el CMS, en la fase 2f-3.</p>{% endif %}</div>
+  </div>
+  {% endif %}
+</section>
+
+<form method="post" class="pn" autocomplete="off" novalidate id="editar">
+  {% csrf_token %}
+  <div class="ph"><h2 class="pt">Cambiar el perfil</h2></div>
+  <div class="relleno">
+    {% if error %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>{{ error }}</p></div>{% endif %}
+    {% if f.activas %}
+    <div class="banner aviso">{% icono "aviso" 16 %}<p>{{ f.activas }} búsqueda{{ f.activas|pluralize }} activa{{ f.activas|pluralize }} con este perfil. Un cambio abre una versión nueva <strong>sin reconocer</strong>: dejará{{ f.activas|pluralize:"n" }} de consultar desde su siguiente sesión hasta que se reconozca.</p></div>
+    {% endif %}
+    {% include "panel/_campos_perfil.html" with prefijo="" %}
+    {% if f.fila.coherencia.estado == "texto" %}
+    <label class="opcion"><input type="checkbox" name="texto_catalogo" value="si"{% if texto_catalogo %} checked{% endif %}><span>Tomar el texto que tiene hoy el código {{ p.tramite.codigo }} en el catálogo de {{ p.provincia }}</span></label>
+    {% endif %}
+    <p class="k">Guardar abre una versión nueva (la vigente queda en el historial). Si no cambia nada, no se toca y conserva su verificación. Para usar otro código, crea otro perfil desde su trámite.</p>
+  </div>
+  <div class="ph pie-formulario">
+    <button type="submit" class="btn boton-corto">Guardar versión nueva</button>
+  </div>
+</form>
+
+<section class="pn" aria-labelledby="titulo-historial">
+  <div class="ph"><h2 id="titulo-historial" class="pt">Versiones</h2></div>
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Desde</th><th scope="col">Hasta</th><th scope="col">Código · texto</th><th scope="col">Documento · campos</th><th scope="col">Verificación</th><th scope="col">Origen</th></tr></thead>
+    <tbody>
+      {% for v, ver in historial %}
+      <tr>
+        <td class="m" data-etiqueta="Desde">{{ v.desde|fecha_corta }}</td>
+        <td class="m" data-etiqueta="Hasta">{% if v.hasta %}{{ v.hasta|fecha_corta }}{% else %}<span class="tag activa">vigente</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Código · texto">{{ v.perfil.tramite.codigo }} · {{ v.perfil.tramite.texto }}</td>
+        <td class="m" data-etiqueta="Documento · campos">{{ v.perfil.documento }}<span class="detalle-celda">{{ v.perfil.campos|join:", " }}</span></td>
+        <td data-etiqueta="Verificación"><span class="tag {{ ver.1 }}">{{ ver.0 }}</span>{% if v.verificado %}<span class="detalle-celda m">{{ v.verificado|fecha_corta }}</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Origen">{{ v.origen }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

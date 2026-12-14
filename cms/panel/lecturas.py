@@ -82,16 +82,21 @@ class Tramite:
     texto: str
     provincia: str
     oficina: str
+    verificacion: str | None = None  # 2f-2: «Nueva búsqueda» marca los sin reconocer
 
     @property
     def etiqueta(self) -> str:
         return f"{self.perfil} · {self.codigo}"
 
+    @property
+    def sin_reconocer(self) -> bool:
+        return self.verificacion == "sin_reconocer"
+
 
 def tramites(conn: psycopg.Connection) -> dict[str, Tramite]:
     """Versión vigente de cada perfil (motor 0025; CMS 0008 para leerlos)."""
     return {
-        p.id: Tramite(p.id, p.tramite.codigo, p.tramite.texto, p.provincia, p.oficina.texto)
+        p.id: Tramite(p.id, p.tramite.codigo, p.tramite.texto, p.provincia, p.oficina.texto, p.verificacion)
         for p in perfiles.listar(conn)
     }
 

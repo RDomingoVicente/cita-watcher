@@ -1,0 +1,38 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Perfiles de {{ alias }}{% endblock %}
+{% block contenido %}
+<p><a class="lk" href="{% url 'panel:tramite' alias %}#perfiles">‹ Trámite {{ alias }}</a></p>
+<div class="formulario-ancho">
+<form method="post" class="pn" action="{% url 'panel:tramite_perfiles' alias %}" autocomplete="off" novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="paso" value="aplicar">
+  <div class="ph"><h1 class="pt">Crear perfiles de <span class="m">{{ alias }}</span></h1></div>
+  <div class="relleno">
+    {% if not validas %}<div class="banner error" role="alert">{% icono "error" 16 %}<p>Ninguna de las provincias elegidas admite un perfil nuevo de este trámite.</p></div>{% endif %}
+    <p class="sub">Documento <strong>{{ documento }}</strong>; campos: {{ campos|join:", " }} (plantilla del trámite). Todos nacen sin reconocer.</p>
+    <div class="tabla-desplazable">
+    <table class="tarjetas">
+      <thead><tr><th scope="col">Provincia</th><th scope="col">Perfil</th><th scope="col">Código · texto</th><th scope="col">Estado</th></tr></thead>
+      <tbody>
+        {% for c in filas %}
+        <tr>
+          <td data-etiqueta="Provincia">{{ c.provincia }}{% if c.estado == "crear" %}<input type="hidden" name="provincias" value="{{ c.provincia }}">{% endif %}</td>
+          <td class="m" data-etiqueta="Perfil">{% if c.estado == "crear" %}{{ c.id }}{% else %}<span class="tenue">—</span>{% endif %}</td>
+          <td class="m" data-etiqueta="Código · texto">{% if c.resuelto %}{{ c.resuelto.codigo }} · {{ c.resuelto.texto }}{% else %}<span class="tenue">—</span>{% endif %}</td>
+          <td data-etiqueta="Estado"><span class="tag {% if c.estado == 'crear' %}activa{% else %}waf{% endif %}">{{ c.etiqueta }}</span>{% if c.existentes %}<span class="detalle-celda m">{{ c.existentes|join:", " }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if desconocidas %}<p class="k aviso">{{ desconocidas }} provincia{{ desconocidas|pluralize }} elegida{{ desconocidas|pluralize }} no está{{ desconocidas|pluralize:"n" }} en el catálogo con captura: no se tiene{{ desconocidas|pluralize:"n" }} en cuenta.</p>{% endif %}
+    {% if validas and validas|length != filas|length %}<p class="k">Solo se crean las que dicen «se puede crear».</p>{% endif %}
+  </div>
+  <div class="ph pie-formulario">
+    <a class="mod" href="{% url 'panel:tramite' alias %}#perfiles">Cancelar</a>
+    {% if validas %}<button type="submit" class="btn boton-corto">Crear {{ validas|length }} perfil{{ validas|length|pluralize:"es" }}</button>{% endif %}
+  </div>
+</form>
+</div>
+{% endblock %}

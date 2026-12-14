@@ -1,6 +1,8 @@
 from django.urls import path
 
-from panel import vistas, vistas_actividad, vistas_catalogo, vistas_citas, vistas_logs, vistas_parametros
+from panel import (
+    vistas, vistas_actividad, vistas_catalogo, vistas_citas, vistas_logs, vistas_parametros, vistas_perfiles,
+)
 
 app_name = "panel"
 urlpatterns = [
@@ -39,7 +41,15 @@ urlpatterns = [
     path("tramites/nuevo", vistas_catalogo.tramite_nuevo, name="tramite_nuevo"),
     path("tramites/importar", vistas_catalogo.importar, name="catalogo_importar"),
     path("tramites/<slug:alias>", vistas_catalogo.tramite, name="tramite"),
+    # Fase 2f-2: plantilla del trámite y sus perfiles en lote.
+    path("tramites/<slug:alias>/plantilla", vistas_perfiles.tramite_plantilla, name="tramite_plantilla"),
+    path("tramites/<slug:alias>/perfiles", vistas_perfiles.tramite_perfiles, name="tramite_perfiles"),
     path("provincias", vistas_catalogo.provincias, name="provincias"),
     path("provincias/<str:nombre>", vistas_catalogo.provincia, name="provincia"),
     path("provincias/<str:nombre>/objetivo", vistas_catalogo.provincia_objetivo, name="provincia_objetivo"),
+    # Fase 2f-2: perfiles. «nuevo», antes que el id (los que crea el CMS son
+    # «<provincia>-<alias>»: siempre llevan guion).
+    path("perfiles", vistas_perfiles.perfiles, name="perfiles"),
+    path("perfiles/nuevo", vistas_perfiles.perfil_nuevo, name="perfil_nuevo"),
+    path("perfiles/<slug:perfil_id>", vistas_perfiles.perfil, name="perfil"),
 ]

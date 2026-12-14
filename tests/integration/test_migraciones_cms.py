@@ -243,7 +243,7 @@ def test_permisos_de_la_2e_catalogo(base_limpia: psycopg.Connection) -> None:
     assert _columnas(c, "provincia_tramite", "INSERT") == {"provincia_id", "codigo", "grupo", "texto", "visto"}
     assert _columnas(c, "provincia_tramite", "UPDATE") == {"grupo", "texto", "visto", "ausente"}
     assert _columnas(c, "tramite", "INSERT") == {"alias", "nombre", "grupo"}
-    assert _columnas(c, "tramite", "UPDATE") == set()
+    assert _columnas(c, "tramite", "UPDATE") == {"documento", "campos"}  # 0009 (2f-2): la plantilla
     assert _columnas(c, "tramite_codigo", "INSERT") == {"alias", "codigo", "prioridad"}
     assert _columnas(c, "tramite_codigo", "UPDATE") == set()
     assert c.execute(
@@ -256,7 +256,9 @@ def test_permisos_de_la_2e_catalogo(base_limpia: psycopg.Connection) -> None:
 
 
 def test_permisos_de_la_2f_perfiles(base_limpia: psycopg.Connection) -> None:
-    """0008_perfiles (2f-1): el CMS lee los perfiles (motor 0025) y no escribe en ellos."""
+    """0008_perfiles (2f-1): el CMS lee los perfiles (motor 0025). 0009 (2f-2): los da de
+    alta y les abre versiones (cierra la vigente: UPDATE solo de la vigencia); nunca
+    cambia el contenido ni la verificación de una versión, ni borra."""
     c = base_limpia
     for t in ("perfil", "perfil_version"):
         assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (False,), t
@@ -264,6 +266,13 @@ def test_permisos_de_la_2f_perfiles(base_limpia: psycopg.Connection) -> None:
     for t in ("perfil", "perfil_version"):
         assert c.execute(
             "SELECT has_table_privilege('cita_cms', %s, 'SELECT'), "
-            "has_table_privilege('cita_cms', %s, 'INSERT, UPDATE, DELETE, TRUNCATE')",
+            "has_table_privilege('cita_cms', %s, 'DELETE, TRUNCATE')",
             (t, t),
         ).fetchone() == (True, False), t
+    assert _columnas(c, "perfil", "INSERT") == {"id"}
+    assert _columnas(c, "perfil", "UPDATE") == set()
+    assert _columnas(c, "perfil_version", "INSERT") == {
+        "perfil_id", "vigencia", "provincia", "grupo", "oficina_codigo", "oficina_texto", "tramite_codigo",
+        "tramite_texto", "documento", "campos", "origen",
+    }
+    assert _columnas(c, "perfil_version", "UPDATE") == {"vigencia"}

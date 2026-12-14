@@ -3,7 +3,8 @@
 #
 #   herramientas/cms.sh construir   imágenes cita-cms:test y cita-cms:dev (cms/Dockerfile)
 #   herramientas/cms.sh base        crea la base cita_cms_dev (migraciones + datos ficticios); si ya existe, la migra
-#   herramientas/cms.sh ejemplos    añade a cita_cms_dev citas ficticias en cada estado (fase 2d-1)
+#   herramientas/cms.sh ejemplos    añade a cita_cms_dev citas ficticias en cada estado (fase 2d-1) y el
+#                                   catálogo de ejemplo (2e-3), si la base es de antes
 #                                   y avisos de ntfy y un problema resuelto (fase 2d-3); logs
 #                                   ficticios del motor de ayer y hoy en $CMS_LOGS (fase 2d-3b)
 #   herramientas/cms.sh test        tests del CMS (base temporal test_cita_cms_dev)
@@ -119,6 +120,8 @@ from panel.tests import datos
 with psycopg.connect(autocommit=True) as c:
     print('citas de ejemplo:', ', '.join(datos.crear_citas(c)) or 'ya estaban')
     print('avisos y problemas de ejemplo:', 'añadidos' if datos.crear_actividad(c) else 'ya estaban')
+    datos.crear_catalogo(c)  # 2e-3/2f-2: idempotente; las bases de antes de la 2e-3 no lo tenían
+    print('catálogo de ejemplo: Burgos, Badajoz y Santa Cruz de Tenerife')
 "
     echo "logs de ejemplo (ayer y hoy, se sobrescriben):"
     python3 "$REPO/cms/panel/tests/logs_ejemplo.py" "$LOGS" ;;

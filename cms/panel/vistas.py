@@ -172,28 +172,43 @@ def _opciones_nueva(conn: psycopg.Connection) -> dict[str, object]:
     return {
         "sin_busqueda": [c for c in clientes if c.busquedas == 0],
         "con_busqueda": [c for c in clientes if c.busquedas > 0],
-        "provincias": sorted(por_provincia.items()),
+        "por_provincia": por_provincia,
     }
 
 
 @require_http_methods(["GET", "POST"])
 def nueva(request: HttpRequest) -> HttpResponse:
+    """Paso 2 por provincia (2f-2, sin JS): el desplegable de provincia y «Ver sus trámites»
+    (POST con paso=provincia, que no crea nada) enseñan los perfiles de esa provincia."""
     request.seccion = "busquedas"  # type: ignore[attr-defined]
-    valores = {"cliente": "", "perfil": "", "nombre": ""}
+    valores = {"cliente": "", "provincia": "", "perfil": "", "nombre": ""}
     errores: dict[str, str] = {}
     general: str | None = None
     with conectar() as conn:
         opciones = _opciones_nueva(conn)
+    por_provincia: dict[str, list[lecturas.Tramite]] = opciones["por_provincia"]  # type: ignore[assignment]
     alias_validos = {c.alias for c in (*opciones["sin_busqueda"], *opciones["con_busqueda"])}  # type: ignore[misc]
-    perfiles_validos = {t.perfil for _, ts in opciones["provincias"] for t in ts}  # type: ignore[attr-defined]
-    if request.method == "POST":
-        valores = {k: request.POST.get(k, "").strip() for k in valores}
-        if valores["cliente"] not in alias_validos:
+    provincia_de = {t.perfil: p for p, ts in por_provincia.items() for t in ts}
+    datos = request.POST if request.method == "POST" else request.GET
+    # Solo valores de las listas: lo que se escribe en otro campo (un NIE en «cliente»)
+    # nunca vuelve a la página, ni dentro del nombre sugerido.
+    valores["cliente"] = datos.get("cliente", "").strip() if datos.get("cliente", "").strip() in alias_validos else ""
+    valores["provincia"] = datos.get("provincia", "") if datos.get("provincia") in por_provincia else ""
+    perfil = datos.get("perfil", "").strip()
+    if perfil in provincia_de and (not valores["provincia"] or provincia_de[perfil] == valores["provincia"]):
+        valores["perfil"] = perfil
+        valores["provincia"] = provincia_de[perfil]
+    paso_provincia = request.method == "POST" and request.POST.get("paso") == "provincia"
+    estado = 200
+    if request.method == "POST" and not paso_provincia:
+        nombre_escrito = request.POST.get("nombre", "").strip()
+        valores["nombre"] = nombre_escrito
+        if not valores["cliente"]:
             errores["cliente"] = "Elige un cliente de la lista."
-        if valores["perfil"] not in perfiles_validos:
+        if not valores["perfil"]:
             errores["perfil"] = "Elige un trámite de la lista."
         if not errores:
-            nombre = valores["nombre"] or servicios.nombre_sugerido(valores["perfil"], valores["cliente"])
+            nombre = nombre_escrito or servicios.nombre_sugerido(valores["perfil"], valores["cliente"])
             try:
                 servicios.alta(nombre, valores["perfil"], valores["cliente"])
             except ErrorUsuario as exc:
@@ -205,24 +220,25 @@ def nueva(request: HttpRequest) -> HttpResponse:
             else:
                 messages.success(request, f"Búsqueda {nombre} creada, inactiva y sin horario: define su ventana.")
                 return _ver_otra(reverse("panel:horario", args=[nombre]))
-    elif request.GET.get("cliente") in alias_validos:
-        valores["cliente"] = request.GET["cliente"]
-    # Solo con valores de la lista: lo que se escribe en otro campo (un NIE en «cliente»)
-    # nunca vuelve a la página dentro del nombre sugerido.
+        estado = 422
+    elif paso_provincia:
+        valores["nombre"] = request.POST.get("nombre", "").strip()[:40]
     sugerido = (
         servicios.nombre_sugerido(valores["perfil"], valores["cliente"])
-        if valores["perfil"] in perfiles_validos and valores["cliente"] in alias_validos else None
+        if valores["perfil"] and valores["cliente"] else None
     )
     contexto = {
         "ruta": "búsquedas / nueva",
-        **opciones,
+        "sin_busqueda": opciones["sin_busqueda"],
+        "con_busqueda": opciones["con_busqueda"],
+        "provincias": sorted(por_provincia),
+        "tramites_provincia": por_provincia.get(valores["provincia"], []),
         "valores": valores,
         "errores": errores,
         "general": general,
         "sugerido": sugerido,
         "cliente_con_busqueda": valores["cliente"] in {c.alias for c in opciones["con_busqueda"]},  # type: ignore[attr-defined]
     }
-    estado = 422 if request.method == "POST" else 200
     return render(request, "panel/busqueda_nueva.html", contexto, status=estado)
 
 

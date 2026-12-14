@@ -32,6 +32,50 @@
   </div>
 </form>
 
+<form method="post" action="{% url 'panel:tramite_plantilla' c.tramite.alias %}" class="pn" autocomplete="off" novalidate id="plantilla">
+  {% csrf_token %}
+  <div class="ph"><h2 class="pt">Plantilla de los perfiles</h2></div>
+  <div class="relleno">
+    <p class="sub">Lo que el catálogo no dice: con qué documento se pide y qué campos tiene acEntrada. Los perfiles nuevos de este trámite la toman; los que ya existen no cambian.</p>
+    {% include "panel/_campos_perfil.html" with prefijo="plantilla-" %}
+  </div>
+  <div class="ph pie-formulario">
+    <button type="submit" class="btn boton-corto">Guardar plantilla</button>
+  </div>
+</form>
+
+<form method="post" action="{% url 'panel:tramite_perfiles' c.tramite.alias %}" class="pn" autocomplete="off" novalidate id="perfiles">
+  {% csrf_token %}
+  <input type="hidden" name="paso" value="previa">
+  <div class="ph"><h2 class="pt">Perfiles por provincia</h2>
+    <span class="k">{% if por_crear %}{{ por_crear }} se pueden crear{% else %}ninguna provincia por crear{% endif %}</span></div>
+  {% if candidatos %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Crear</th><th scope="col">Provincia</th><th scope="col">Perfil</th><th scope="col">Estado</th></tr></thead>
+    <tbody>
+      {% for k in candidatos %}
+      <tr>
+        <td data-etiqueta="Crear">{% if k.estado == "crear" %}<input type="checkbox" name="provincias" value="{{ k.provincia }}" id="crear-{{ forloop.counter }}" aria-label="Crear el perfil de {{ k.provincia }}">{% else %}<span class="tenue">—</span>{% endif %}</td>
+        <td data-etiqueta="Provincia">{% if k.estado == "crear" %}<label for="crear-{{ forloop.counter }}">{{ k.provincia }}</label>{% else %}{{ k.provincia }}{% endif %}</td>
+        <td class="m" data-etiqueta="Perfil">{% for e in k.existentes %}<a class="lk" href="{% url 'panel:perfil' e %}">{{ e }}</a>{% if not forloop.last %}, {% endif %}{% empty %}{% if k.estado == "crear" %}<span class="tenue">{{ k.id }}</span>{% else %}<span class="tenue">—</span>{% endif %}{% endfor %}</td>
+        <td data-etiqueta="Estado"><span class="tag {% if k.estado == 'crear' %}activa{% elif k.estado == 'ya_tiene' %}pausada{% else %}sin-horario{% endif %}">{{ k.etiqueta }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Ninguna provincia tiene captura todavía: importa el catálogo.</p>
+  {% endif %}
+  {% if por_crear %}
+  <div class="ph pie-formulario">
+    <span class="k">Antes de crear, se ve lo que saldrá en cada provincia.</span>
+    <button type="submit" class="btn boton-corto">Ver lo que se creará</button>
+  </div>
+  {% endif %}
+</form>
+
 <section class="pn" aria-labelledby="titulo-cobertura">
   <div class="ph"><h2 id="titulo-cobertura" class="pt">Cobertura por provincia</h2>
     <span class="k">primero las que no lo tienen</span></div>

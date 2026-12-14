@@ -32,7 +32,7 @@
   {% else %}
   <p class="vacio">Todavía no hay trámites: da de alta el primero con «Nuevo trámite».</p>
   {% endif %}
-  <p class="k relleno-pie">«Búsquedas»: las que no están borradas y usan un perfil con alguno de sus códigos. Hasta la fase 2f, las búsquedas se crean con los perfiles (TOML) y no con el trámite.</p>
+  <p class="k relleno-pie">«Búsquedas»: las que no están borradas y usan un perfil con alguno de sus códigos. Las búsquedas usan un perfil (el trámite en una provincia): se crean en cada trámite o en <a class="lk" href="{% url 'panel:perfiles' %}">Catálogo y perfiles</a>.</p>
 </section>
 
 <section class="pn" aria-labelledby="titulo-coherencia">

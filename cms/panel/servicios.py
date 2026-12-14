@@ -11,6 +11,7 @@ from datetime import datetime
 
 from cita_watcher import config
 from cita_watcher.datos import busquedas, catalogo, citas, horarios, parametros, titulares
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.errores import ErrorUsuario
 
 from panel.bd import conectar
@@ -146,3 +147,32 @@ def fijar_codigos(alias: str, codigos: list[str]) -> None:
 def fijar_objetivo(provincia: str, objetivo: bool) -> None:
     with conectar() as conn:
         catalogo.fijar_objetivo(conn, provincia, objetivo)
+
+
+# --- Perfiles (fase 2f-2) -------------------------------------------------------------------
+
+
+def alta_perfil(provincia: str, alias: str) -> str:
+    """El perfil del trámite en esa provincia, desde el catálogo y la plantilla; nace sin
+    reconocer. Devuelve su id."""
+    with conectar() as conn:
+        perfil = datos_perfiles.desde_catalogo(conn, provincia, alias)
+        datos_perfiles.guardar(conn, perfil, origen=ORIGEN, solo_alta=True)
+    return perfil.id
+
+
+def alta_perfiles_lote(alias: str, provincias: list[str]) -> list[str]:
+    """Todos o ninguno."""
+    with conectar() as conn:
+        return datos_perfiles.alta_lote(conn, alias, provincias, origen=ORIGEN)
+
+
+def editar_perfil(perfil_id: str, documento: str, campos: list[str], texto_del_catalogo: bool) -> str:
+    """«version» o «sin_cambios» (lo mismo que la vigente: no se toca)."""
+    with conectar() as conn:
+        return datos_perfiles.editar(conn, perfil_id, documento, campos, texto_del_catalogo, origen=ORIGEN)
+
+
+def fijar_plantilla(alias: str, documento: str, campos: list[str]) -> None:
+    with conectar() as conn:
+        catalogo.fijar_plantilla(conn, alias, documento, campos)

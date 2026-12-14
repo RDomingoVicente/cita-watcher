@@ -1,0 +1,95 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Perfiles{% if provincia %} · {{ provincia }}{% endif %}{% endblock %}
+{% block contenido %}
+<section class="pn" aria-labelledby="titulo-perfiles">
+  <div class="ph">
+    <h1 id="titulo-perfiles" class="pt">Perfiles{% if provincia %} de {{ provincia }}{% endif %}</h1>
+    <div class="fila-acciones">
+      <a class="lk" href="{% url 'panel:tramites' %}">Trámites</a>
+      <a class="lk" href="{% url 'panel:provincias' %}">Provincias</a>
+    </div>
+  </div>
+  <div class="relleno-x">
+    <form method="get" class="fila-busqueda">
+      <label for="provincia" class="k">Provincia</label>
+      <select id="provincia" name="provincia" class="inp medio">
+        <option value="">Todas (resumen)</option>
+        {% for p in provincias %}<option value="{{ p }}"{% if p == provincia %} selected{% endif %}>{{ p }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="mod">Ver</button>
+    </form>
+    <p class="sub">Un perfil es la receta de una búsqueda en ICP: provincia, trámite (código y texto de su desplegable), documento y campos de acEntrada. Nace <span class="tag sin-horario">sin reconocer</span> y no se puede vigilar hasta reconocerlo contra ICP; al llegar a acCitar pasa a <span class="tag activa">hasta acCitar</span>.</p>
+  </div>
+
+  {% if provincia %}
+    {% if filas %}
+    <div class="tabla-desplazable">
+    <table class="tarjetas">
+      <thead><tr><th scope="col">Perfil</th><th scope="col">Trámite</th><th scope="col">Documento · campos</th><th scope="col">Verificación</th><th scope="col">Catálogo</th><th scope="col">Búsquedas</th></tr></thead>
+      <tbody>
+        {% for f in filas %}
+        <tr>
+          <td data-etiqueta="Perfil"><a class="seleccionar" href="{% url 'panel:perfil' f.perfil.id %}"><span class="nombre m">{{ f.perfil.id }}</span></a></td>
+          <td data-etiqueta="Trámite">{% for a in f.alias %}<a class="lk m" href="{% url 'panel:tramite' a %}">{{ a }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">sin trámite</span>{% endfor %}<span class="detalle-celda m">{{ f.perfil.tramite.codigo }} · {{ f.perfil.tramite.texto }}</span></td>
+          <td class="m" data-etiqueta="Documento · campos">{{ f.perfil.documento }}<span class="detalle-celda">{{ f.perfil.campos|join:", " }}</span></td>
+          <td data-etiqueta="Verificación"><span class="tag {{ f.verificacion.1 }}">{{ f.verificacion.0 }}</span></td>
+          <td data-etiqueta="Catálogo"><span class="tag {{ f.coherencia.clase }}">{{ f.coherencia.etiqueta }}</span></td>
+          <td class="m" data-etiqueta="Búsquedas">{% if f.busquedas %}{{ f.busquedas }}{% if f.activas %}<span class="detalle-celda">{{ f.activas }} activa{{ f.activas|pluralize }}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="vacio">{{ provincia }} no tiene perfiles todavía.</p>
+    {% endif %}
+  {% else %}
+    {% if resumen %}
+    <div class="tabla-desplazable">
+    <table class="tarjetas">
+      <thead><tr><th scope="col">Provincia</th><th scope="col">Perfiles</th>{% for clave, texto, clase in niveles %}<th scope="col">{{ texto|capfirst }}</th>{% endfor %}<th scope="col">Búsquedas</th></tr></thead>
+      <tbody>
+        {% for r in resumen %}
+        <tr>
+          <td data-etiqueta="Provincia"><a class="seleccionar" href="?provincia={{ r.provincia|urlencode }}"><span class="nombre">{{ r.provincia }}</span></a></td>
+          <td class="m" data-etiqueta="Perfiles">{{ r.perfiles }}</td>
+          {% for n, texto, clase in r.por_nivel %}<td class="m" data-etiqueta="{{ texto|capfirst }}">{% if n %}<span class="tag {{ clase }}">{{ n }}</span>{% else %}<span class="tenue">—</span>{% endif %}</td>{% endfor %}
+          <td class="m" data-etiqueta="Búsquedas">{% if r.busquedas %}{{ r.busquedas }}{% if r.activas %}<span class="detalle-celda">{{ r.activas }} activa{{ r.activas|pluralize }}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="vacio">No hay perfiles.</p>
+    {% endif %}
+    {% if sin_perfiles %}<p class="k relleno-pie">Vigilables con captura y sin perfiles ({{ sin_perfiles|length }}): elige una en el desplegable para crear los suyos, o créalos de varias provincias a la vez desde un <a class="lk" href="{% url 'panel:tramites' %}">trámite</a>.</p>{% endif %}
+    {% if invalidos %}<p class="k relleno-pie aviso">Perfiles sin versión vigente (no se pueden usar): {{ invalidos|join:", " }}.</p>{% endif %}
+  {% endif %}
+</section>
+
+{% if provincia %}
+<section class="pn" aria-labelledby="titulo-sin-perfil">
+  <div class="ph"><h2 id="titulo-sin-perfil" class="pt">Trámites de {{ provincia }} sin perfil</h2></div>
+  {% if sin_perfil %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Trámite</th><th scope="col">Código · texto en {{ provincia }}</th><th scope="col" class="r">Acción</th></tr></thead>
+    <tbody>
+      {% for s in sin_perfil %}
+      <tr>
+        <td data-etiqueta="Trámite"><a class="lk m" href="{% url 'panel:tramite' s.alias %}">{{ s.alias }}</a><span class="detalle-celda">{{ s.nombre }}</span></td>
+        <td class="m" data-etiqueta="Código · texto">{{ s.codigo }} · {{ s.texto }}</td>
+        <td class="r" data-etiqueta="Acción">{% if s.estado == "crear" %}<a class="mod" href="{% url 'panel:perfil_nuevo' %}?provincia={{ provincia|urlencode }}&amp;tramite={{ s.alias|urlencode }}">Crear perfil</a>{% else %}<span class="aviso">el id {{ s.id }} ya es de otro perfil</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="vacio">Todos los trámites que {{ provincia }} tiene en su catálogo ya tienen perfil (o la provincia no se puede vigilar).</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

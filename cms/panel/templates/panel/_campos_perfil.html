@@ -1,0 +1,16 @@
+{# Documento y campos de acEntrada (perfil o plantilla de un trámite, fase 2f-2). nie y nombre, siempre: sus casillas no se envían. #}
+<div class="campo">
+  <label for="{{ prefijo }}documento" class="k">Documento con el que se pide</label>
+  <select id="{{ prefijo }}documento" name="documento" class="inp medio">
+    {% for clave, texto in documentos %}<option value="{{ clave }}"{% if clave == documento %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+  </select>
+</div>
+<fieldset class="grupo">
+  <legend class="k">Campos de acEntrada</legend>
+  <div class="opciones">
+  {% for c in campos %}
+    <label class="opcion"><input type="checkbox" name="campos" value="{{ c.valor }}"{% if c.marcado %} checked{% endif %}{% if c.fijo %} disabled{% endif %}><span>{{ c.texto }}</span>{% if c.fijo %}<span class="k">siempre</span>{% endif %}</label>
+  {% endfor %}
+  </div>
+  <p class="k">Los que pide el formulario de acEntrada de ese trámite. Si no coinciden con la página, el recorrido para allí y el reconocimiento no lo sube.</p>
+</fieldset>

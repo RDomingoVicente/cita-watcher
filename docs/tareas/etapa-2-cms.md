@@ -508,9 +508,39 @@ nueva, que la búsqueda toma en su siguiente sesión. Dos pasos: 2f-1 (motor) y 
   burgos-huella-2 con el perfil leído de la base (consulta 137, SIN_CITA en acCitar, versión 9
   de burgos-huella-tie en `consulta.perfil_version_id`). Publicada en la v0.4.7.
 
-**2f-2 (CMS), pendiente:** `/perfiles` con resumen por provincia y desplegable de
-provincia; alta desde el catálogo (código y texto de `provincia_tramite`) y en lote desde un
-trámite; «Nueva búsqueda» por provincia; verificación de cada perfil a la vista.
+**2f-2 (CMS), hecha el 14/12/2026, tests en verde (integración 244, CMS 182) y revisada en local; v0.4.8.** Plan aprobado el
+14/12/2026 con tres decisiones: plantilla en `tramite`, ids `<provincia>-<alias>` y el
+reconocimiento desde el NAS aparte (2f-3).
+
+- Motor 0026: `tramite.documento` y `tramite.campos`, la **plantilla** de cada trámite (lo
+  que el catálogo no sabe: documento y campos de acEntrada), sembrada con lo de Burgos; un
+  trámite nuevo empieza con NIE, nie y nombre. Mismos CHECK que `perfil_version`.
+- `datos/catalogo.py`: `plantilla`, `fijar_plantilla` y `validar_documento_campos` (campos
+  en el orden de siempre, `ORDEN_CAMPOS`). `datos/perfiles.py`: `id_para` («Ávila» +
+  huellas → `avila-huellas`; los 16 de antes conservan su id), `candidatos` y `candidato`
+  (por provincia con captura: se puede crear, ya tiene perfil, no tiene el trámite, no se
+  puede vigilar o el id ya es de otro perfil), `desde_catalogo`, `alta_lote` (todo o
+  nada), `editar` (documento, campos y, si se pide, el texto de hoy en el catálogo) y
+  `busquedas_de`. `guardar` admite `solo_alta` y bloquea con un advisory lock en lugar de
+  `FOR UPDATE` (el CMS no tiene UPDATE en `perfil`).
+- CMS 0009: INSERT en `perfil` (id) y `perfil_version` (sin `verificacion` ni
+  `verificado`), UPDATE solo de `perfil_version.vigencia` y de la plantilla de `tramite`.
+- Pantallas: «Catálogo y perfiles» (`/perfiles`) deja de estar atenuada. Sin provincia,
+  resumen por provincia (perfiles por nivel de verificación y búsquedas); con el
+  desplegable, sus perfiles (trámite, código y texto, documento y campos, verificación,
+  coherencia con el catálogo y búsquedas) y los trámites que aún no tienen perfil allí.
+  `/perfiles/nuevo` enseña lo que saldría y «Crear» lo guarda; `/perfiles/<id>`: ficha,
+  versiones y edición (aviso si hay búsquedas activas: dejarán de consultar hasta
+  reconocer la versión nueva) y el comando para reconocerlo. En `/tramites/<alias>`, la
+  plantilla y «Perfiles por provincia» con casillas, vista previa y alta en lote.
+  «Nueva búsqueda»: provincia en un desplegable y sus trámites (sin JS: «Ver sus
+  trámites» es un POST con `paso=provincia` que no crea nada); los sin reconocer, marcados.
+- Sin cambios en el recorrido de ICP.
+
+**2f-3 (pendiente):** reconocer desde el NAS: `perfil reconocer ID` en la imagen del
+motor y botón «Reconocer» en el CMS que deja la petición en cola; `vigilar` la atiende en su
+siguiente turno libre (suelo y `sesion.nueva_min_s`). Hasta entonces: `catalogo.sh
+reconocer` en el HP con el NAS parado y `perfil verificacion ID acentrada` en el NAS.
 
 Plan original (01/12/2026):
 

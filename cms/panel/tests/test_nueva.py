@@ -32,7 +32,10 @@ class NuevaBusqueda(ConSesion):
         self.assertEqual([c.alias for c in r.context["sin_busqueda"]], [datos.ALIAS_2])
         self.assertEqual([c.alias for c in r.context["con_busqueda"]], [datos.ALIAS])
         self.assertContains(r, "Mostrar también clientes que ya tienen búsqueda")
-        self.assertContains(r, '<optgroup label="Burgos">', html=False)
+        # 2f-2: provincia en un desplegable y sus trámites al elegirla.
+        self.assertContains(r, '<option value="Burgos">Burgos</option>', html=False)
+        self.assertContains(r, "Ver sus trámites")
+        self.assertEqual(r.context["tramites_provincia"], [])
         self.assertContains(r, "Crear búsqueda")
 
     def test_alta_con_nombre(self) -> None:

@@ -2,7 +2,8 @@
 decisiones del usuario del 09/12/2026).
 
 - /tramites: trámites con alias (códigos, provincias, búsquedas) y coherencia de los perfiles.
-- /tramites/<alias>: cobertura por provincia y cambio de códigos.
+- /tramites/<alias>: cobertura por provincia y cambio de códigos; desde la 2f-2, su
+  plantilla y sus perfiles por provincia (panel/vistas_perfiles.py los guarda).
 - /tramites/nuevo: alta de un trámite.
 - /tramites/importar: tramites.json con vista previa; «Aplicar» guarda el mismo contenido
   revisado (su huella queda en la sesión) y nunca borra.
@@ -26,10 +27,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from cita_watcher.datos import catalogo
+from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.errores import ErrorUsuario
 from cita_watcher.perfiles import ETIQUETAS_GRUPO
 from panel import lecturas_catalogo as lc
 from panel import servicios
+from panel.lecturas_perfiles import NOMBRES_DOCUMENTO
+from panel.vistas_perfiles import opciones_campos
 from panel.bd import conectar
 from panel.filtros import opciones_filtro
 
@@ -38,6 +42,8 @@ log = logging.getLogger(__name__)
 MAX_FICHERO = 2 * 1024 * 1024  # tramites.json ocupa ~120 KB con 44 provincias
 CLAVE_HUELLA = "catalogo_huella"  # sesión: huella del contenido de la última vista previa
 MAX_FILAS_PREVIA = 300  # por tipo de cambio; el resto, solo contado
+ORDEN_CANDIDATO = (datos_perfiles.CREAR, datos_perfiles.YA_TIENE, datos_perfiles.ID_OCUPADO,
+                   datos_perfiles.NO_VIGILABLE, datos_perfiles.NO_LO_TIENE)
 
 
 def _ver_otra(url: str) -> HttpResponseRedirect:
@@ -86,13 +92,22 @@ def tramite(request: HttpRequest, alias: str) -> HttpResponse:
             return _ver_otra(reverse("panel:tramite", args=[alias]))
     with conectar() as conn:
         c = lc.cobertura(conn, alias)
-    if c is None:
-        raise Http404("no existe ese trámite")
+        if c is None:
+            raise Http404("no existe ese trámite")
+        # 2f-2: plantilla del trámite y sus perfiles por provincia (alta en lote).
+        plantilla = catalogo.plantilla(conn, alias)
+        candidatos = datos_perfiles.candidatos(conn, alias)
     contexto = {
         "ruta": f"trámites / {alias}",
         "c": c,
         "error": error,
         "codigos": escrito if escrito is not None else ", ".join(c.tramite.codigos),
+        "documentos": NOMBRES_DOCUMENTO.items(),
+        "documento": plantilla.documento,
+        "campos": opciones_campos(plantilla.campos),
+        # Primero las que se pueden crear; después, las que ya tienen perfil y el resto.
+        "candidatos": sorted(candidatos, key=lambda k: (ORDEN_CANDIDATO.index(k.estado), k.provincia)),
+        "por_crear": sum(1 for k in candidatos if k.estado == datos_perfiles.CREAR),
     }
     return render(request, "panel/tramite.html", contexto, status=estado)
 

@@ -28,7 +28,7 @@ SECCIONES = (
     ("consultas", "Consultas (todas)", None, None),  # sin decidir (09/12/2026)
     ("actividad", "Actividad del sistema", "panel:actividad", None),
     ("parametros", "Parámetros", "panel:parametros", None),
-    ("catalogo", "Catálogo y perfiles", None, "2f"),
+    ("catalogo", "Catálogo y perfiles", "panel:perfiles", None),
 )
 NAV_MOVIL = (
     ("busquedas", "Búsquedas", "panel:busquedas", None),
