@@ -125,6 +125,26 @@ def test_perfil_de_barcelona_coincide_con_su_citar_real() -> None:
     assert opciones[p.tramite.codigo] == p.tramite.texto
 
 
+@pytest.mark.parametrize("provincia", ["madrid", "barcelona"])
+@pytest.mark.parametrize("alias", ["recogida-tie", "asignacion-nie", "certificado-ue", "regreso"])
+def test_tramites_de_madrid_y_barcelona_en_su_citar(provincia: str, alias: str) -> None:
+    """Los otros cuatro trámites de Madrid y Barcelona (14/12/2026): código y texto como en
+    su citar real; documento y campos, los de Burgos (acEntrada visto con `reconocer` el
+    14/12/2026), salvo el regreso de Barcelona, que no pide año ni caducidad."""
+    p = perfiles.cargar(f"{provincia}-{alias}", PERFILES)
+    burgos = perfiles.cargar(f"burgos-{alias}", PERFILES)
+    assert p.provincia == provincia.capitalize()
+    assert p.oficina == perfiles.Opcion("99", "Cualquier oficina")
+    citar = analizar(leer(f"citar_{provincia}"))
+    assert citar.valor("prov_selecc") == p.provincia
+    [grupo] = [id_ for id_, texto in citar.etiquetas.items() if texto == p.etiqueta_grupo]
+    opciones = {o.valor: o.texto for o in citar.desplegables[grupo]}
+    assert opciones[p.tramite.codigo] == p.tramite.texto
+    assert p.tramite.codigo == burgos.tramite.codigo
+    campos = ("nie", "nombre") if p.id == "barcelona-regreso" else burgos.campos
+    assert (p.grupo_tramite, p.documento, p.campos) == (burgos.grupo_tramite, burgos.documento, campos)
+
+
 def test_perfiles_con_pasaporte_y_datos_nuevos() -> None:
     asignacion = perfiles.cargar("burgos-asignacion-nie", PERFILES)
     assert asignacion.documento == "pasaporte" and "anno_nacimiento" in asignacion.campos

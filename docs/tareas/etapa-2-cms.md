@@ -386,6 +386,18 @@ Entregas:
     (11/12/2026, `barcelona-huella`, consulta 136): SIN_CITA en acCitar, mismas páginas
     que Madrid (05 y 06b). Sin verificar, como Madrid, HAY_CITA y la reserva. Una sola
     versión para las dos.
+  - **Los otros cuatro trámites en Madrid y Barcelona (14/12/2026, v0.4.6).** Ocho perfiles
+    TOML (`madrid-` y `barcelona-` × `recogida-tie`, `asignacion-nie`, `certificado-ue`,
+    `regreso`), con los códigos de Burgos y el texto del citar real de cada provincia (02b,
+    02c): en Madrid «POLICIA-ASIGNACIÓN DE N.I.E.», y en las dos el regreso sin «POLICIA-».
+    `catalogo.sh reconocer` del usuario (ICP real) en los ocho, hasta acEntrada: los mismos
+    formularios que en Burgos salvo dos diferencias. La asignación de NIE no ofrece N.I.E.
+    (D.N.I. marcado o pasaporte; sin efecto, se pide con pasaporte), y el **regreso de
+    Barcelona** no pide año de nacimiento ni caducidad (documento y nombre, la forma de la
+    04c): `campos = ["nie", "nombre"]`. Un `challenge_f5` del crawler en Madrid (12:40 UTC)
+    por lanzar los reconocimientos seguidos: entre uno y otro, al menos `sesion.nueva_min_s`.
+    Sin migraciones: los perfiles van en las dos imágenes. **Sin verificar** de acEntrada en
+    adelante (acValidarEntrada, acCitar, HAY_CITA y reserva) en los ocho.
   - Orden decidido por el usuario (08/12/2026): recogida de TIE, certificado UE solo con
     NIE, y después asignación de NIE y regreso con los datos nuevos. Imagen y NAS, al final
     (v0.4.0).

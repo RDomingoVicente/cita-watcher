@@ -79,12 +79,14 @@ class Tramites(ConSesion):
         self.assertEqual(regreso.estado, "texto")
         self.assertEqual(regreso.en_catalogo, datos.REGRESO_OTRO_TEXTO)
         self.assertEqual(regreso.alias, ("regreso",))
-        # Madrid y Barcelona no están en el catálogo de test (perfiles del 10/12/2026).
-        self.assertEqual(estados["madrid-huella-tie"].estado, "sin_provincia")
-        self.assertEqual(estados["barcelona-huella-tie"].estado, "sin_provincia")
+        # Madrid y Barcelona no están en el catálogo de test (perfiles del 10 y el 14/12/2026).
+        for provincia in ("madrid", "barcelona"):
+            for tramite in ("huella-tie", "recogida-tie", "asignacion-nie", "certificado-ue", "regreso"):
+                with self.subTest(perfil=f"{provincia}-{tramite}"):
+                    self.assertEqual(estados[f"{provincia}-{tramite}"].estado, "sin_provincia")
         self.assertContains(r, "texto distinto")
         self.assertContains(r, "provincia fuera del catálogo")
-        self.assertContains(r, "3 por revisar")
+        self.assertContains(r, "11 por revisar")
 
     def test_cobertura_primero_las_que_no_lo_tienen(self) -> None:
         r = self.client.get(reverse("panel:tramite", args=["recogida-tie"]))

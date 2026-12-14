@@ -1,0 +1,18 @@
+# Madrid, asignación de NIE. Código y texto del HTML real de citar de Madrid
+# (/icpplustiem/, captura del 10/12/2026; tests/fixtures/icp/02b-citar-madrid.html).
+# Verificado contra ICP real hasta acEntrada (`reconocer` del 14/12/2026): D.N.I. (marcado por
+# defecto) o pasaporte, sin N.I.E. (Burgos sí lo ofrece); nombre, año de nacimiento y país de
+# nacionalidad, como en Burgos. De acEntrada en adelante NO VERIFICADO contra ICP real.
+id = "madrid-asignacion-nie"
+provincia = "Madrid"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "pasaporte"
+campos = ["nie", "nombre", "nacionalidad", "anno_nacimiento"]  # «nie»: número del pasaporte
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Madrid)
+codigo = "4031"
+texto = "POLICIA-ASIGNACIÓN DE N.I.E."

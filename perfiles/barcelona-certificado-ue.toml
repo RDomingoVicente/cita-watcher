@@ -1,0 +1,18 @@
+# Barcelona, certificado de registro de ciudadano de la UE. Código y texto del HTML real de citar de Barcelona
+# (/icpplustieb/, captura del 10/12/2026; tests/fixtures/icp/02c-citar-barcelona.html).
+# Verificado contra ICP real hasta acEntrada (`reconocer` del 14/12/2026): N.I.E. (marcado por defecto), D.N.I.
+# o pasaporte y nombre, sin nacionalidad, como en Burgos.
+# De acEntrada en adelante (acValidarEntrada, acCitar) NO VERIFICADO contra ICP real.
+id = "barcelona-certificado-ue"
+provincia = "Barcelona"            # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Barcelona)
+codigo = "4038"
+texto = "POLICIA-CERTIFICADO DE REGISTRO DE CIUDADANO DE LA U.E."

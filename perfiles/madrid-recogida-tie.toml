@@ -1,0 +1,18 @@
+# Madrid, recogida de la TIE. Código y texto del HTML real de citar de Madrid
+# (/icpplustiem/, captura del 10/12/2026; tests/fixtures/icp/02b-citar-madrid.html).
+# Verificado contra ICP real hasta acEntrada (`reconocer` del 14/12/2026): solo N.I.E., NIE y
+# nombre, sin nacionalidad, como en Burgos. De acEntrada en adelante (acValidarEntrada,
+# acCitar) NO VERIFICADO contra ICP real.
+id = "madrid-recogida-tie"
+provincia = "Madrid"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre"]  # sin nacionalidad
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Madrid)
+codigo = "4036"
+texto = "POLICIA - RECOGIDA DE TARJETA DE IDENTIDAD DE EXTRANJERO (TIE)"

@@ -1,0 +1,20 @@
+# Barcelona, autorización de regreso. Código y texto del HTML real de citar de Barcelona
+# (/icpplustieb/, captura del 10/12/2026; tests/fixtures/icp/02c-citar-barcelona.html).
+# El texto de la opción no lleva el «POLICIA-» de Burgos.
+# Verificado contra ICP real hasta acEntrada (`reconocer` del 14/12/2026): N.I.E. (marcado por defecto), D.N.I. o
+# pasaporte y nombre, SIN año de nacimiento ni caducidad de la tarjeta (Burgos y Madrid sí
+# los piden): la misma forma que el certificado UE (fixture 04c).
+# De acEntrada en adelante (acValidarEntrada, acCitar) NO VERIFICADO contra ICP real.
+id = "barcelona-regreso"
+provincia = "Barcelona"            # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre"]         # en Barcelona, sin año ni caducidad
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Barcelona)
+codigo = "20"
+texto = "AUTORIZACIÓN DE REGRESO"

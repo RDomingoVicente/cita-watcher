@@ -1,0 +1,20 @@
+# Madrid, autorización de regreso. Código y texto del HTML real de citar de Madrid
+# (/icpplustiem/, captura del 10/12/2026; tests/fixtures/icp/02b-citar-madrid.html).
+# El texto de la opción no lleva el «POLICIA-» de Burgos.
+# Verificado contra ICP real hasta acEntrada (`reconocer` del 14/12/2026): N.I.E. (marcado por defecto) o pasaporte,
+# nombre, año de nacimiento y caducidad de la tarjeta (txtFecha), sin nacionalidad, como en
+# Burgos (aquí el año no lleva «required»; se rellena igual).
+# De acEntrada en adelante (acValidarEntrada, acCitar) NO VERIFICADO contra ICP real.
+id = "madrid-regreso"
+provincia = "Madrid"               # texto de la opción en index.html
+grupo_tramite = "policia"          # policia | extranjeria (desplegable de citar)
+documento = "nie"
+campos = ["nie", "nombre", "anno_nacimiento", "caducidad_tarjeta"]
+
+[oficina]                          # desplegable «sede» de citar
+codigo = "99"
+texto = "Cualquier oficina"
+
+[tramite]                          # desplegable del grupo (tramiteGrupo[1] en Madrid)
+codigo = "20"
+texto = "AUTORIZACIÓN DE REGRESO"

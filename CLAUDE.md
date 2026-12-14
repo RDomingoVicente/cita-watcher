@@ -136,7 +136,8 @@ bloquea la IP de casa durante horas o días.
   `/icpplustieb/` (Barcelona); vigilar y probar solo usan `urls.PREFIJOS_VIGILANCIA`:
   `/icpplus/` y, desde el 10/12/2026, `/icpplustiem/` (Madrid) y `/icpplustieb/`
   (Barcelona), verificadas hasta acCitar con SIN_CITA (`probar` del 11/12/2026); HAY_CITA
-  y la reserva en esas dos, sin verificar.
+  y la reserva en esas dos, sin verificar. Perfiles de los cinco trámites en las dos (v0.4.6, 14/12/2026):
+  huellas hasta acCitar; los otros cuatro, solo hasta acEntrada (`catalogo.sh reconocer`).
 - **Reserva automática** (`icp/reserva.py`): comprobar cada página antes de cada clic y,
   si algo no cuadra, **parar** (sin reintentos ni caminos alternativos). Una cita por
   titular (advisory lock y `cita_reservada`); interruptor `reserva.automatica`. Nunca
