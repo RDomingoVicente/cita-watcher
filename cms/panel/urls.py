@@ -51,5 +51,8 @@ urlpatterns = [
     # «<provincia>-<alias>»: siempre llevan guion).
     path("perfiles", vistas_perfiles.perfiles, name="perfiles"),
     path("perfiles/nuevo", vistas_perfiles.perfil_nuevo, name="perfil_nuevo"),
+    path("perfiles/reconocer", vistas_perfiles.perfiles_reconocer, name="perfiles_reconocer"),  # 2f-3
     path("perfiles/<slug:perfil_id>", vistas_perfiles.perfil, name="perfil"),
+    path("perfiles/<slug:perfil_id>/reconocer", vistas_perfiles.perfil_reconocer, name="perfil_reconocer"),
+    path("perfiles/<slug:perfil_id>/cancelar", vistas_perfiles.perfil_cancelar, name="perfil_cancelar"),
 ]

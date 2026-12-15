@@ -116,7 +116,7 @@ def _motivo_perfil(conn: psycopg.Connection, busqueda_id: int) -> str | None:
     if fila[1] is None:
         return f"su perfil {fila[0]} no tiene versión vigente"
     if fila[1] == "sin_reconocer":
-        return f"su perfil {fila[0]} está sin reconocer (catalogo.sh reconocer)"
+        return f"su perfil {fila[0]} está sin reconocer (pide su reconocimiento en el CMS o con perfil reconocer)"
     return None
 
 

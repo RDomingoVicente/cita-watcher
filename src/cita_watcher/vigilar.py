@@ -9,6 +9,12 @@
   sesión del navegador de esa búsqueda.
 - Tras HAY_CITA, esa búsqueda deja de consultarse y su sesión se queda abierta para la
   persona (aviso y noVNC: paso 1d).
+- Reconocimientos de perfiles pedidos desde el CMS o la CLI (fase 2f-3, 0027): con el
+  breaker cerrado y sin ninguna sesión en manos de la persona (su navegador saldría en la
+  misma pantalla de Xvfb que ve por noVNC), la petición pendiente más antigua pasa por
+  delante de la siguiente consulta en cuanto lo permiten el suelo global y
+  `sesion.nueva_min_s`. Mientras espera, solo consultan las búsquedas con su sesión
+  abierta (no abren navegador). Al arrancar, la que quedó en curso pasa a fallo.
 """
 
 from __future__ import annotations
@@ -22,8 +28,8 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import avisos, breaker, db, logs, planificador, recorrido
-from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros
+from cita_watcher import avisos, breaker, db, logs, planificador, reconocer, recorrido
+from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros, reconocimientos
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.icp import intervalo
@@ -38,19 +44,22 @@ LATIDO_S = 60.0
 TRAS_CONSULTA_S = 1.0
 
 Ejecutor = Callable[[psycopg.Connection, recorrido.Objetivo, recorrido.EstadoBusqueda, Parametros], Any]
+Reconocedor = Callable[[psycopg.Connection, reconocimientos.Reconocimiento, Parametros], Any]
 
 
 def describir_plan(conn: psycopg.Connection) -> str:
     activas = [b for b in busquedas.listar(conn) if b.activa]
+    n = reconocimientos.en_cola(conn)
+    cola = f"; {n} reconocimiento(s) en cola" if n else ""
     if not activas:
-        return "ninguna búsqueda activa"
+        return "ninguna búsqueda activa" + cola
     partes = []
     for b in activas:
         if b.vigente:
             partes.append(f"{b.nombre} ({b.vigente.ventana()})")
         else:
             partes.append(f"{b.nombre} (sin horario vigente; programado desde {local(b.programado_desde)})")
-    return f"{len(activas)} activa(s): " + "; ".join(partes) + " (ritmo: frecuencia.franjas)"
+    return f"{len(activas)} activa(s): " + "; ".join(partes) + " (ritmo: frecuencia.franjas)" + cola
 
 
 def _headless() -> bool:
@@ -70,8 +79,10 @@ def _ciclo(
     ejecutor: Ejecutor,
     ahora: datetime,
     notificar: recorrido.Notificar = avisos.enviar,
+    reconocedor: Reconocedor | None = None,
 ) -> tuple[float, bool]:
-    """Una vuelta. Devuelve (segundos hasta la siguiente, si se hizo una consulta)."""
+    """Una vuelta. Devuelve (segundos hasta la siguiente, si se tocó ICP: una consulta o
+    un reconocimiento)."""
     objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
 
     # Tras HAY_CITA la sesión queda para la persona, pero no para siempre (0014): agotado
@@ -111,6 +122,24 @@ def _ciclo(
     # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
     ultima_nueva = intervalo.ultima_sesion_nueva(conn)
     no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
+    ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+
+    # Reconocimiento pendiente (2f-3): primero en cuanto se pueda abrir navegador; nunca
+    # con una sesión en manos de la persona.
+    pendiente = None
+    if reconocedor is not None and not any(e.en_manos_de_persona for e in estados.values()):
+        pendiente = reconocimientos.siguiente(conn)
+    cuando_rec = None
+    if pendiente is not None:
+        suelo = ultima_global + timedelta(seconds=params.intervalo_minimo_s) if ultima_global else ahora
+        cuando_rec = max(ahora, suelo, no_antes or ahora)
+        if cuando_rec <= ahora:
+            try:
+                reconocedor(conn, pendiente, params)  # type: ignore[misc]
+            except intervalo.IntervaloNoCumplido as exc:
+                return min(max(exc.restante.total_seconds(), 1.0), LATIDO_S), False
+            return TRAS_CONSULTA_S, True
+
     candidatas = [
         planificador.Candidata(
             bid, obj.horario, consultas.ultima(conn, bid), estados[bid].u,
@@ -118,10 +147,13 @@ def _ciclo(
         )
         for bid, obj in objetivos.items()
         if not estados[bid].en_manos_de_persona and not estados[bid].pausada
+        # Con un reconocimiento esperando, el próximo navegador nuevo es suyo.
+        and (pendiente is None or _sesion_reutilizable(estados[bid]))
     ]
     franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
-    ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
     turno = planificador.siguiente(candidatas, franja, ahora, ultima_global, params.intervalo_minimo_s)
+    if cuando_rec is not None and (turno is None or turno[1] >= cuando_rec):
+        return min(max((cuando_rec - ahora).total_seconds(), 1.0), LATIDO_S), False
     if turno is None:
         return LATIDO_S, False
     bid, cuando = turno
@@ -155,11 +187,14 @@ def ejecutar(
     max_consultas: int | None = None,
     ahora: Callable[[], datetime] = lambda: datetime.now(UTC),
     notificar: recorrido.Notificar = avisos.enviar,
+    reconocedor: Reconocedor | None = None,
 ) -> None:
-    """Bucle de vigilancia. `max_avisos`, `max_consultas` y `ejecutor`: solo para los tests
-    (con un ejecutor falso no se toca ni la red ni ICP)."""
+    """Bucle de vigilancia. `max_avisos`, `max_consultas`, `ejecutor` y `reconocedor`: solo
+    para los tests (con un ejecutor falso no se toca ni la red ni ICP; sin `reconocedor`,
+    con un ejecutor falso no se atienden reconocimientos)."""
     db.comprobar_migraciones(conn)
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
+    reconocimientos.abandonar(conn)  # el que estaba en curso al pararse: fallo
     params = parametros.cargar(conn)
     logs.fijar_retencion(params.logs_retencion_dias)  # 0022; sin CITA_LOGS_DIR no hace nada
     log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
@@ -176,11 +211,16 @@ def ejecutar(
         def ejecutor(c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Parametros) -> Any:
             return recorrido.ejecutar(c, o, e, p, abrir_contexto=abrir, notificar=aviso)
 
+        if reconocedor is None:
+            def reconocedor(c: psycopg.Connection, r: reconocimientos.Reconocimiento, p: Parametros) -> Any:
+                with logs.en_busqueda(f"reconocer:{r.perfil_id}"):
+                    return reconocer.atender(c, r, p, abrir_contexto=abrir, notificar=aviso)
+
     estados: dict[int, recorrido.EstadoBusqueda] = {}
     recibidos = hechas = 0
     try:
         while (max_avisos is None or recibidos < max_avisos) and (max_consultas is None or hechas < max_consultas):
-            espera, consulto = _ciclo(conn, params, estados, ejecutor, ahora(), notificar)
+            espera, consulto = _ciclo(conn, params, estados, ejecutor, ahora(), notificar, reconocedor)
             hechas += consulto
             if max_consultas is not None and hechas >= max_consultas:
                 break

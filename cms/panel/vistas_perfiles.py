@@ -8,9 +8,11 @@
   versión nueva, sin reconocer.
 - /tramites/<alias>/plantilla y /tramites/<alias>/perfiles: plantilla del trámite y alta en
   lote con vista previa (todo o nada).
+- Reconocimientos (2f-3, plan aprobado el 15/12/2026): /perfiles/<id>/reconocer y
+  /perfiles/<id>/cancelar ponen en cola o cancelan la petición; /perfiles/reconocer, todos
+  los sin reconocer de una provincia. Los atiende `vigilar` en el NAS.
 
-Escrituras solo con cita_watcher.datos (panel/servicios.py). El CMS no toca ICP: el
-reconocimiento sigue siendo `catalogo.sh reconocer` (2f-3 lo llevará al motor).
+Escrituras solo con cita_watcher.datos (panel/servicios.py). El CMS no toca ICP.
 Datos públicos de ICP.
 """
 
@@ -28,6 +30,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from cita_watcher.datos import catalogo
 from cita_watcher.datos import perfiles as datos_perfiles
+from cita_watcher.datos import reconocimientos
 from cita_watcher.errores import ErrorUsuario
 from panel import lecturas_perfiles as lp
 from panel import servicios
@@ -87,6 +90,7 @@ def perfiles(request: HttpRequest) -> HttpResponse:
         if provincia:
             contexto["filas"] = lp.filas(conn, provincia)
             contexto["sin_perfil"] = lp.sin_perfil(conn, provincia)
+            contexto["por_reconocer"] = reconocimientos.por_pedir(conn, provincia)
         else:
             resumen = lp.resumen(conn)
             contexto["resumen"] = resumen
@@ -153,7 +157,7 @@ def perfil(request: HttpRequest, perfil_id: str) -> HttpResponse:
         try:
             resultado = servicios.editar_perfil(perfil_id, documento, campos, texto)
         except ErrorUsuario as exc:
-            if str(exc).startswith(("no existe el perfil", "id de perfil no válido", f"el perfil {perfil_id} no tiene")):
+            if _no_existe(exc, perfil_id):
                 raise Http404("no existe ese perfil") from None
             error, estado = _mayuscula(str(exc)) + ".", 422
             escrito = (documento, campos, texto)
@@ -180,11 +184,66 @@ def perfil(request: HttpRequest, perfil_id: str) -> HttpResponse:
         "documento": documento,
         "campos": opciones_campos(campos),
         "texto_catalogo": escrito[2] if escrito else False,
-        "comando": lp.comando_reconocer(f.fila),
         "error": error,
         "historial": [(v, lp.verificacion(v.verificacion)) for v in f.historial],
+        "reconocimientos": [(r, lp.estado_reconocimiento(r)) for r in f.reconocimientos],
     }
     return render(request, "panel/perfil.html", contexto, status=estado)
+
+
+# --- Reconocimientos (2f-3) -----------------------------------------------------------------
+
+
+def _no_existe(exc: ErrorUsuario, perfil_id: str) -> bool:
+    return str(exc).startswith(("no existe el perfil", "id de perfil no válido", f"el perfil {perfil_id} no tiene versión"))
+
+
+@require_POST
+def perfil_reconocer(request: HttpRequest, perfil_id: str) -> HttpResponse:
+    try:
+        servicios.pedir_reconocimiento(perfil_id)
+    except ErrorUsuario as exc:
+        if _no_existe(exc, perfil_id):
+            raise Http404("no existe ese perfil") from None
+        messages.error(request, f"No se ha pedido: {exc}.")
+    else:
+        log.info("perfil %s: reconocimiento pedido desde el CMS", perfil_id)
+        messages.success(request, f"Reconocimiento de {perfil_id} en cola. Lo hace el motor del NAS en cuanto "
+                                  "pueda abrir un navegador nuevo (como mucho uno cada 10 minutos).")
+    return _ver_otra(reverse("panel:perfil", args=[perfil_id]) + "#reconocimiento")
+
+
+@require_POST
+def perfil_cancelar(request: HttpRequest, perfil_id: str) -> HttpResponse:
+    try:
+        servicios.cancelar_reconocimiento(perfil_id)
+    except ErrorUsuario as exc:
+        if _no_existe(exc, perfil_id):
+            raise Http404("no existe ese perfil") from None
+        messages.error(request, f"No se ha cancelado: {exc}.")
+    else:
+        log.info("perfil %s: reconocimiento cancelado desde el CMS", perfil_id)
+        messages.success(request, f"Reconocimiento de {perfil_id} cancelado.")
+    return _ver_otra(reverse("panel:perfil", args=[perfil_id]) + "#reconocimiento")
+
+
+@require_POST
+def perfiles_reconocer(request: HttpRequest) -> HttpResponse:
+    provincia = request.POST.get("provincia", "")[:60]
+    with conectar() as conn:
+        elegibles = lp.provincias_elegibles(conn)
+    if provincia not in elegibles:
+        messages.error(request, "Elige una provincia de la lista.")
+        return _ver_otra(_url_perfiles())
+    try:
+        ids = servicios.pedir_reconocimientos_provincia(provincia)
+    except ErrorUsuario as exc:
+        messages.error(request, f"No se ha pedido ninguno: {exc}.")
+    else:
+        log.info("%s: %d reconocimientos pedidos desde el CMS", provincia, len(ids))
+        messages.success(request, f"{len(ids)} reconocimiento{'s' if len(ids) != 1 else ''} en cola: "
+                                  f"{', '.join(ids)}. El motor los hace de uno en uno, cada 10 minutos como mínimo.")
+    return _ver_otra(_url_perfiles(provincia))
 
 
 # --- Desde un trámite: plantilla y alta en lote ---------------------------------------------

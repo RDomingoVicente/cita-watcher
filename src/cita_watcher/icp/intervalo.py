@@ -35,7 +35,7 @@ INTERVALO_POR_DEFECTO = timedelta(seconds=20)
 # Si la tabla `parametro` no tiene `sesion.nueva_min_s` vigente (0015).
 SESION_NUEVA_POR_DEFECTO = timedelta(seconds=600)
 LOCK_RECORRIDO = 2_481_126_002
-ORIGENES = ("vigilar", "probar")
+ORIGENES = ("vigilar", "probar", "reconocer")  # reconocer: 0027 (2f-3)
 
 
 class IntervaloNoCumplido(ErrorUsuario):

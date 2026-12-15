@@ -531,16 +531,49 @@ reconocimiento desde el NAS aparte (2f-3).
   coherencia con el catálogo y búsquedas) y los trámites que aún no tienen perfil allí.
   `/perfiles/nuevo` enseña lo que saldría y «Crear» lo guarda; `/perfiles/<id>`: ficha,
   versiones y edición (aviso si hay búsquedas activas: dejarán de consultar hasta
-  reconocer la versión nueva) y el comando para reconocerlo. En `/tramites/<alias>`, la
+  reconocer la versión nueva) y el comando para reconocerlo (en la 2f-3, el botón). En `/tramites/<alias>`, la
   plantilla y «Perfiles por provincia» con casillas, vista previa y alta en lote.
   «Nueva búsqueda»: provincia en un desplegable y sus trámites (sin JS: «Ver sus
   trámites» es un POST con `paso=provincia` que no crea nada); los sin reconocer, marcados.
 - Sin cambios en el recorrido de ICP.
 
-**2f-3 (pendiente):** reconocer desde el NAS: `perfil reconocer ID` en la imagen del
-motor y botón «Reconocer» en el CMS que deja la petición en cola; `vigilar` la atiende en su
-siguiente turno libre (suelo y `sesion.nueva_min_s`). Hasta entonces: `catalogo.sh
-reconocer` en el HP con el NAS parado y `perfil verificacion ID acentrada` en el NAS.
+**2f-3 (reconocer desde el NAS), hecha el 15/12/2026, tests en verde (unitarios, integración y CMS 191), v0.4.9; pendiente de la prueba
+real.** Plan aprobado el 15/12/2026 con tres decisiones: el reconocimiento pasa por delante
+de la siguiente consulta (como mucho uno cada 10 minutos y nunca con un relevo del CAPTCHA
+en curso), solo se piden perfiles «sin_reconocer» y por ntfy solo se avisa de «no coincide»
+y de los fallos.
+
+- Motor 0027: tabla `reconocimiento` (petición pegada a la versión del perfil: pendiente →
+  en curso → coincide, no coincide o fallo; o cancelado), como mucho una abierta por perfil
+  (índice único parcial); `icp_recorrido.origen` admite `reconocer` (cuenta para el suelo y
+  para las sesiones nuevas). Legible para `cita_ro`.
+- `datos/reconocimientos.py`: `pedir` (perfil sin reconocer de una provincia vigilable, con
+  NOTIFY), `pedir_provincia` y `por_pedir`, `cancelar` (solo la pendiente), y para el motor
+  `siguiente`, `empezar`, `terminar` y `abandonar`. `datos.perfiles.guardar`: una versión
+  nueva cancela la petición pendiente de la anterior.
+- `reconocer.py` (motor): comprueba la versión y el nivel (si no cuadran, cancelada), la
+  salida (si falla, fallo sin tocar ICP), pide turno con `sesion_nueva=True` (si no toca,
+  sigue pendiente), abre un navegador con el perfil de verdad y sin titular, recorre hasta
+  acEntrada sin escribir ni enviar nada, lo cierra, guarda el HTML ofuscado en
+  `capturas/reconocimiento/AAAA/MM/DD/HHMMSS-<perfil>/` y compara el formulario
+  (`diferencias_acentrada`): si coincide, «acentrada»; si no, guarda las diferencias y
+  avisa. WAF_RECHAZO abre el breaker y el problema `waf` de siempre (un aviso, deduplicado);
+  CAPTCHA, DESCONOCIDO o un error del navegador, la pausa corta. Sin reintentos.
+- `vigilar`: al arrancar, la petición que quedó en curso pasa a fallo («se reinició»). En
+  cada vuelta, con el breaker cerrado y ninguna sesión en manos de la persona, atiende la
+  pendiente más antigua en cuanto lo permiten el suelo y `sesion.nueva_min_s`; mientras
+  espera, solo consultan las búsquedas con su sesión abierta (el siguiente navegador nuevo
+  es del reconocimiento).
+- CLI: `perfil reconocer ID`, `perfil reconocer --provincia X`, `perfil cancelar ID` y
+  `perfil reconocimientos [ID]`.
+- CMS 0010: SELECT de `reconocimiento`, INSERT (perfil, versión, origen) y UPDATE de
+  `estado`, `terminado` y `mensaje` (cancelar). Ficha del perfil: sección «Reconocimiento»
+  con «Reconocer», «Cancelar el reconocimiento en cola» y las últimas peticiones con su
+  resultado y diferencias (el comando del HP ya no sale). `/perfiles?provincia=X`: etiqueta
+  «en cola» o «en curso» y «Reconocer los N sin reconocer».
+- `catalogo.sh reconocer` sigue en el HP para pruebas locales (con el NAS parado).
+- **Sin verificar contra ICP real:** la primera prueba la hace el usuario en el NAS (un
+  perfil sin reconocer, «Reconocer» y los logs de `vigilar` hasta «coincide»).
 
 Plan original (01/12/2026):
 

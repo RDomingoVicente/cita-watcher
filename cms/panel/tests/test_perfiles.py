@@ -29,6 +29,7 @@ def _borrar_perfil(perfil_id: str) -> None:
             c.execute(f"DELETE FROM {tabla} WHERE busqueda_id IN (SELECT id FROM busqueda WHERE perfil = %s)",
                       (perfil_id,))
         c.execute("DELETE FROM busqueda WHERE perfil = %s", (perfil_id,))
+        c.execute("DELETE FROM reconocimiento WHERE perfil_id = %s", (perfil_id,))  # 2f-3
         c.execute("DELETE FROM perfil_version WHERE perfil_id = %s", (perfil_id,))
         c.execute("DELETE FROM perfil WHERE id = %s", (perfil_id,))
 
@@ -107,8 +108,9 @@ class Perfiles(ConSesion):
         self.assertEqual(_versiones(NUEVO), [("nie", ["nie", "nombre"], "sin_reconocer", "cms", True)])
         r = self.client.get(r["Location"])
         self.assertContains(r, "creado, sin reconocer")
-        # Las comillas, escapadas por la plantilla (en el navegador se ven tal cual).
-        self.assertContains(r, "herramientas/catalogo.sh reconocer &quot;Badajoz&quot; recogida-tie")
+        # 2f-3: se reconoce desde la ficha (lo hace el motor), ya no con un comando del HP.
+        self.assertContains(r, "Reconocer</button>")
+        self.assertNotContains(r, "catalogo.sh reconocer")
         # Otra vez: ya tiene perfil.
         r = self.client.post(url, {"provincia": "Badajoz", "tramite": "recogida-tie"})
         self.assertEqual(r.status_code, 422)

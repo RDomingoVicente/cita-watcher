@@ -35,6 +35,7 @@ TABLAS_DATOS = [
     "cita_reservada", "sesion_reserva", "cita_ofertada", "consulta", "busqueda_horario",
     "busqueda_evento", "busqueda", "titular", "breaker_evento", "icp_recorrido", "aviso_problema",
     "aviso", "provincia", "catalogo_rechazo",  # 0023 (provincia_tramite, por CASCADE)
+    "reconocimiento",  # 0027
 ]
 
 

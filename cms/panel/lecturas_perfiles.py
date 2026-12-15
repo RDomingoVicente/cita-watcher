@@ -5,6 +5,7 @@
 - Perfiles de una provincia, con su trámite del catálogo, verificación, búsquedas y
   coherencia con la última captura; y los trámites de esa provincia que aún no tienen perfil.
 - Ficha de un perfil: versión vigente, historial y búsquedas.
+- Reconocimientos (2f-3, motor 0027, CMS 0010): el último de cada perfil y los de su ficha.
 
 Datos públicos de ICP: sin datos personales.
 """
@@ -18,6 +19,7 @@ import psycopg
 from cita_watcher import perfiles
 from cita_watcher.datos import catalogo
 from cita_watcher.datos import perfiles as datos_perfiles
+from cita_watcher.datos import reconocimientos
 from cita_watcher.errores import ErrorUsuario
 from panel import lecturas_catalogo as lc
 
@@ -35,6 +37,15 @@ NOMBRES_CAMPO = {
     "caducidad_tarjeta": "caducidad de la tarjeta",
 }
 NOMBRES_DOCUMENTO = {"nie": "NIE", "pasaporte": "pasaporte"}
+# Estado de una petición de reconocimiento: (texto, clase de la etiqueta).
+RECONOCIMIENTO = {
+    reconocimientos.PENDIENTE: ("en cola", "pausada"),
+    reconocimientos.EN_CURSO: ("en curso", "pausada"),
+    reconocimientos.COINCIDE: ("coincide", "activa"),
+    reconocimientos.NO_COINCIDE: ("no coincide", "waf"),
+    reconocimientos.FALLO: ("fallo", "waf"),
+    reconocimientos.CANCELADO: ("cancelado", "sin-horario"),
+}
 
 
 def verificacion(nivel: str | None) -> tuple[str, str]:
@@ -48,10 +59,21 @@ class FilaPerfil:
     busquedas: int  # sin archivar
     activas: int
     coherencia: lc.Coherencia
+    reconocimiento: reconocimientos.Reconocimiento | None = None  # la última petición
 
     @property
     def verificacion(self) -> tuple[str, str]:
         return verificacion(self.perfil.verificacion)
+
+    @property
+    def en_cola(self) -> tuple[str, str] | None:
+        """Etiqueta de la petición abierta (en cola o en curso), si la hay."""
+        r = self.reconocimiento
+        return RECONOCIMIENTO[r.estado] if r is not None and r.abierto else None
+
+    @property
+    def puede_reconocer(self) -> bool:
+        return self.perfil.verificacion == "sin_reconocer" and self.en_cola is None
 
 
 @dataclass(frozen=True)
@@ -89,8 +111,9 @@ def filas(conn: psycopg.Connection, provincia: str | None = None) -> list[FilaPe
     vigentes = datos_perfiles.listar(conn, provincia)
     coherencia = {c.perfil: c for c in lc.coherencia(conn, vigentes, tramites)}
     busquedas = _busquedas(conn)
+    ultimos = reconocimientos.ultimos(conn)
     return [
-        FilaPerfil(p, coherencia[p.id].alias, *busquedas.get(p.id, (0, 0)), coherencia[p.id])
+        FilaPerfil(p, coherencia[p.id].alias, *busquedas.get(p.id, (0, 0)), coherencia[p.id], ultimos.get(p.id))
         for p in vigentes
     ]
 
@@ -130,6 +153,7 @@ class Ficha:
     fila: FilaPerfil
     historial: list[datos_perfiles.Version]
     busquedas: list[tuple[str, bool]]
+    reconocimientos: list[reconocimientos.Reconocimiento]  # los últimos, el más reciente primero
 
     @property
     def activas(self) -> int:
@@ -145,11 +169,12 @@ def ficha(conn: psycopg.Connection, perfil_id: str) -> Ficha | None:
     fila = next((f for f in filas(conn) if f.perfil.id == perfil_id), None)
     if fila is None:
         return None
-    return Ficha(fila, datos_perfiles.historial(conn, perfil_id), datos_perfiles.busquedas_de(conn, perfil_id))
+    return Ficha(fila, datos_perfiles.historial(conn, perfil_id), datos_perfiles.busquedas_de(conn, perfil_id),
+                 reconocimientos.listar(conn, perfil_id, limite=MAX_RECONOCIMIENTOS))
 
 
-def comando_reconocer(fila: FilaPerfil) -> str | None:
-    """Lo que hay que lanzar para reconocerlo (hasta la 2f-3, a mano)."""
-    if not fila.alias:
-        return None
-    return f'herramientas/catalogo.sh reconocer "{fila.perfil.provincia}" {fila.alias[0]}'
+MAX_RECONOCIMIENTOS = 10  # en la ficha
+
+
+def estado_reconocimiento(r: reconocimientos.Reconocimiento) -> tuple[str, str]:
+    return RECONOCIMIENTO.get(r.estado, (r.estado, "sin-horario"))

@@ -75,7 +75,7 @@ Antes de cualquier cambio, leer:
   en verde (14/12), en `main`; `probar` real con el perfil leído de la base verificado (consulta 137, SIN_CITA en acCitar); v0.4.7.
   **2f-2** (perfiles en el CMS: /perfiles por provincia, alta desde el catálogo y en lote,
   edición, «Nueva búsqueda» por provincia; motor 0026 plantilla de `tramite`, CMS 0009)
-  hecha el 14/12/2026, tests en verde, v0.4.8. **2f-3** (reconocer desde el NAS), pendiente. **CMS desplegado en el NAS el 09/12/2026 con la v0.4.2**
+  hecha el 14/12/2026, tests en verde, v0.4.8. **2f-3** (reconocer desde el NAS: «Reconocer» en el CMS o `perfil reconocer`, cola en la tabla `reconocimiento` del motor 0027 que atiende `vigilar`; CMS 0010) hecha el 15/12/2026, tests en verde, v0.4.9; pendiente de la prueba real en el NAS. **CMS desplegado en el NAS el 09/12/2026 con la v0.4.2**
   (v0.4.0 y v0.4.1 con el CI en rojo, sin desplegar; las migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).

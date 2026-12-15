@@ -12,6 +12,7 @@ from datetime import datetime
 from cita_watcher import config
 from cita_watcher.datos import busquedas, catalogo, citas, horarios, parametros, titulares
 from cita_watcher.datos import perfiles as datos_perfiles
+from cita_watcher.datos import reconocimientos
 from cita_watcher.errores import ErrorUsuario
 
 from panel.bd import conectar
@@ -176,3 +177,21 @@ def editar_perfil(perfil_id: str, documento: str, campos: list[str], texto_del_c
 def fijar_plantilla(alias: str, documento: str, campos: list[str]) -> None:
     with conectar() as conn:
         catalogo.fijar_plantilla(conn, alias, documento, campos)
+
+
+# --- Reconocimientos (2f-3): el CMS los pide; los atiende vigilar (motor) -------------------
+
+def pedir_reconocimiento(perfil_id: str) -> int:
+    with conectar() as conn:
+        return reconocimientos.pedir(conn, perfil_id, origen=ORIGEN)
+
+
+def pedir_reconocimientos_provincia(provincia: str) -> list[str]:
+    """Todos los sin reconocer de la provincia (todos o ninguno)."""
+    with conectar() as conn:
+        return reconocimientos.pedir_provincia(conn, provincia, origen=ORIGEN)
+
+
+def cancelar_reconocimiento(perfil_id: str) -> None:
+    with conectar() as conn:
+        reconocimientos.cancelar(conn, perfil_id, origen=ORIGEN)

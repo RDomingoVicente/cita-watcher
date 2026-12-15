@@ -145,7 +145,7 @@ def test_no_se_activa_con_un_perfil_sin_reconocer(limpio: psycopg.Connection) ->
     with pytest.raises(ErrorUsuario, match="sin reconocer"):
         busquedas.activar(conn, "b1")
     r = busquedas.activar(conn, alias="tf")  # con --titular se salta con su motivo
-    assert r.saltadas == [("b1", "su perfil prueba-activar está sin reconocer (catalogo.sh reconocer)")]
+    assert r.saltadas == [("b1", "su perfil prueba-activar está sin reconocer (pide su reconocimiento en el CMS o con perfil reconocer)")]
     datos_perfiles.subir_verificacion(conn, datos_perfiles.cargar(conn, "prueba-activar").version_id, "acentrada")  # type: ignore[arg-type]
     assert busquedas.activar(conn, "b1").cambiadas == ["b1"]
 

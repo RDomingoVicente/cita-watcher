@@ -20,6 +20,7 @@ import psycopg
 from cita_watcher import avisos, breaker, config, db, logs, perfiles, recorrido, salud, vigilar
 from cita_watcher.datos import busquedas, catalogo, horarios, parametros, titulares
 from cita_watcher.datos import perfiles as datos_perfiles
+from cita_watcher.datos import reconocimientos
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import instante_local, local
@@ -450,11 +451,44 @@ def orden_perfil_importar(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
         resultado = datos_perfiles.guardar(conn, perfil)
     print({
-        "alta": f"perfil {perfil.id} dado de alta, sin reconocer: catalogo.sh reconocer antes de activarlo",
+        "alta": f"perfil {perfil.id} dado de alta, sin reconocer: perfil reconocer {perfil.id} antes de activarlo",
         "version": f"perfil {perfil.id}: versión nueva, sin reconocer (las búsquedas activas la toman en su "
                    "siguiente sesión, pero vigilar no la usa hasta reconocerla)",
         "sin_cambios": f"perfil {perfil.id}: igual que la versión vigente, no se cambia nada",
     }[resultado])
+    return 0
+
+
+def orden_perfil_reconocer(args: argparse.Namespace) -> int:
+    if args.perfil and args.provincia:
+        raise ErrorUsuario("o un perfil o --provincia, no los dos")
+    with _conectar_al_dia() as conn:
+        if args.provincia:
+            ids = reconocimientos.pedir_provincia(conn, args.provincia, "cli")
+            print(f"{args.provincia}: {len(ids)} reconocimiento(s) en cola: {', '.join(ids)}")
+        elif args.perfil:
+            reconocimientos.pedir(conn, args.perfil, "cli")
+            print(f"perfil {args.perfil}: reconocimiento en cola; lo atiende vigilar (perfil reconocimientos)")
+        else:
+            raise ErrorUsuario("indica un perfil o --provincia")
+    return 0
+
+
+def orden_perfil_cancelar(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        reconocimientos.cancelar(conn, args.perfil, "cli")
+    print(f"perfil {args.perfil}: reconocimiento cancelado")
+    return 0
+
+
+def orden_perfil_reconocimientos(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = reconocimientos.listar(conn, args.perfil, limite=args.n)
+    print(_tabla(
+        ["id", "perfil", "pedido", "origen", "estado", "terminado", "paso", "detalle"],
+        [(r.id, r.perfil_id, local(r.pedido), r.origen, r.estado, local(r.terminado) if r.terminado else None,
+          r.paso, "; ".join(r.diferencias) or r.mensaje) for r in filas],
+    ))
     return 0
 
 
@@ -601,6 +635,17 @@ def construir_parser() -> argparse.ArgumentParser:
     pf.add_argument("perfil")
     pf.add_argument("nivel", choices=perfiles.VERIFICACIONES)
     pf.set_defaults(func=orden_perfil_verificacion)
+    pr = per.add_parser("reconocer", help="pone en cola el reconocimiento (lo atiende vigilar, hasta acEntrada)")
+    pr.add_argument("perfil", nargs="?")
+    pr.add_argument("--provincia", help="todos los sin reconocer de esta provincia (no van con un perfil)")
+    pr.set_defaults(func=orden_perfil_reconocer)
+    pc = per.add_parser("cancelar", help="cancela el reconocimiento en cola del perfil")
+    pc.add_argument("perfil")
+    pc.set_defaults(func=orden_perfil_cancelar)
+    prs = per.add_parser("reconocimientos", help="peticiones de reconocimiento, las más recientes primero")
+    prs.add_argument("perfil", nargs="?")
+    prs.add_argument("-n", type=int, default=20, help="cuántas (20)")
+    prs.set_defaults(func=orden_perfil_reconocimientos)
     return p
 
 

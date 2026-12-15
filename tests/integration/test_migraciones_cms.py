@@ -276,3 +276,21 @@ def test_permisos_de_la_2f_perfiles(base_limpia: psycopg.Connection) -> None:
         "tramite_texto", "documento", "campos", "origen",
     }
     assert _columnas(c, "perfil_version", "UPDATE") == {"vigencia"}
+
+
+def test_permisos_de_la_2f_reconocimientos(base_limpia: psycopg.Connection) -> None:
+    """0010_reconocimiento (2f-3): el CMS lee las peticiones (motor 0027), las crea y las
+    cancela (estado, terminado y mensaje); el resultado lo pone el motor. Nunca borra."""
+    c = base_limpia
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'reconocimiento', 'SELECT')").fetchone() == (False,)
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'reconocimiento', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'reconocimiento', 'DELETE, TRUNCATE')"
+    ).fetchone() == (True, False)
+    assert _columnas(c, "reconocimiento", "INSERT") == {"perfil_id", "perfil_version_id", "origen"}
+    assert _columnas(c, "reconocimiento", "UPDATE") == {"estado", "terminado", "mensaje"}
+    # Lo que el CMS necesita del motor para pedirlo, ya concedido antes: leer el catálogo y el
+    # perfil, y cancelar la pendiente al abrir una versión nueva (datos.perfiles.guardar).
+    for t in ("perfil_version", "provincia", "icp_recorrido"):
+        assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (True,), t

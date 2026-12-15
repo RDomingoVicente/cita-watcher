@@ -17,10 +17,44 @@
     <div><dt class="k">Catálogo</dt><dd><span class="tag {{ f.fila.coherencia.clase }}">{{ f.fila.coherencia.etiqueta }}</span>{% if f.fila.coherencia.en_catalogo %}<span class="detalle-celda">ICP: <span class="m">{{ f.fila.coherencia.en_catalogo }}</span></span>{% endif %}</dd></div>
     <div><dt class="k">Búsquedas</dt><dd>{% for nombre, activa in f.busquedas %}<span class="m">{{ nombre }}</span>{% if activa %} <span class="tag activa">activa</span>{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}ninguna{% endfor %}</dd></div>
   </dl>
-  {% if p.verificacion == "sin_reconocer" %}
-  <div class="banner aviso relleno-x">{% icono "aviso" 16 %}
-    <div><p>Sin reconocer: sus búsquedas no se pueden activar ni se vigilan hasta reconocerlo contra ICP (llega a acEntrada sin enviar nada y compara el formulario con el perfil).</p>
-    {% if comando %}<p>Con el motor del NAS parado, en el HP: <span class="m">{{ comando }}</span>; después, en el NAS, <span class="m">python -m cita_watcher perfil verificacion {{ p.id }} acentrada</span> si coincide. Desde el CMS, en la fase 2f-3.</p>{% endif %}</div>
+</section>
+
+<section class="pn" aria-labelledby="titulo-reconocimiento" id="reconocimiento">
+  <div class="ph"><h2 id="titulo-reconocimiento" class="pt">Reconocimiento</h2>
+    {% if f.fila.en_cola %}<span class="tag {{ f.fila.en_cola.1 }}">{{ f.fila.en_cola.0 }}</span>{% endif %}</div>
+  <div class="relleno">
+    {% if p.verificacion == "sin_reconocer" %}
+    <div class="banner aviso">{% icono "aviso" 16 %}<p>Sin reconocer: sus búsquedas no se pueden activar ni se vigilan hasta reconocerlo. El motor del NAS abre ICP, llega a acEntrada sin escribir ni enviar nada y compara el formulario con el perfil: si coincide, pasa a <span class="tag pausada">hasta acEntrada</span>. Lo hace en cuanto puede abrir un navegador nuevo (como mucho uno cada 10 minutos), nunca con el breaker abierto ni mientras una persona termina una reserva.</p></div>
+    {% else %}
+    <p class="k">Verificado {{ f.fila.verificacion.0 }}: no hace falta reconocerlo. Una versión nueva del perfil vuelve a necesitarlo.</p>
+    {% endif %}
+  </div>
+  {% if reconocimientos %}
+  <div class="tabla-desplazable">
+  <table class="tarjetas">
+    <thead><tr><th scope="col">Pedido</th><th scope="col">Estado</th><th scope="col">Terminado</th><th scope="col">Resultado</th><th scope="col">Origen</th></tr></thead>
+    <tbody>
+      {% for r, est in reconocimientos %}
+      <tr>
+        <td class="m" data-etiqueta="Pedido">{{ r.pedido|fecha_corta }}</td>
+        <td data-etiqueta="Estado"><span class="tag {{ est.1 }}">{{ est.0 }}</span>{% if r.perfil_version_id != p.version_id %}<span class="detalle-celda">de una versión anterior</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Terminado">{% if r.terminado %}{{ r.terminado|fecha_corta }}{% elif r.empezado %}empezado {{ r.empezado|fecha_corta }}{% else %}<span class="tenue">—</span>{% endif %}</td>
+        <td data-etiqueta="Resultado">{% if r.diferencias %}{{ r.diferencias|join:"; " }}{% elif r.mensaje %}{{ r.mensaje }}{% else %}<span class="tenue">—</span>{% endif %}{% if r.html_ref %}<span class="detalle-celda m">HTML: {{ r.html_ref }}</span>{% endif %}</td>
+        <td class="m" data-etiqueta="Origen">{{ r.origen }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  {% if f.fila.puede_reconocer or f.fila.reconocimiento.estado == "pendiente" %}
+  <div class="ph pie-formulario">
+    {% if f.fila.puede_reconocer %}
+    <form method="post" action="{% url 'panel:perfil_reconocer' p.id %}">{% csrf_token %}<button type="submit" class="btn boton-corto">Reconocer</button></form>
+    {% endif %}
+    {% if f.fila.reconocimiento.estado == "pendiente" %}
+    <form method="post" action="{% url 'panel:perfil_cancelar' p.id %}">{% csrf_token %}<button type="submit" class="mod">Cancelar el reconocimiento en cola</button></form>
+    {% endif %}
   </div>
   {% endif %}
 </section>

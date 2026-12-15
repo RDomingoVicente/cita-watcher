@@ -153,6 +153,14 @@ def guardar(conn: psycopg.Connection, perfil: Perfil, origen: str = "cli", solo_
              perfil.oficina.texto, perfil.tramite.codigo, perfil.tramite.texto, perfil.documento,
              list(perfil.campos), origen),
         )
+        if resultado == "version":
+            # La petición de reconocimiento pendiente era de la versión que se cierra (0027).
+            conn.execute(
+                "UPDATE reconocimiento SET estado = 'cancelado', terminado = clock_timestamp(), "
+                "mensaje = 'el perfil cambió de versión antes de su turno; pídelo de nuevo' "
+                "WHERE perfil_id = %s AND estado = 'pendiente'",
+                (perfil.id,),
+            )
         notificar_cambio(conn)  # vigilar replanifica (una búsqueda en pausa por su perfil vuelve)
     log.info("perfil %s: %s (sin reconocer)", perfil.id, "dado de alta" if resultado == "alta" else "versión nueva")
     return resultado

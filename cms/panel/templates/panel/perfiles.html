@@ -19,7 +19,7 @@
       </select>
       <button type="submit" class="mod">Ver</button>
     </form>
-    <p class="sub">Un perfil es la receta de una búsqueda en ICP: provincia, trámite (código y texto de su desplegable), documento y campos de acEntrada. Nace <span class="tag sin-horario">sin reconocer</span> y no se puede vigilar hasta reconocerlo contra ICP; al llegar a acCitar pasa a <span class="tag activa">hasta acCitar</span>.</p>
+    <p class="sub">Un perfil es la receta de una búsqueda en ICP: provincia, trámite (código y texto de su desplegable), documento y campos de acEntrada. Nace <span class="tag sin-horario">sin reconocer</span> y no se puede vigilar hasta reconocerlo contra ICP (lo hace el motor del NAS al pedirlo aquí); al llegar a acCitar pasa a <span class="tag activa">hasta acCitar</span>.</p>
   </div>
 
   {% if provincia %}
@@ -33,7 +33,7 @@
           <td data-etiqueta="Perfil"><a class="seleccionar" href="{% url 'panel:perfil' f.perfil.id %}"><span class="nombre m">{{ f.perfil.id }}</span></a></td>
           <td data-etiqueta="Trámite">{% for a in f.alias %}<a class="lk m" href="{% url 'panel:tramite' a %}">{{ a }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">sin trámite</span>{% endfor %}<span class="detalle-celda m">{{ f.perfil.tramite.codigo }} · {{ f.perfil.tramite.texto }}</span></td>
           <td class="m" data-etiqueta="Documento · campos">{{ f.perfil.documento }}<span class="detalle-celda">{{ f.perfil.campos|join:", " }}</span></td>
-          <td data-etiqueta="Verificación"><span class="tag {{ f.verificacion.1 }}">{{ f.verificacion.0 }}</span></td>
+          <td data-etiqueta="Verificación"><span class="tag {{ f.verificacion.1 }}">{{ f.verificacion.0 }}</span>{% if f.en_cola %} <span class="tag {{ f.en_cola.1 }}">{{ f.en_cola.0 }}</span>{% endif %}</td>
           <td data-etiqueta="Catálogo"><span class="tag {{ f.coherencia.clase }}">{{ f.coherencia.etiqueta }}</span></td>
           <td class="m" data-etiqueta="Búsquedas">{% if f.busquedas %}{{ f.busquedas }}{% if f.activas %}<span class="detalle-celda">{{ f.activas }} activa{{ f.activas|pluralize }}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</td>
         </tr>
@@ -41,6 +41,13 @@
       </tbody>
     </table>
     </div>
+    {% if por_reconocer %}
+    <form method="post" action="{% url 'panel:perfiles_reconocer' %}" class="ph pie-formulario">
+      {% csrf_token %}<input type="hidden" name="provincia" value="{{ provincia }}">
+      <p class="k">{{ por_reconocer|length }} sin reconocer y sin petición en cola: {{ por_reconocer|join:", " }}. El motor del NAS los reconoce de uno en uno, cada 10 minutos como mínimo.</p>
+      <button type="submit" class="btn boton-corto">Reconocer {% if por_reconocer|length == 1 %}el perfil sin reconocer{% else %}los {{ por_reconocer|length }} sin reconocer{% endif %}</button>
+    </form>
+    {% endif %}
     {% else %}
     <p class="vacio">{{ provincia }} no tiene perfiles todavía.</p>
     {% endif %}

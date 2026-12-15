@@ -267,7 +267,7 @@ def ejecutar(
         perfil = datos_perfiles.cargar(conn, objetivo.perfil)
         if origen == "vigilar" and perfil.verificacion == "sin_reconocer":
             raise ErrorUsuario(
-                f"el perfil {perfil.id} está sin reconocer: catalogo.sh reconocer (o perfil verificacion)"
+                f"el perfil {perfil.id} está sin reconocer: pide su reconocimiento (CMS o perfil reconocer)"
             )
         datos = None if hasta in PASOS_SIN_DATOS else datos_entrada(conn, objetivo.titular, perfil)
         if crear_sesion is not None:
