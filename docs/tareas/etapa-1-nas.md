@@ -254,13 +254,15 @@ copia previa, `reserva.automatica false`, las actualizaciones, el arranque tras
    de prioridad máxima); 4 (8422/8423 publicados solo en la IP del tailnet; sin respuesta
    desde la LAN ni desde internet); 5 (NIE y nombre: ningún fichero en `cita-watcher/`
    sin `citas/` ni en `ntfy/`, `pgdata` y copias incluidas, y 0 en los logs).
-   Quedan: 2 (7 días de `vigilar`, desde el 01/12 a las 14:44, ≈ 08/12), 6 (reinicio del
+   Quedaban: 2 (7 días de `vigilar`, desde el 01/12 a las 14:44, ≈ 08/12), 6 (reinicio del
    NAS, aplazado) y el relevo del CAPTCHA desde el NAS antes de `reserva.automatica =
    true`. Limpieza del NAS (`pgdata-v0.1.0`, `compose.yaml.v0.1.0` y `.env.v0.1.0`)
    hecha el 01/12; las suscripciones a ntfy.sh del Pixel se quedan hasta pasar a otros
    procedimientos. 17:14 `ERROR_RED` (por «aceptar», F5 frenando) y 17:26 `WAF_RECHAZO`
    con breaker de 60 min: búsqueda desactivada hasta el 02/12 a las 07:30 para que la IP
    descanse; se reactiva con `sesion.repetir_sin_aceptar = true`.
+   **Cerrado el 15/12/2026:** relevo desde el NAS verificado el 03/12; los criterios 2 (7
+   días de `vigilar`) y 6 (reinicio del NAS), dados por probados por el usuario.
 3. **Con ICP, lo lanzas tú**, con la PoC del HP parada: `probar --hasta acInfo` desde el
    NAS; después `probar` completo; después `vigilar` con una búsqueda real.
 4. **Criterios de aceptación de la etapa 1**, del 0 al 6: entre otros, 7 días de `vigilar`

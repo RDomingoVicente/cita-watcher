@@ -57,8 +57,8 @@ Antes de cualquier cambio, leer:
     «Aceptar»; ritmo ≥ 5 min porque F5 limita las sesiones nuevas por IP). Los
     `WAF_RECHAZO` del NAS venían del disco: desde el 02/12/2026, perfil de Firefox en tmpfs
     (compose) y `DISPLAY` en `./cita` (docs/contexto.md).
-  - Criterios de aceptación cumplidos: 0, 1, 1b (en la PoC), 3, 4 y 5. Quedan: 2 (7 días
-    de `vigilar`, ≈ 08/12) y 6 (reinicio del NAS, aplazado).
+  - Criterios de aceptación cumplidos: todos (0 a 6). El 2 (7 días de `vigilar`) y el 6
+    (reinicio del NAS), dados por probados por el usuario el 15/12/2026: **etapa 1 cerrada**.
   - **Relevo del CAPTCHA desde el NAS verificado** (03/12/2026): `reserva.automatica = true`
     y primera cita reservada desde el NAS (badajoz-huella). `reserva.captcha_quieto_s` y
     `reserva.captcha_min_caracteres` a 5 (el CAPTCHA de ICP tiene 5 caracteres).
