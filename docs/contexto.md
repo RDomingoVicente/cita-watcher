@@ -38,6 +38,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Dos listas de migraciones: motor y CMS** (02/12/2026) | Cada migración del CMS obligaba a publicar un motor nuevo, que reinicia `vigilar` (corta una reserva y abre navegador frente a F5), y el CMS cambiará más a menudo que el motor. `db/migrations-cms` (tabla `schema_migrations_cms`) solo lleva permisos de `cita_cms` y el esquema `cms`, nunca cambios en `public` (test); el motor no la mira y el CMS exige las dos. `./actualizar cms` despliega solo el CMS; el motor va siempre con versión fija (sin `latest`). |
 | **Límite global de sesiones nuevas** (02/12/2026, migración 0015) | F5 limita los navegadores nuevos por IP, no las consultas de uno abierto. Con varias búsquedas, cada una abre los suyos: entre dos sesiones nuevas de cualquier búsqueda (o de `probar`) pasa al menos `sesion.nueva_min_s` (600 s), contado en `icp_recorrido.sesion_nueva` bajo el mismo lock que el suelo de 20 s. El planificador no deja que la búsqueda que espera para abrir navegador tape a otra con su sesión abierta. Desde aquí, varias búsquedas activas a la vez. |
 | **Perfil de Firefox en memoria (tmpfs)** (02/12/2026, `deploy/compose.yaml`) | En el NAS, con `/tmp` en el disco (btrfs RAID1), abrir el navegador tardaba 2–22 s, `index.html` 8–24 s y el challenge de F5 a menudo no se resolvía (`WAF_RECHAZO`), mientras el HP y un Windows con la misma IP pasaban. Con `/tmp` y `/home/app` en tmpfs: navegador ~1,2 s, `index.html` ~2 s, challenge 1,3–3 s y ningún WAF en 26 consultas con 3 sesiones nuevas. Descartados la IP, la huella (persona aleatoria por sesión) y la red (MTU y PMTU correctos). |
+| **Vigilar durante la reserva** (17/12/2026, fase 3a, migración 0028) | Una reserva esperando el CAPTCHA paraba la vigilancia de todas las demás búsquedas hasta 5 min. Ahora corre en su propio hilo (`reserva.vigilar_durante`, en `true`); mientras dura, sin navegadores nuevos ni reconocimientos, y un segundo `HAY_CITA` solo avisa. Etapa 3: docs/tareas/etapa-3-motor-concurrente.md. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
@@ -210,6 +211,38 @@ la persona pudo terminarla a mano: `sesion_reserva` se cierra sin resultado
 (`detalle.cierre`) y se pausan las búsquedas del titular para no reservar dos veces. El
 aviso de HAY CITA dice el plazo. No verificado contra ICP real cuánto aguanta una sesión
 parada.
+
+**La reserva en su propio hilo** (fase 3a de la etapa 3, 17/12/2026, migración 0028,
+`reserva.vigilar_durante`, nace en `true`): hasta aquí, la reserva paraba el bucle de
+`vigilar` mientras esperaba el CAPTCHA (hasta 5 min), sin consultar ninguna otra búsqueda
+ni leer los avisos. Ahora, tras un `HAY_CITA`, lo que sigue (la reserva o el aviso, y los
+avisos de «resuelto») corre en un hilo (`vigilar.Reservas`, una a la vez) con su propia
+conexión a la base y su registro de avisos, y el bucle sigue:
+
+- Desde que arranca el hilo, el `EstadoBusqueda` de esa búsqueda es suyo: `vigilar` no
+  cierra, libera ni borra esa sesión (ni con el breaker, ni al desactivarse la búsqueda,
+  que es lo que hace la reserva al confirmar). Solo `en_manos_desde`, que el hilo no toca:
+  el plazo de la persona cuenta desde el `HAY_CITA`, como antes.
+- Mientras dura, solo consultan las búsquedas con su navegador abierto (ninguna ventana
+  nueva tapa el CAPTCHA en Xvfb) y no se atienden reconocimientos.
+- Un segundo `HAY_CITA` durante la reserva no reserva: aviso «HAY CITA · X» («otra reserva
+  espera a la persona») y su sesión queda para la persona con su plazo de relevo. Si la
+  primera ya terminó y solo queda su sesión en manos de la persona, el segundo reserva
+  (decisión del 17/12/2026).
+- Si el hilo falla sin controlar (p. ej., no conecta con la base), la sesión queda para la
+  persona y se avisa sin pasar por la base. En el log, solo el tipo de error.
+- Al parar `vigilar`, la sesión que reserva no se cierra: muere con el proceso.
+- Con `reserva.vigilar_durante = false`, como antes. `probar` no cambia (reserva en línea).
+
+Sin verificar contra ICP real: que una consulta de otra búsqueda coincida con los clics
+de la reserva («Siguiente», «Sí»), dos navegadores hablando a la vez con ICP desde la misma
+IP durante unos segundos (aceptado por el usuario el 17/12/2026), y que un Firefox ya
+abierto no se ponga delante del CAPTCHA al navegar.
+
+`vigilar` escribe además una línea «en espera: …» cuando cambia el motivo por el que no
+consulta: franja, suelo global, mínimo entre navegadores nuevos, breaker, reconocimiento
+delante, reserva en curso o ninguna búsqueda disponible (el 16/12/2026, una búsqueda recién
+activada esperó 10 min por `sesion.nueva_min_s` sin rastro en el log).
 
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de

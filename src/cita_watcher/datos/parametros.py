@@ -3,8 +3,8 @@
 Cadencia por franja horaria, suelo global entre consultas, breaker, sesión reutilizada,
 ASN esperado, reserva automática (0005), espaciado del crawler del catálogo (0008) y
 plazo del recordatorio de los avisos de estado (0009), espera del challenge de F5 (0010) y
-plazo de la persona tras HAY_CITA (0014), mínimo entre sesiones nuevas (0015) y retención
-de los logs JSON (0022). El valor es JSON. `fijar` (CLI) y `fijar_varios` (CMS, 2d-2: varios a la vez) cierran el
+plazo de la persona tras HAY_CITA (0014), mínimo entre sesiones nuevas (0015), retención
+de los logs JSON (0022) y vigilancia durante la reserva (0028). El valor es JSON. `fijar` (CLI) y `fijar_varios` (CMS, 2d-2: varios a la vez) cierran el
 vigente y abren el nuevo en el mismo instante (se conserva el histórico, con su origen
 desde la 0020) y avisan por NOTIFY para que `vigilar` los relea.
 
@@ -59,6 +59,7 @@ NOMBRES = (
     "reserva.relevo_max_s",
     "sesion.nueva_min_s",
     "logs.retencion_dias",
+    "reserva.vigilar_durante",
 )
 
 
@@ -90,6 +91,7 @@ class Parametros:
     reserva_relevo_max_s: float  # tras HAY_CITA, la sesión queda para la persona como mucho esto (0014)
     sesion_nueva_min_s: float  # entre dos navegadores nuevos, todas las búsquedas y probar (0015)
     logs_retencion_dias: int  # vigilar borra los logs JSON de más días que esto (0022)
+    reserva_vigilar_durante: bool  # la reserva en su hilo y vigilar sigue con las demás (0028)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -148,6 +150,7 @@ class Parametros:
             reserva_relevo_max_s=numero("reserva.relevo_max_s", 60),
             sesion_nueva_min_s=numero("sesion.nueva_min_s", 60),
             logs_retencion_dias=numero("logs.retencion_dias", 1, entero=True),
+            reserva_vigilar_durante=booleano("reserva.vigilar_durante"),
         )
 
 

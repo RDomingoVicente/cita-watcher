@@ -13,6 +13,9 @@
    Ante HAY_CITA, reserva automática (icp/reserva.py, decisión del 25/11/2026) si
    `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita. En el
    paso 3 (CAPTCHA) se avisa a la persona y la reserva la espera (relevo, 27/11/2026).
+   Con `en_segundo_plano` (vigilar con reserva.vigilar_durante, 0028, fase 3a), lo que
+   sigue al HAY_CITA corre en otro hilo con su propia conexión y la consulta vuelve
+   enseguida; si ya hay otra reserva en curso, no se reserva y se avisa.
 7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas); en el tema de estado,
    salida no verificada, WAF_RECHAZO, página inesperada (CAPTCHA, DESCONOCIDO) y rachas de
    errores, deduplicados (problemas.py, 0009): uno al aparecer, otro al resolverse y un
@@ -57,6 +60,11 @@ log = logging.getLogger(__name__)
 
 # avisos.enviar o un sustituto en los tests: (titulo, cuerpo, prioridad, canal, *, abrir, ofuscador).
 Notificar = Callable[..., bool]
+# Lo que sigue a un HAY_CITA, para otro hilo: recibe su conexión y su `notificar`.
+TareaReserva = Callable[[psycopg.Connection, Notificar], Any]
+# Gancho de vigilar (fase 3a): True si se encarga de la tarea; False si ya hay otra reserva
+# en curso (la pantalla de Xvfb y el CAPTCHA son de una sola).
+EnSegundoPlano = Callable[[TareaReserva], bool]
 
 # Estados en los que vigilar guarda el HTML (ofuscado) de la última página.
 GUARDAR_HTML_EN = {cl.HAY_CITA, cl.DESCONOCIDO, cl.CAPTCHA, cl.SESION_CADUCADA, cl.ERROR_ICP}
@@ -97,6 +105,7 @@ class Consulta:
     aviso: str | None = None
     html_ref: str | None = None
     reserva: Any = None  # icp.reserva.ResultadoReserva, tras HAY_CITA con reserva automática
+    reserva_en_curso: bool = False  # lo que sigue al HAY_CITA corre en otro hilo (fase 3a)
 
 
 def objetivos(
@@ -222,9 +231,14 @@ def ejecutar(
     azar: random.Random | None = None,
     reloj: Callable[[], float] = time.monotonic,
     notificar: Notificar | None = None,
+    en_segundo_plano: EnSegundoPlano | None = None,
 ) -> Consulta:
     """Una consulta. `dir_html` (probar): guarda todas las páginas ahí. `notificar`: por
-    defecto avisos.enviar (sin NTFY_TEMA no envía nada)."""
+    defecto avisos.enviar (sin NTFY_TEMA no envía nada).
+
+    `en_segundo_plano` (vigilar, fase 3a): tras HAY_CITA, la reserva y los avisos que la
+    siguen se le entregan como tarea y `ejecutar` vuelve enseguida. Desde ese momento el
+    `estado` es del hilo de la reserva: aquí ya no se toca."""
     azar = azar or random.Random()
     notificar = notificar or avisos.enviar
     inicio = datetime.now(UTC)
@@ -345,18 +359,15 @@ def ejecutar(
         breaker.cerrar(conn)
         if version is not None:  # llegó a acCitar con esta versión del perfil
             datos_perfiles.subir_verificacion(conn, version, "accitar")
+    diferida = False
     if r.estado == cl.HAY_CITA:
         estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
         estado.consulta_relevo = cid
         log.warning("%s: HAY_CITA (%s)", objetivo.nombre, ", ".join(r.ofertas))
-        aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, cid, r, dir_html, notificar)
-        if resultado_reserva is None:  # no se intentó reservar: la sesión queda para la persona
-            _notificar(
-                notificar, estado, f"HAY CITA · {objetivo.nombre}",
-                (aviso or "Reserva automática desactivada")
-                + f". Sesión abierta: termina tú (tienes {round(params.reserva_relevo_max_s / 60)} min).",
-                5, avisos.CITA, abrir=True,
-            )
+        if en_segundo_plano is None:
+            aviso, resultado_reserva = _tras_hay_cita(conn, objetivo, estado, params, cid, r, dir_html, notificar)
+        else:
+            diferida = True  # al final: antes se termina con todo lo que toca `estado`
     elif r.estado == cl.SIN_CITA and hasta == "acCitar":
         # Se mantiene para la siguiente consulta, salvo que no se pueda repetir en ella
         # (acCitar sin «Aceptar» y sesion.repetir_sin_aceptar apagado): entonces se cierra
@@ -396,15 +407,61 @@ def ejecutar(
                     conn, notificar, estado, params, cid, problemas.racha(objetivo.busqueda_id),
                     "Sin respuesta de ICP", texto, 3, {"estado": r.estado, "seguidos": n},
                 )
-    if r.estado in (cl.SIN_CITA, cl.HAY_CITA):  # después de la reserva: no la retrasa
-        _resueltos(
-            conn, notificar, estado, problemas.WAF, problemas.pagina(objetivo.busqueda_id),
-            problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre,
-            cuerpo=lambda desde: f"{objetivo.nombre}: {r.estado} (problema desde {local(desde)}).",
-        )
+    def resueltos(c: psycopg.Connection, n: Notificar) -> None:
+        if r.estado in (cl.SIN_CITA, cl.HAY_CITA):  # después de la reserva: no la retrasa
+            _resueltos(
+                c, n, estado, problemas.WAF, problemas.pagina(objetivo.busqueda_id),
+                problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre,
+                cuerpo=lambda desde: f"{objetivo.nombre}: {r.estado} (problema desde {local(desde)}).",
+            )
+
     estado.u = azar.random()
     log.info("%s: %s en %s (%.1f s)", objetivo.nombre, r.estado, r.paso_alcanzado, r.duracion_s)
-    return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref, reserva=resultado_reserva)
+    if not diferida:
+        resueltos(conn, notificar)
+        return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref, reserva=resultado_reserva)
+
+    def tarea(c: psycopg.Connection, n: Notificar) -> None:
+        """En el hilo de la reserva, con su conexión y su registro de avisos."""
+        _tras_hay_cita(c, objetivo, estado, params, cid, r, dir_html, n)
+        resueltos(c, n)
+
+    if en_segundo_plano is not None and en_segundo_plano(tarea):  # diferida: nunca None
+        return Consulta(r.estado, cid, r, html_ref=html_ref, reserva_en_curso=True)
+    # Otra reserva espera a la persona: esta no se reserva y su sesión queda para ella.
+    aviso = f"HAY_CITA en {objetivo.nombre}: otra reserva espera a la persona; no se reserva"
+    log.warning(aviso)
+    _notificar(
+        notificar, estado, f"HAY CITA · {objetivo.nombre}",
+        "Otra reserva espera a la persona: esta no la reservo. Sesión abierta: termina tú "
+        f"(tienes {round(params.reserva_relevo_max_s / 60)} min).",
+        5, avisos.CITA, abrir=True,
+    )
+    resueltos(conn, notificar)
+    return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref)
+
+
+def _tras_hay_cita(
+    conn: psycopg.Connection,
+    objetivo: Objetivo,
+    estado: EstadoBusqueda,
+    params: Parametros,
+    consulta_id: int,
+    r: Resultado,
+    dir_html: Path | None,
+    notificar: Notificar,
+) -> tuple[str | None, Any]:
+    """Reacción a un HAY_CITA: la reserva automática o, si no se intenta, el aviso de que la
+    sesión queda para la persona. En línea (probar) o en el hilo de la reserva (vigilar)."""
+    aviso, resultado_reserva = _reservar(conn, objetivo, estado, params, consulta_id, r, dir_html, notificar)
+    if resultado_reserva is None:  # no se intentó reservar: la sesión queda para la persona
+        _notificar(
+            notificar, estado, f"HAY CITA · {objetivo.nombre}",
+            (aviso or "Reserva automática desactivada")
+            + f". Sesión abierta: termina tú (tienes {round(params.reserva_relevo_max_s / 60)} min).",
+            5, avisos.CITA, abrir=True,
+        )
+    return aviso, resultado_reserva
 
 
 def _reservar(

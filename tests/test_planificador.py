@@ -11,10 +11,15 @@ import pytest
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorConfiguracion
 from cita_watcher.planificador import (
+    POR_FRANJA,
+    POR_NAVEGADOR_NUEVO,
+    POR_SUELO,
+    YA,
     Candidata,
     franja_actual,
     franja_desde_json,
     en_ventana,
+    motivo,
     proxima,
     siguiente,
 )
@@ -155,3 +160,30 @@ def test_al_entrar_en_franja_caliente_no_se_espera_la_cadencia_de_valle() -> Non
 
 def test_sin_candidatas_en_ventana() -> None:
     assert siguiente([], FRANJAS[0], madrid(23, 8, 0), None, 20) is None
+
+
+# --- motivo de la espera (log de vigilar, fase 3a) ------------------------------------
+
+
+def test_motivo_de_la_espera() -> None:
+    ahora = madrid(23, 8, 0)
+    caliente = franja_actual(ahora, FRANJAS, POR_DEFECTO)  # 22–43 s; con u = 0, 22 s
+    reciente = ahora - timedelta(seconds=10)
+    # La cadencia de la franja manda (toca a los +12 s; el suelo, a los +10 s).
+    assert motivo(Candidata(1, HORARIO_LV, reciente, 0.0), caliente, ahora, reciente, 20) == POR_FRANJA
+    # El suelo global manda: nunca ha consultado, pero otra consultó hace 5 s.
+    assert motivo(Candidata(1, HORARIO_LV, None, 0.0), caliente, ahora, ahora - timedelta(seconds=5), 20) == POR_SUELO
+    # El mínimo entre navegadores nuevos manda.
+    nueva = Candidata(1, HORARIO_LV, None, 0.0, no_antes=ahora + timedelta(minutes=8))
+    assert motivo(nueva, caliente, ahora, ahora - timedelta(seconds=5), 20) == POR_NAVEGADOR_NUEVO
+    # Nada que esperar.
+    assert motivo(Candidata(1, HORARIO_LV, None, 0.0), caliente, ahora, None, 20) == YA
+
+
+def test_motivo_coincide_con_el_instante_de_siguiente() -> None:
+    """El motivo explica el instante que da `siguiente`, no otro."""
+    ahora = madrid(23, 8, 0)
+    caliente = franja_actual(ahora, FRANJAS, POR_DEFECTO)
+    c = Candidata(1, HORARIO_LV, ahora - timedelta(seconds=1), 0.0, no_antes=ahora + timedelta(seconds=30))
+    assert siguiente([c], caliente, ahora, None, 20) == (1, ahora + timedelta(seconds=30))
+    assert motivo(c, caliente, ahora, None, 20) == POR_NAVEGADOR_NUEVO

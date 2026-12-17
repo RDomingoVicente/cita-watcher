@@ -61,6 +61,7 @@ GRUPOS = (
         ("reserva.max_s", "duración máxima de la parte automática"),
         ("reserva.espera_persona_s", "plazo para escribir el CAPTCHA"),
         ("reserva.relevo_max_s", "plazo de una sesión que queda para la persona"),
+        ("reserva.vigilar_durante", "seguir vigilando las demás búsquedas mientras una reserva espera a la persona"),
         ("reserva.captcha_quieto_s", "el CAPTCHA debe estar quieto esto antes de pulsar «Siguiente»"),
         ("reserva.captcha_min_caracteres", "caracteres mínimos del CAPTCHA escrito"),
     )),

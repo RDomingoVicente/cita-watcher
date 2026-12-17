@@ -109,6 +109,7 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "reserva.relevo_max_s": 1800,
         "sesion.nueva_min_s": 600,
         "logs.retencion_dias": 30,
+        "reserva.vigilar_durante": True,
     }
     base.update(cambios)
     return base
@@ -119,6 +120,7 @@ def test_parametros_de_reserva() -> None:
     assert p.reserva_automatica is True and p.reserva_max_s == 300
     assert p.reserva_espera_persona_s == 300
     assert p.reserva_relevo_max_s == 1800  # 0014
+    assert p.reserva_vigilar_durante is True  # 0028
     assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
     assert Parametros.desde(valores(**{"reserva.automatica": False})).reserva_automatica is False
 
@@ -128,6 +130,7 @@ def test_parametros_de_reserva() -> None:
     [
         ("reserva.automatica", 1, "true o false"),
         ("reserva.automatica", "si", "true o false"),
+        ("reserva.vigilar_durante", 1, "true o false"),
         ("reserva.max_s", 10, "≥ 30"),
         ("reserva.max_s", True, "número"),
         ("reserva.espera_persona_s", 30, "≥ 60"),

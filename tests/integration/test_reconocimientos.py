@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -306,7 +307,7 @@ class Reconocedor:
 
 def _ciclo(conn: psycopg.Connection, estados: dict, reconocedor: Reconocedor, consultas: list[str]) -> tuple[float, bool]:
     return vigilar._ciclo(conn, parametros.cargar(conn), estados, lambda c, o, e, p: consultas.append(o.nombre),
-                          datetime.now(UTC), lambda *a, **k: True, reconocedor)
+                          datetime.now(UTC), lambda *a, **k: True, reconocedor)[:2]  # sin el motivo (3a)
 
 
 def test_vigilar_atiende_la_peticion(cola: psycopg.Connection) -> None:
@@ -366,3 +367,35 @@ def test_vigilar_al_arrancar_deja_como_fallo_la_que_estaba_en_curso(cola: psycop
     with psycopg.connect(dbname=entorno, autocommit=True) as cv:
         vigilar.ejecutar(cv, ejecutor=lambda c, o, e, p: None, max_consultas=1)
     assert _estados(cola) == ["fallo"]
+
+
+def test_vigilar_no_reconoce_con_una_reserva_en_curso(cola: psycopg.Connection, entorno: str) -> None:
+    """Fase 3a: mientras una reserva corre en su hilo, el reconocimiento espera (su navegador
+    taparía el CAPTCHA en Xvfb); al terminar, se atiende."""
+    activa(cola)
+    rec.pedir(cola, "prueba-rec")
+    r, consultas = Reconocedor(), []
+    suelta = threading.Event()
+    reservas = vigilar.Reservas(
+        conectar=lambda: psycopg.connect(dbname=entorno, autocommit=True),
+        notificar_de=lambda _c: lambda *a, **k: True, respaldo=lambda *a, **k: True,
+    )
+    (b1,) = recorrido.objetivos(cola)
+    estado = recorrido.EstadoBusqueda(sesion=SesionFalsa([]), en_manos_de_persona=True)
+    estados = {b1.busqueda_id: estado}
+    assert reservas.lanzar(b1, estado, lambda _c, _n: suelta.wait(10))
+
+    def ciclo() -> bool:
+        return vigilar._ciclo(cola, parametros.cargar(cola), estados, lambda c, o, e, p: consultas.append(o.nombre),
+                              datetime.now(UTC), lambda *a, **k: True, r, reservas)[1]
+
+    try:
+        assert ciclo() is False
+        assert r.llamadas == [] and consultas == [] and _estados(cola) == ["pendiente"]
+    finally:
+        suelta.set()
+        reservas.esperar(10)
+    estado.en_manos_de_persona = False  # la reserva terminó sin dejar la sesión a la persona
+    estado.sesion = None
+    assert ciclo() is True
+    assert r.llamadas == ["prueba-rec"]

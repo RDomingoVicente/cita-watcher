@@ -136,3 +136,30 @@ def siguiente(
         if mejor is None or instante < mejor[1]:
             mejor = (c.busqueda_id, instante)
     return mejor
+
+
+# Por qué espera una candidata (log de espera de vigilar, fase 3a): el término que manda en
+# el instante de `siguiente`.
+YA = "ya"
+POR_FRANJA = "franja"
+POR_SUELO = "suelo global"
+POR_NAVEGADOR_NUEVO = "mínimo entre navegadores nuevos"
+
+
+def motivo(
+    c: Candidata,
+    franja: Franja,
+    ahora: datetime,
+    ultima_global: datetime | None,
+    minimo_s: float,
+) -> str:
+    """El término que manda en el instante de `c` (el mismo `max()` que `siguiente`). Con
+    empate gana el navegador nuevo, luego el suelo: son los que no dependen de la franja."""
+    suelo = ultima_global + timedelta(seconds=minimo_s) if ultima_global else ahora
+    terminos = (
+        (c.no_antes or ahora, POR_NAVEGADOR_NUEVO),
+        (suelo, POR_SUELO),
+        (proxima(c.ultima, franja, c.u) or ahora, POR_FRANJA),
+    )
+    instante, cual = max(terminos, key=lambda t: t[0])  # el primero en caso de empate
+    return YA if instante <= ahora else cual

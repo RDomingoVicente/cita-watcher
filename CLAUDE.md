@@ -79,6 +79,10 @@ Antes de cualquier cambio, leer:
   (v0.4.0 y v0.4.1 con el CI en rojo, sin desplegar; las migraciones obligan a publicar las dos imágenes juntas). Suelo `intervalo.minimo_s`
   ≥ 20 s. Varias búsquedas activas a la vez desde la v0.4.0: límite global de sesiones
   nuevas frente a F5 (`sesion.nueva_min_s`, 0015).
+- **Etapa 3, motor concurrente** (docs/tareas/etapa-3-motor-concurrente.md; diseño
+  aprobado el 17/12/2026, sin proxies ni rotación de IPs; orden 3a, 3d, 3b, 3c). **3a**
+  (reserva en su propio hilo con `reserva.vigilar_durante`, 0028, y log de espera) hecha
+  el 17/12/2026, tests en verde; sin verificar en real. Siguiente: 3d.
 
 ## Estructura
 

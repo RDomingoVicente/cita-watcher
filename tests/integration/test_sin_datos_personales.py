@@ -16,8 +16,10 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from cita_watcher import cli, logs, vigilar
+from cita_watcher import cli, logs, recorrido, vigilar
 from cita_watcher.datos.nie import palabras_nombre, sin_acentos
+from cita_watcher.icp import reserva
+from cita_watcher.salida import Salida
 
 from .conftest import (
     EMAIL_FICTICIO,
@@ -27,6 +29,7 @@ from .conftest import (
     NOMBRE_FICTICIO,
     respuestas,
 )
+from .test_reserva import Banco, resultado_reserva
 
 
 def fragmentos_prohibidos() -> list[str]:
@@ -159,3 +162,41 @@ def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytes
     assert cli.main(["titular", "alta"]) == 0
     for (fila,) in conn.execute("SELECT t::text FROM titular t"):
         comprobar_limpio(fila, "tabla titular")
+
+
+@pytest.mark.parametrize("caso", ["parada", "fallo_del_hilo"])
+def test_reserva_en_su_hilo_sin_datos_personales(
+    conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, caso: str,
+) -> None:
+    """Fase 3a: la reserva en su propio hilo (sus logs y sus avisos) tampoco deja datos del
+    titular, ni cuando el hilo falla con un error que los lleva en el mensaje."""
+    monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path / "capturas"))
+    monkeypatch.setenv("CITA_CITAS_DIR", str(tmp_path / "citas"))
+    logs.configurar()
+    logging.getLogger("cita_watcher").setLevel(logging.INFO)
+    b = Banco(conn, resultado_reserva(reserva.PARADA, paso="acOfertarCita", motivo="faltan elementos esperados"))
+
+    def conectar() -> psycopg.Connection:
+        if caso == "fallo_del_hilo":
+            raise psycopg.OperationalError(f"sin base para {NIE_FICTICIO} ({NOMBRE_FICTICIO})")
+        return psycopg.connect(dbname=entorno, autocommit=True)
+
+    reservas = vigilar.Reservas(conectar=conectar, notificar_de=lambda _c: b.notificar, respaldo=b.notificar)
+    c = recorrido.ejecutar(
+        conn, b.objetivo, b.estado, b.params,
+        comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda p, d: b.sesion,
+        notificar=b.notificar, en_segundo_plano=vigilar.gancho_reserva(reservas, b.objetivo, b.estado, b.params),
+    )
+    assert c.reserva_en_curso
+    reservas.esperar(10)
+    assert b.avisos, "la reserva no avisó"
+    salida = capsys.readouterr()
+    comprobar_limpio(salida.out + salida.err, "stdout/stderr")
+    comprobar_limpio(repr(b.avisos), "avisos")
+    json_logs = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "logs").glob("*.jsonl"))
+    assert "reserva" in json_logs
+    comprobar_limpio(json_logs, "logs JSON")
+    monkeypatch.delenv("CITA_LOGS_DIR")
+    logs.configurar()

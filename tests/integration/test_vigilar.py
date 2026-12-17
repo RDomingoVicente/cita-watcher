@@ -1,8 +1,9 @@
-"""vigilar con un ejecutor falso (sin red ni ICP): a quién consulta, breaker, ventana y plazo
-de la persona tras HAY_CITA."""
+"""vigilar con un ejecutor falso (sin red ni ICP): a quién consulta, breaker, ventana, plazo
+de la persona tras HAY_CITA, reserva en su propio hilo y log de espera (fase 3a)."""
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -143,3 +144,148 @@ def test_con_la_reserva_empezada_pausa_las_busquedas_del_titular(conn: psycopg.C
     # Pausada: ya no se consulta.
     assert vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=40), notificar)[1] is False
     assert llamadas == ["b1"]
+
+
+# --- La reserva en su propio hilo (fase 3a, 0028) ---------------------------------------
+
+
+class SesionAbierta:
+    """Navegador abierto y reutilizable (vigilar no abre otro para la siguiente consulta)."""
+
+    def __init__(self) -> None:
+        self.abierta = True
+        self.cerrada = False
+
+    def agotada(self) -> bool:
+        return False
+
+    def cerrar(self) -> None:
+        self.abierta = False
+        self.cerrada = True
+
+
+class ConReserva:
+    """Ejecutor falso: b1 da HAY_CITA y su reserva queda en su hilo hasta `suelta`; las
+    demás consultan sin más."""
+
+    def __init__(self, entorno: str) -> None:
+        self.llamadas: list[str] = []
+        self.avisos: list[str] = []
+        self.suelta = threading.Event()
+        self.reservas = vigilar.Reservas(
+            conectar=lambda: psycopg.connect(dbname=entorno, autocommit=True),
+            notificar_de=lambda _c: self.notificar, respaldo=self.notificar,
+        )
+
+    def notificar(self, titulo: str, *args: Any, **kwargs: Any) -> bool:
+        self.avisos.append(titulo)
+        return True
+
+    def __call__(self, c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Any) -> None:
+        self.llamadas.append(o.nombre)
+        if e.sesion is None:
+            e.sesion = SesionAbierta()
+        if o.nombre == "b1":
+            e.en_manos_de_persona = True
+            assert self.reservas.lanzar(o, e, lambda _c, _n: self.suelta.wait(10))
+
+    def ciclo(self, conn: psycopg.Connection, estados: dict[int, recorrido.EstadoBusqueda],
+              ahora: datetime | None = None) -> tuple[float, bool, vigilar.Motivo | None]:
+        return vigilar._ciclo(conn, parametros.cargar(conn), estados, self, ahora or datetime.now(UTC),
+                              self.notificar, None, self.reservas)
+
+    def terminar(self) -> None:
+        self.suelta.set()
+        self.reservas.esperar(10)
+        assert self.reservas.en_curso() is None
+
+
+def dos_busquedas(conn: psycopg.Connection) -> int:
+    """b1 y b2, del mismo titular; devuelve el id de b2."""
+    activa(conn)
+    busquedas.alta(conn, "b2", "burgos-huella-tie", "tf")
+    horarios.establecer(conn, "b2", horarios.Horario((1, 2, 3, 4, 5, 6, 7), hora(0), hora(23, 59), 5, 0))
+    busquedas.activar(conn, "b2")
+    return recorrido.objetivos(conn, nombre="b2")[0].busqueda_id
+
+
+def test_con_una_reserva_en_curso_sigue_la_busqueda_con_sesion_abierta(conn: psycopg.Connection, entorno: str) -> None:
+    b2 = dos_busquedas(conn)
+    f = ConReserva(entorno)
+    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    try:
+        assert f.ciclo(conn, estados)[1] is True  # b1: HAY_CITA, reserva en su hilo
+        assert f.reservas.en_curso() is not None and f.reservas.en_curso()[1] == "b1"  # type: ignore[index]
+        estados[b2].sesion = SesionAbierta()
+        assert f.ciclo(conn, estados)[1] is True
+        assert f.ciclo(conn, estados)[1] is True
+        assert f.llamadas == ["b1", "b2", "b2"]
+    finally:
+        f.terminar()
+
+
+def test_con_una_reserva_en_curso_no_se_abren_navegadores(conn: psycopg.Connection, entorno: str) -> None:
+    dos_busquedas(conn)
+    f = ConReserva(entorno)
+    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    try:
+        f.ciclo(conn, estados)
+        espera, hecho, motivo = f.ciclo(conn, estados)  # b2 abriría navegador: espera
+        assert (hecho, f.llamadas) == (False, ["b1"])
+        assert motivo is not None and "reserva en curso de b1" in motivo.texto
+        assert espera == vigilar.LATIDO_S
+        assert f.ciclo(conn, estados)[2] == motivo  # mismo motivo: misma clave
+    finally:
+        f.terminar()
+    # Terminada la reserva, b2 abre su navegador (b1 sigue en manos de la persona).
+    assert f.ciclo(conn, estados)[1] is True
+    assert f.llamadas == ["b1", "b2"]
+
+
+def test_no_se_cierra_ni_se_libera_la_sesion_que_reserva(conn: psycopg.Connection, entorno: str) -> None:
+    b2 = dos_busquedas(conn)
+    f = ConReserva(entorno)
+    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    t0 = datetime.now(UTC)
+    try:
+        f.ciclo(conn, estados, t0)
+        b1 = next(bid for bid in estados if bid != b2)
+        sesion_b1 = estados[b1].sesion
+        estados[b2].sesion = sesion_b2 = SesionAbierta()
+        # La reserva desactiva las búsquedas del titular; además, breaker y plazo agotado.
+        busquedas.desactivar(conn, "b1")
+        breaker.abrir(conn, "WAF_RECHAZO", 900)
+        espera, hecho, motivo = f.ciclo(conn, estados, t0 + timedelta(minutes=31))
+        assert hecho is False and motivo is not None and motivo.clave == "breaker"
+        assert b1 in estados and estados[b1].sesion is sesion_b1 and not sesion_b1.cerrada
+        assert sesion_b2.cerrada  # las demás sí se cierran con el breaker
+        assert f.avisos == []  # ni «PLAZO AGOTADO»
+    finally:
+        f.terminar()
+    breaker.cerrar(conn)
+    # Terminada la reserva, la búsqueda desactivada se cierra y se olvida.
+    f.ciclo(conn, estados, t0 + timedelta(minutes=32))
+    assert sesion_b1.cerrada and b1 not in estados
+
+
+def test_log_de_espera_solo_cuando_cambia_el_motivo(
+    conn: psycopg.Connection, entorno: str, caplog: Any
+) -> None:
+    activa(conn)
+    breaker.abrir(conn, "WAF_RECHAZO", 900)
+    caplog.set_level(logging.INFO, logger="cita_watcher.vigilar")
+
+    def correr() -> None:
+        with psycopg.connect(dbname=entorno, autocommit=True) as cv:
+            vigilar.ejecutar(cv, max_avisos=3, ejecutor=lambda c, o, e, p: None)
+
+    hilo = threading.Thread(target=correr)
+    hilo.start()
+    time.sleep(1.5)
+    for _ in range(3):  # cada aviso, una vuelta más con el mismo motivo
+        conn.execute("NOTIFY cita_busquedas")
+        time.sleep(0.3)
+    hilo.join(timeout=10)
+    assert not hilo.is_alive(), "vigilar no terminó con los avisos"
+    lineas = [r.getMessage() for r in caplog.records if r.getMessage().startswith("en espera:")]
+    assert len(lineas) == 1 and "breaker abierto hasta las" in lineas[0], lineas
