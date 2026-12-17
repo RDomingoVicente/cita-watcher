@@ -39,6 +39,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Límite global de sesiones nuevas** (02/12/2026, migración 0015) | F5 limita los navegadores nuevos por IP, no las consultas de uno abierto. Con varias búsquedas, cada una abre los suyos: entre dos sesiones nuevas de cualquier búsqueda (o de `probar`) pasa al menos `sesion.nueva_min_s` (600 s), contado en `icp_recorrido.sesion_nueva` bajo el mismo lock que el suelo de 20 s. El planificador no deja que la búsqueda que espera para abrir navegador tape a otra con su sesión abierta. Desde aquí, varias búsquedas activas a la vez. |
 | **Perfil de Firefox en memoria (tmpfs)** (02/12/2026, `deploy/compose.yaml`) | En el NAS, con `/tmp` en el disco (btrfs RAID1), abrir el navegador tardaba 2–22 s, `index.html` 8–24 s y el challenge de F5 a menudo no se resolvía (`WAF_RECHAZO`), mientras el HP y un Windows con la misma IP pasaban. Con `/tmp` y `/home/app` en tmpfs: navegador ~1,2 s, `index.html` ~2 s, challenge 1,3–3 s y ningún WAF en 26 consultas con 3 sesiones nuevas. Descartados la IP, la huella (persona aleatoria por sesión) y la red (MTU y PMTU correctos). |
 | **Vigilar durante la reserva** (17/12/2026, fase 3a, migración 0028) | Una reserva esperando el CAPTCHA paraba la vigilancia de todas las demás búsquedas hasta 5 min. Ahora corre en su propio hilo (`reserva.vigilar_durante`, en `true`); mientras dura, sin navegadores nuevos ni reconocimientos, y un segundo `HAY_CITA` solo avisa. Etapa 3: docs/tareas/etapa-3-motor-concurrente.md. |
+| **Modo «solo avisar»** (17/12/2026, fase 3d, migración 0029) | Cada búsqueda elige qué hace ante un `HAY_CITA`: `reservar` (por defecto) o `detectar` (avisa con los huecos, cierra el navegador y sigue vigilando; nunca queda para la persona). Se elige en el alta (CMS o `busqueda alta --accion`) y se cambia desde el listado del CMS o con `busqueda accion`. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
 | PostgreSQL como fuente de verdad; logs solo para operar | Permite analizar franjas y estimar; Grafana después. |
@@ -243,6 +244,28 @@ abierto no se ponga delante del CAPTCHA al navegar.
 consulta: franja, suelo global, mínimo entre navegadores nuevos, breaker, reconocimiento
 delante, reserva en curso o ninguna búsqueda disponible (el 16/12/2026, una búsqueda recién
 activada esperó 10 min por `sesion.nueva_min_s` sin rastro en el log).
+
+**Modo `detectar` por búsqueda** (fase 3d, 17/12/2026, migración 0029 y CMS 0011):
+`busqueda.accion` vale `reservar` (por defecto, todo como antes) o `detectar`. En
+`detectar`, ante un `HAY_CITA` (`recorrido._detectado`):
+
+- Los huecos quedan en `cita_ofertada`, como en cualquier `HAY_CITA`.
+- Aviso «HAY CITA · X (solo aviso)» en el tema de citas, con los huecos y sin botón de
+  noVNC; se envía antes de cerrar, con el ofuscador del titular. Uno por cada `HAY_CITA`.
+- Se cierra el navegador; la sesión nunca pasa a la persona, así que no ocupa la pantalla
+  de Xvfb ni choca con una reserva en curso (no usa el hilo de la 3a).
+- La búsqueda sigue con su cadencia. Coste conocido (aceptado el 17/12/2026): la consulta
+  siguiente abre un navegador nuevo y gasta el turno global de `sesion.nueva_min_s`, que
+  comparten todas las búsquedas. Seguir con la sesión de un `HAY_CITA` no está verificado.
+- `reserva.automatica` sigue mandando sobre `reservar`; `detectar` nunca reserva. `probar`
+  también lo respeta.
+- Cada cambio queda en `busqueda_evento` (`modo_reservar`, `modo_detectar`) y lanza el
+  NOTIFY: `vigilar` lo aplica en la consulta siguiente; una reserva en curso sigue.
+- CLI: `busqueda alta … --accion detectar`, `busqueda accion NOMBRE reservar|detectar` y
+  columna «acción» en `busqueda listar`. CMS: «Ante una cita» en el alta, columna y botón
+  «Pasar a solo avisar / reservar» en el listado.
+
+Sin verificar contra ICP real (nada nuevo en ICP: misma consulta, solo cambia la reacción).
 
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de

@@ -8,7 +8,8 @@
   horaria de la tabla `parametro`, y recorrido.ejecutar hace la consulta reutilizando la
   sesión del navegador de esa búsqueda.
 - Tras HAY_CITA, esa búsqueda deja de consultarse y su sesión se queda abierta para la
-  persona (aviso y noVNC: paso 1d).
+  persona (aviso y noVNC: paso 1d). Salvo en modo `detectar` (0029, fase 3d): avisa, cierra
+  el navegador y sigue vigilándose (recorrido.py).
 - Reconocimientos de perfiles pedidos desde el CMS o la CLI (fase 2f-3, 0027): con el
   breaker cerrado y sin ninguna sesión en manos de la persona (su navegador saldría en la
   misma pantalla de Xvfb que ve por noVNC), la petición pendiente más antigua pasa por

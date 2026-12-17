@@ -49,6 +49,26 @@ class NuevaBusqueda(ConSesion):
         self.assertContains(r, "creada, inactiva y sin horario: define su ventana")
         self.assertContains(r, "Sin ventana")
 
+    def test_alta_solo_avisar(self) -> None:
+        """Fase 3d (motor 0029): «Ante una cita», reservar por defecto o solo avisar."""
+        r = self.client.get(URL)
+        self.assertContains(r, "Ante una cita")
+        self.assertContains(r, 'id="accion-reservar" name="accion" value="reservar" checked', html=False)
+        self.creadas.append("cms-detectar")
+        r = self.client.post(URL, {"cliente": datos.ALIAS_2, "perfil": "burgos-huella-tie", "nombre": "cms-detectar",
+                                   "accion": "detectar"})
+        self.assertEqual(r.status_code, 303)
+        with admin() as c:
+            self.assertEqual(c.execute("SELECT accion FROM busqueda WHERE nombre = 'cms-detectar'").fetchone(),
+                             ("detectar",))
+        # Un valor que no es de la lista no llega: se queda en reservar.
+        self.creadas.append("cms-otra")
+        self.client.post(URL, {"cliente": datos.ALIAS_2, "perfil": "burgos-huella-tie", "nombre": "cms-otra",
+                               "accion": "comprar"})
+        with admin() as c:
+            self.assertEqual(c.execute("SELECT accion FROM busqueda WHERE nombre = 'cms-otra'").fetchone(),
+                             ("reservar",))
+
     def test_alta_sin_nombre_usa_el_sugerido(self) -> None:
         sugerido = servicios.nombre_sugerido("badajoz-huella-tie", datos.ALIAS_2)
         self.assertEqual(sugerido, "badajoz-huella-tie-otro-ficticio")

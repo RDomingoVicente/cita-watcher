@@ -2,6 +2,9 @@
 
 Nacen inactivas. Solo se activan si tienen titular, un horario vigente o programado y
 un perfil con versión vigente que no esté «sin reconocer» (0025). Cada activación y pausa queda en busqueda_evento.
+
+Cada búsqueda tiene su acción ante un HAY_CITA (0029, fase 3d): `reservar` (por defecto) o
+`detectar` (solo avisa; nunca reserva ni deja la sesión a la persona). Cada cambio, también.
 """
 
 from __future__ import annotations
@@ -21,6 +24,10 @@ from cita_watcher.errores import ErrorUsuario
 log = logging.getLogger(__name__)
 
 PATRON_NOMBRE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+RESERVAR = "reservar"
+DETECTAR = "detectar"
+ACCIONES = (RESERVAR, DETECTAR)  # busqueda.accion (0029)
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,7 @@ class FilaBusqueda:
     programado_desde: datetime | None
     ultima_consulta: datetime | None
     anulada: datetime | None = None  # su cita se anuló (0019): no se activa hasta «pasar a pausada»
+    accion: str = RESERVAR  # ante un HAY_CITA (0029)
 
 
 def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str) -> None:
@@ -51,9 +59,17 @@ def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str
     )
 
 
-def alta(conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli") -> None:
+def _validar_accion(accion: str) -> None:
+    if accion not in ACCIONES:
+        raise ErrorUsuario(f"acción no válida: {accion} (reservar o detectar)")
+
+
+def alta(
+    conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli", accion: str = RESERVAR
+) -> None:
     if not PATRON_NOMBRE.match(nombre):
         raise ErrorUsuario("nombre de búsqueda no válido: minúsculas, cifras y guiones, hasta 40 caracteres")
+    _validar_accion(accion)
     datos_perfil = perfiles.cargar(conn, perfil)  # versión vigente en la base (0025)
     with conn.transaction():
         fila = conn.execute("SELECT id FROM titular WHERE alias = %s", (alias,)).fetchone()
@@ -67,13 +83,32 @@ def alta(conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen:
         if conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone():
             raise ErrorUsuario(f"ya existe la búsqueda {nombre}")
         nueva = conn.execute(
-            "INSERT INTO busqueda (nombre, perfil, titular_id) VALUES (%s, %s, %s) RETURNING id",
-            (nombre, perfil, fila[0]),
+            "INSERT INTO busqueda (nombre, perfil, titular_id, accion) VALUES (%s, %s, %s, %s) RETURNING id",
+            (nombre, perfil, fila[0], accion),
         ).fetchone()
         assert nueva is not None
         _evento(conn, nueva[0], "alta", origen)
         notificar_cambio(conn)
-    log.info("búsqueda %s dada de alta (perfil %s, titular %s), inactiva", nombre, perfil, alias)
+    log.info("búsqueda %s dada de alta (perfil %s, titular %s, %s), inactiva", nombre, perfil, alias, accion)
+
+
+def cambiar_accion(conn: psycopg.Connection, nombre: str, accion: str, origen: str = "cli") -> bool:
+    """Qué hace la búsqueda ante un HAY_CITA (0029). Devuelve False si ya la tenía. Vigilar la
+    aplica en la consulta siguiente; una reserva ya en curso sigue hasta terminar."""
+    _validar_accion(accion)
+    with conn.transaction():
+        fila = conn.execute(
+            "SELECT id, accion FROM busqueda WHERE nombre = %s AND archivada IS NULL FOR UPDATE", (nombre,)
+        ).fetchone()
+        if not fila:
+            raise ErrorUsuario(f"no existe la búsqueda {nombre}")
+        if fila[1] == accion:
+            return False
+        conn.execute("UPDATE busqueda SET accion = %s WHERE id = %s", (accion, fila[0]))
+        _evento(conn, fila[0], f"modo_{accion}", origen)
+        notificar_cambio(conn)
+    log.info("búsqueda %s: ante una cita, %s", nombre, accion)
+    return True
 
 
 def _seleccion(
@@ -194,7 +229,7 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
                h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min,
                (SELECT lower(p.vigencia) FROM busqueda_horario p
                 WHERE p.busqueda_id = b.id AND lower(p.vigencia) > now()),
-               b.ultima_consulta, b.anulada
+               b.ultima_consulta, b.anulada, b.accion
         FROM busqueda b
         LEFT JOIN titular t ON t.id = b.titular_id
         LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
@@ -206,7 +241,7 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
     resultado = []
     for f in filas:
         vigente = Horario(tuple(f[4]), f[5], f[6], f[7], f[8]) if f[4] is not None else None
-        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10], f[11]))
+        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10], f[11], f[12]))
     return resultado
 
 

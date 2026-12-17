@@ -112,8 +112,15 @@ def orden_titular_baja(args: argparse.Namespace) -> int:
 
 def orden_busqueda_alta(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
-        busquedas.alta(conn, args.nombre, args.perfil, args.titular)
+        busquedas.alta(conn, args.nombre, args.perfil, args.titular, accion=args.accion)
     print(f"búsqueda {args.nombre} creada (inactiva). Siguiente paso: busqueda horario {args.nombre} ...")
+    return 0
+
+
+def orden_busqueda_accion(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        cambiada = busquedas.cambiar_accion(conn, args.nombre, args.accion)
+    print(f"{args.nombre}: ante una cita, {args.accion}" + ("" if cambiada else " (sin cambios)"))
     return 0
 
 
@@ -125,13 +132,14 @@ def orden_busqueda_listar(args: argparse.Namespace) -> int:
         return 0
     print(
         _tabla(
-            ["nombre", "perfil", "titular", "activa", "horario vigente", "programado desde", "última consulta"],
+            ["nombre", "perfil", "titular", "activa", "acción", "horario vigente", "programado desde", "última consulta"],
             [
                 (
                     f.nombre,
                     f.perfil,
                     f.titular or "(baja)",
                     "sí" if f.activa else "no",
+                    f.accion,
                     f.vigente.describir() if f.vigente else None,
                     local(f.programado_desde) if f.programado_desde else None,
                     local(f.ultima_consulta) if f.ultima_consulta else None,
@@ -553,7 +561,14 @@ def construir_parser() -> argparse.ArgumentParser:
     alta.add_argument("--nombre", required=True)
     alta.add_argument("--perfil", required=True)
     alta.add_argument("--titular", required=True, metavar="ALIAS")
+    alta.add_argument("--accion", choices=busquedas.ACCIONES, default=busquedas.RESERVAR,
+                      help="ante una cita: reservar (por defecto) o detectar (solo avisa)")
     alta.set_defaults(func=orden_busqueda_alta)
+
+    acc = bus.add_parser("accion", help="qué hace ante una cita: reservar o detectar (solo avisa)")
+    acc.add_argument("nombre")
+    acc.add_argument("accion", choices=busquedas.ACCIONES)
+    acc.set_defaults(func=orden_busqueda_accion)
 
     lis = bus.add_parser("listar")
     lis.add_argument("--titular", metavar="ALIAS")

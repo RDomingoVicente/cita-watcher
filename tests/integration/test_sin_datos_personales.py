@@ -17,8 +17,10 @@ import psycopg
 import pytest
 
 from cita_watcher import cli, logs, recorrido, vigilar
+from cita_watcher.datos import busquedas
 from cita_watcher.datos.nie import palabras_nombre, sin_acentos
 from cita_watcher.icp import reserva
+from cita_watcher.icp.flujo import DatosEntrada
 from cita_watcher.salida import Salida
 
 from .conftest import (
@@ -197,6 +199,38 @@ def test_reserva_en_su_hilo_sin_datos_personales(
     comprobar_limpio(repr(b.avisos), "avisos")
     json_logs = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "logs").glob("*.jsonl"))
     assert "reserva" in json_logs
+    comprobar_limpio(json_logs, "logs JSON")
+    monkeypatch.delenv("CITA_LOGS_DIR")
+    logs.configurar()
+
+
+def test_detectar_sin_datos_personales(
+    conn: psycopg.Connection, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Fase 3d: el aviso de una búsqueda en modo `detectar` sale antes de cerrar la sesión,
+    con el ofuscador del titular, y ni él ni los logs llevan sus datos."""
+    monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path / "capturas"))
+    monkeypatch.setenv("CITA_CITAS_DIR", str(tmp_path / "citas"))
+    logs.configurar()
+    logging.getLogger("cita_watcher").setLevel(logging.INFO)
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
+    busquedas.cambiar_accion(conn, "b1", busquedas.DETECTAR)
+    b.objetivo = recorrido.objetivos(conn, nombre="b1")[0]
+    b.sesion.datos = DatosEntrada(NIE_FICTICIO, NOMBRE_FICTICIO, "999", NACIONALIDAD_FICTICIA)
+    c = recorrido.ejecutar(
+        conn, b.objetivo, b.estado, b.params,
+        comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda p, d: b.sesion,
+        notificar=b.notificar,
+    )
+    assert c.aviso and "solo aviso" in c.aviso and b.estado.sesion is None
+    [aviso] = b.avisos
+    assert NIE_FICTICIO not in aviso.pop("ofuscador").texto(NIE_FICTICIO)  # el del titular, no el genérico
+    salida = capsys.readouterr()
+    comprobar_limpio(salida.out + salida.err, "stdout/stderr")
+    comprobar_limpio(repr(aviso), "avisos")
+    json_logs = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "logs").glob("*.jsonl"))
+    assert "solo aviso" in json_logs
     comprobar_limpio(json_logs, "logs JSON")
     monkeypatch.delenv("CITA_LOGS_DIR")
     logs.configurar()

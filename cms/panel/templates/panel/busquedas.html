@@ -22,7 +22,7 @@
   {% if filas %}
   <div class="tabla-desplazable">
   <table class="busquedas tarjetas">
-    <thead><tr><th scope="col">Búsqueda</th><th scope="col">Trámite</th><th scope="col">Estado</th><th scope="col">Ventana vigente</th><th scope="col" class="r">Consultas</th><th scope="col">Consultas por día</th><th scope="col" class="r">Acciones</th></tr></thead>
+    <thead><tr><th scope="col">Búsqueda</th><th scope="col">Trámite</th><th scope="col">Estado</th><th scope="col">Ante una cita</th><th scope="col">Ventana vigente</th><th scope="col" class="r">Consultas</th><th scope="col">Consultas por día</th><th scope="col" class="r">Acciones</th></tr></thead>
     <tbody>
       {% for f in filas %}
       <tr{% if f == seleccion %} class="sel"{% endif %}>
@@ -32,6 +32,7 @@
         </td>
         <td data-etiqueta="Trámite">{% if f.tramite %}<span class="m">{{ f.tramite.etiqueta }}</span><span class="detalle-celda">{{ f.tramite.provincia }} · {{ f.tramite.oficina|lower }}</span>{% else %}<span class="m">{{ f.perfil }}</span><span class="detalle-celda aviso">perfil no válido o ausente</span>{% endif %}</td>
         <td data-etiqueta="Estado">{% if f.estado == "activa" %}<span class="tag activa">ACTIVA</span>{% elif f.estado == "pausada" %}<span class="tag pausada">PAUSADA</span>{% elif f.estado == "anulada" %}<span class="tag waf">ANULADA</span><span class="detalle-celda">su cita se anuló</span>{% else %}<span class="tag sin-horario">SIN HORARIO</span>{% endif %}</td>
+        <td data-etiqueta="Ante una cita">{% if f.accion == "detectar" %}<span class="tag pausada">SOLO AVISAR</span>{% else %}<span class="tag activa">RESERVAR</span>{% endif %}</td>
         <td class="m" data-etiqueta="Ventana">{% if f.ventana %}{{ f.ventana }}{% elif f.programado_desde %}desde {{ f.programado_desde|fecha_corta }}{% else %}—{% endif %}{% if f.nota_ventana %}<span class="detalle-celda">{{ f.nota_ventana }}</span>{% endif %}</td>
         <td class="m r" data-etiqueta="Consultas">{{ f.consultas|miles }}{% if f.ultima_consulta %}<span class="detalle-celda">última {{ f.ultima_consulta|relativa }}</span>{% endif %}</td>
         <td data-etiqueta="Por día">
@@ -49,6 +50,7 @@
           {% elif f.estado == "anulada" %}
             <form method="post" action="{% url 'panel:reabrir' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}"><button type="submit" class="mod">Pasar a pausada</button></form>
           {% endif %}
+          <form method="post" action="{% url 'panel:accion' f.nombre %}">{% csrf_token %}<input type="hidden" name="volver" value="{{ volver }}">{% if f.accion == "detectar" %}<input type="hidden" name="accion" value="reservar"><button type="submit" class="mod">Pasar a reservar</button>{% else %}<input type="hidden" name="accion" value="detectar"><button type="submit" class="mod">Pasar a solo avisar</button>{% endif %}</form>
           {% if f.estado != "activa" %}<a class="del" href="{% url 'panel:borrar' f.nombre %}">Borrar</a>{% endif %}
           <a class="mod" href="{% url 'panel:horario' f.nombre %}">{% if f.estado == "sin_horario" %}Definir horario{% else %}Horario{% endif %}</a>
           </div>

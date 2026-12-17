@@ -2,7 +2,7 @@
 
 **Estado: diseño escrito el 16/12/2026; preguntas abiertas respondidas el 17/12/2026 (ver
 «Decisiones»). 3a implementada el 17/12/2026 (tests en verde el 17/12, sin verificar en real);
-resto sin implementar.**
+3d implementada el 17/12/2026 (tests en verde el 17/12); 3b y 3c sin implementar.**
 
 ## Objetivo
 
@@ -234,6 +234,16 @@ La estructura nueva con el comportamiento de hoy visto desde fuera.
   ERROR_ICP durante unos días. Si aparecen, volver a 1.
 
 ### 3d. Modo `detectar` por búsqueda
+
+**Hecha el 17/12/2026** (plan aprobado el mismo día): migraciones 0029 (motor) y 0011
+(CMS); `busquedas.cambiar_accion`; `recorrido._detectado`; CLI `busqueda alta --accion` y
+`busqueda accion`; CMS: selector en el alta, columna y botón en el listado (no hay ficha
+de búsqueda); eventos `modo_reservar` y `modo_detectar`. Decisiones del plan: se cierra el
+navegador (coste: gasta el turno de `sesion.nueva_min_s`), un aviso por cada HAY_CITA y
+sin botón de noVNC. Tests: `tests/integration/test_detectar.py` y casos en
+`test_sin_datos_personales`, `test_migraciones_cms` y los del CMS.
+
+Diseño original:
 
 - Migración: `busqueda.accion` (`reservar` | `detectar`, por defecto `reservar`) y su
   permiso de UPDATE para `cita_cms` (en la lista del CMS, sin tocar el esquema `public`

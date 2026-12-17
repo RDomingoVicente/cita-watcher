@@ -81,6 +81,14 @@
       {% if errores.nombre %}<p class="error-campo" id="error-nombre">{{ errores.nombre }}</p>{% endif %}
       <p class="k" id="ayuda-nombre">Si lo dejas vacío, se usa «trámite-cliente»{% if sugerido %} (<span class="m">{{ sugerido }}</span>){% endif %}. Minúsculas, cifras y guiones, hasta 40; único; aparece en logs y avisos.</p>
     </div>
+
+    <fieldset id="accion" class="grupo">
+      <legend class="k">4 · Ante una cita</legend>
+      <div class="opciones">
+        <label class="opcion"><input type="radio" id="accion-reservar" name="accion" value="reservar"{% if valores.accion != "detectar" %} checked{% endif %}><span>Reservar</span><span class="k">reserva el primer hueco y te avisa para el CAPTCHA</span></label>
+        <label class="opcion"><input type="radio" id="accion-detectar" name="accion" value="detectar"{% if valores.accion == "detectar" %} checked{% endif %}><span>Solo avisar</span><span class="k">avisa con los huecos, cierra el navegador y sigue vigilando</span></label>
+      </div>
+    </fieldset>
   </div>
   <div class="ph pie-formulario">
     <a class="lk" href="{% url 'panel:busquedas' %}">Cancelar</a>

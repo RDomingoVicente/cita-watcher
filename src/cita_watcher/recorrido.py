@@ -16,6 +16,8 @@
    Con `en_segundo_plano` (vigilar con reserva.vigilar_durante, 0028, fase 3a), lo que
    sigue al HAY_CITA corre en otro hilo con su propia conexión y la consulta vuelve
    enseguida; si ya hay otra reserva en curso, no se reserva y se avisa.
+   Búsqueda en modo `detectar` (0029, fase 3d): ante HAY_CITA nunca se reserva ni se deja
+   la sesión a la persona; se avisa, se cierra el navegador y la búsqueda sigue vigilándose.
 7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas); en el tema de estado,
    salida no verificada, WAF_RECHAZO, página inesperada (CAPTCHA, DESCONOCIDO) y rachas de
    errores, deduplicados (problemas.py, 0009): uno al aparecer, otro al resolverse y un
@@ -80,6 +82,7 @@ class Objetivo:
     titular: str | None
     horario_id: int | None
     horario: Horario | None
+    accion: str = busquedas.RESERVAR  # ante un HAY_CITA (0029): reservar | detectar
 
 
 @dataclass
@@ -114,7 +117,7 @@ def objetivos(
     filas = conn.execute(
         """
         SELECT b.id, b.nombre, b.perfil, t.alias,
-               h.id, h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min
+               h.id, h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min, b.accion
         FROM busqueda b
         LEFT JOIN titular t ON t.id = b.titular_id
         LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
@@ -124,7 +127,9 @@ def objetivos(
         {"solo": solo_activas, "nombre": nombre},
     ).fetchall()
     return [
-        Objetivo(f[0], f[1], f[2], f[3], f[4], Horario(tuple(f[5]), f[6], f[7], f[8], f[9]) if f[4] else None)
+        Objetivo(
+            f[0], f[1], f[2], f[3], f[4], Horario(tuple(f[5]), f[6], f[7], f[8], f[9]) if f[4] else None, f[10]
+        )
         for f in filas
     ]
 
@@ -360,7 +365,9 @@ def ejecutar(
         if version is not None:  # llegó a acCitar con esta versión del perfil
             datos_perfiles.subir_verificacion(conn, version, "accitar")
     diferida = False
-    if r.estado == cl.HAY_CITA:
+    if r.estado == cl.HAY_CITA and objetivo.accion == busquedas.DETECTAR:
+        aviso = _detectado(objetivo, estado, r, notificar)
+    elif r.estado == cl.HAY_CITA:
         estado.en_manos_de_persona = True  # si la reserva para, la sesión queda para la persona
         estado.consulta_relevo = cid
         log.warning("%s: HAY_CITA (%s)", objetivo.nombre, ", ".join(r.ofertas))
@@ -439,6 +446,22 @@ def ejecutar(
     )
     resueltos(conn, notificar)
     return Consulta(r.estado, cid, r, aviso=aviso, html_ref=html_ref)
+
+
+def _detectado(objetivo: Objetivo, estado: EstadoBusqueda, r: Resultado, notificar: Notificar) -> str:
+    """HAY_CITA en una búsqueda `detectar` (0029, fase 3d): los huecos ya están en
+    `cita_ofertada`; se avisa (sin noVNC: no hay nada que terminar) y se cierra el navegador.
+    La sesión nunca pasa a la persona, así que no ocupa la pantalla de Xvfb."""
+    huecos = ", ".join(r.ofertas) or "sin detalle"
+    aviso = f"HAY_CITA en {objetivo.nombre} (solo aviso): no se reserva"
+    log.warning(aviso)
+    # Antes de cerrar: el aviso se comprueba con el NIE y el nombre que guarda la sesión.
+    _notificar(
+        notificar, estado, f"HAY CITA · {objetivo.nombre} (solo aviso)",
+        f"Huecos: {huecos}. Modo detectar: no reservo; sigo vigilando.", 5, avisos.CITA,
+    )
+    cerrar(estado)
+    return aviso
 
 
 def _tras_hay_cita(

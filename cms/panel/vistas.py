@@ -26,6 +26,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from cita_watcher import config, db
 from cita_watcher.datos import titulares
+from cita_watcher.datos.busquedas import ACCIONES, DETECTAR, RESERVAR
 from cita_watcher.datos.contacto import enmascarar_email, enmascarar_movil
 from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.datos.horarios import Horario
@@ -181,7 +182,7 @@ def nueva(request: HttpRequest) -> HttpResponse:
     """Paso 2 por provincia (2f-2, sin JS): el desplegable de provincia y «Ver sus trámites»
     (POST con paso=provincia, que no crea nada) enseñan los perfiles de esa provincia."""
     request.seccion = "busquedas"  # type: ignore[attr-defined]
-    valores = {"cliente": "", "provincia": "", "perfil": "", "nombre": ""}
+    valores = {"cliente": "", "provincia": "", "perfil": "", "nombre": "", "accion": RESERVAR}
     errores: dict[str, str] = {}
     general: str | None = None
     with conectar() as conn:
@@ -194,6 +195,8 @@ def nueva(request: HttpRequest) -> HttpResponse:
     # nunca vuelve a la página, ni dentro del nombre sugerido.
     valores["cliente"] = datos.get("cliente", "").strip() if datos.get("cliente", "").strip() in alias_validos else ""
     valores["provincia"] = datos.get("provincia", "") if datos.get("provincia") in por_provincia else ""
+    if datos.get("accion") in ACCIONES:  # fase 3d (motor 0029)
+        valores["accion"] = datos["accion"]
     perfil = datos.get("perfil", "").strip()
     if perfil in provincia_de and (not valores["provincia"] or provincia_de[perfil] == valores["provincia"]):
         valores["perfil"] = perfil
@@ -210,7 +213,7 @@ def nueva(request: HttpRequest) -> HttpResponse:
         if not errores:
             nombre = nombre_escrito or servicios.nombre_sugerido(valores["perfil"], valores["cliente"])
             try:
-                servicios.alta(nombre, valores["perfil"], valores["cliente"])
+                servicios.alta(nombre, valores["perfil"], valores["cliente"], valores["accion"])
             except ErrorUsuario as exc:
                 texto = str(exc)
                 if texto.startswith(ERRORES_NOMBRE):
@@ -253,6 +256,27 @@ def _cambiar(request: HttpRequest, nombre: str, activar: bool) -> HttpResponse:
         else:
             messages.info(request, f"{nombre}: ya estaba {'activa' if activar else 'pausada'}.")
     return _ver_otra(_volver(request, reverse("panel:busquedas")))
+
+
+@require_POST
+def accion(request: HttpRequest, nombre: str) -> HttpResponse:
+    """Qué hace la búsqueda ante una cita (fase 3d, motor 0029). Vigilar lo aplica en la
+    consulta siguiente; una reserva ya en curso sigue hasta terminar."""
+    nueva = request.POST.get("accion", "")
+    try:
+        cambiada = servicios.cambiar_accion(nombre, nueva)
+    except ErrorUsuario as exc:
+        messages.error(request, f"{exc}.")
+    else:
+        texto = TEXTO_ACCION[nueva]
+        if cambiada:
+            messages.success(request, f"{nombre}: ante una cita, {texto}.")
+        else:
+            messages.info(request, f"{nombre}: ya estaba en «{texto}».")
+    return _ver_otra(_volver(request, reverse("panel:busquedas")))
+
+
+TEXTO_ACCION = {RESERVAR: "reservar", DETECTAR: "solo avisar"}
 
 
 @require_POST

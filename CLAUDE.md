@@ -82,7 +82,9 @@ Antes de cualquier cambio, leer:
 - **Etapa 3, motor concurrente** (docs/tareas/etapa-3-motor-concurrente.md; diseño
   aprobado el 17/12/2026, sin proxies ni rotación de IPs; orden 3a, 3d, 3b, 3c). **3a**
   (reserva en su propio hilo con `reserva.vigilar_durante`, 0028, y log de espera) hecha
-  el 17/12/2026, tests en verde; sin verificar en real. Siguiente: 3d.
+  el 17/12/2026, tests en verde; sin verificar en real. **3d** (modo `detectar` por
+  búsqueda: solo avisa ante HAY_CITA; motor 0029, CMS 0011) hecha el 17/12/2026, tests
+  en verde. Siguiente: 3b.
 
 ## Estructura
 

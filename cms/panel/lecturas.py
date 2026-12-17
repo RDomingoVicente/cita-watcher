@@ -120,6 +120,7 @@ class FilaBusqueda:
     incidencia_dia: set[date] = field(default_factory=set)
     barras: list[dict[str, object]] = field(default_factory=list)
     resumen_barras: str = ""
+    accion: str = busquedas.RESERVAR  # ante un HAY_CITA (motor 0029): reservar | detectar
 
 
 def _ids(conn: psycopg.Connection) -> dict[str, int]:
@@ -153,6 +154,7 @@ def busquedas_del_periodo(conn: psycopg.Connection, periodo: Periodo, ahora: dat
             id=bid, nombre=b.nombre, cliente=b.titular, perfil=b.perfil, tramite=catalogo.get(b.perfil),
             activa=b.activa, estado=estado, ventana=describir_ventana(b.vigente) if b.vigente else None,
             nota_ventana=nota, programado_desde=b.programado_desde, ultima_consulta=b.ultima_consulta,
+            accion=b.accion,
         ))
     _contar(conn, filas, periodo)
     return filas

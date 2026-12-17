@@ -17,6 +17,7 @@ PRIVADAS = [
     ("get", f"/busquedas/{datos.ACTIVA}/consultas"),
     ("post", f"/busquedas/{datos.ACTIVA}/pausar"),
     ("post", f"/busquedas/{datos.ACTIVA}/activar"),
+    ("post", f"/busquedas/{datos.ACTIVA}/accion"),
 ]
 
 

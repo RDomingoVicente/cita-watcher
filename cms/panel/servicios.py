@@ -21,9 +21,15 @@ ORIGEN = "cms"  # busqueda_evento.origen
 LONGITUD_NOMBRE = 40  # busqueda.nombre (0001)
 
 
-def alta(nombre: str, perfil: str, alias: str) -> None:
+def alta(nombre: str, perfil: str, alias: str, accion: str = busquedas.RESERVAR) -> None:
     with conectar() as conn:
-        busquedas.alta(conn, nombre, perfil, alias, origen=ORIGEN)
+        busquedas.alta(conn, nombre, perfil, alias, origen=ORIGEN, accion=accion)
+
+
+def cambiar_accion(nombre: str, accion: str) -> bool:
+    """Reservar o solo avisar ante una cita (fase 3d, motor 0029; CMS 0011). False si ya la tenía."""
+    with conectar() as conn:
+        return busquedas.cambiar_accion(conn, nombre, accion, origen=ORIGEN)
 
 
 def activar(nombre: str) -> busquedas.Resultado:

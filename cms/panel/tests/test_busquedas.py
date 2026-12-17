@@ -163,3 +163,53 @@ class ActivarYPausar(ConSesion):
     def test_get_no_cambia_nada(self) -> None:
         self.assertEqual(self.client.get(reverse("panel:pausar", args=[datos.ACTIVA])).status_code, 405)
         self.assertEqual(busqueda(datos.ACTIVA)[0], True)
+
+
+def accion(nombre: str) -> str:
+    with admin() as c:
+        fila = c.execute("SELECT accion FROM busqueda WHERE nombre = %s", (nombre,)).fetchone()
+    assert fila is not None
+    return fila[0]
+
+
+class AnteUnaCita(ConSesion):
+    """Fase 3d (motor 0029, CMS 0011): reservar o solo avisar, desde el listado."""
+
+    def test_columna_y_boton_en_el_listado(self) -> None:
+        r = self.client.get("/")
+        self.assertContains(r, "Ante una cita")
+        self.assertContains(r, "RESERVAR")
+        self.assertContains(r, f'action="/busquedas/{datos.ACTIVA}/accion"', html=False)
+        self.assertContains(r, "Pasar a solo avisar")
+        self.assertEqual({f.accion for f in r.context["filas"]}, {"reservar"})
+
+    def test_cambiar_avisa_al_motor_y_queda_en_el_historial(self) -> None:
+        url = reverse("panel:accion", args=[datos.ACTIVA])
+        try:
+            with admin() as oyente:
+                oyente.execute(f"LISTEN {CANAL_BUSQUEDAS}")
+                r = self.client.post(url, {"accion": "detectar", "volver": "/?estado=activa"})
+                self.assertEqual(r.status_code, 303)
+                self.assertEqual(r["Location"], "/?estado=activa")
+                self.assertEqual(accion(datos.ACTIVA), "detectar")
+                self.assertEqual(len(list(oyente.notifies(timeout=2, stop_after=1))), 1)
+            r = self.client.get("/")
+            self.assertContains(r, "ante una cita, solo avisar")
+            self.assertContains(r, "SOLO AVISAR")
+            self.assertContains(r, "Pasar a reservar")
+            r = self.client.post(url, {"accion": "detectar"}, follow=True)
+            self.assertContains(r, "ya estaba en «solo avisar»")
+        finally:
+            self.client.post(url, {"accion": "reservar"})
+        self.assertEqual(accion(datos.ACTIVA), "reservar")
+        self.assertEqual(eventos(datos.ACTIVA)[-2:], [("modo_detectar", "cms"), ("modo_reservar", "cms")])
+
+    def test_valor_invalido_o_busqueda_inexistente(self) -> None:
+        r = self.client.post(reverse("panel:accion", args=[datos.ACTIVA]), {"accion": "comprar"}, follow=True)
+        self.assertContains(r, "acción no válida")
+        self.assertEqual(accion(datos.ACTIVA), "reservar")
+        r = self.client.post(reverse("panel:accion", args=["no-existe"]), {"accion": "detectar"}, follow=True)
+        self.assertContains(r, "no existe la búsqueda")
+
+    def test_get_no_cambia_nada(self) -> None:
+        self.assertEqual(self.client.get(reverse("panel:accion", args=[datos.ACTIVA])).status_code, 405)

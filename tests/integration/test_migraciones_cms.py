@@ -197,7 +197,7 @@ def test_permisos_de_la_2d_citas(base_limpia: psycopg.Connection) -> None:
     db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
     assert _columnas(c, "cita_reservada", "UPDATE") == {"anulada", "motivo_anulacion", "origen_anulacion", "asistencia"}
     assert _columnas(c, "sesion_reserva", "UPDATE") == {"cerrada", "detalle"}
-    assert _columnas(c, "busqueda", "UPDATE") == {"activa", "anulada", "archivada"}
+    assert _columnas(c, "busqueda", "UPDATE") == {"activa", "anulada", "archivada", "accion"}  # accion: 0011
     assert c.execute(
         "SELECT has_table_privilege('cita_cms', 'cita_reservada', 'INSERT'), "
         "has_table_privilege('cita_cms', 'cita_reservada', 'DELETE'), "
@@ -294,3 +294,14 @@ def test_permisos_de_la_2f_reconocimientos(base_limpia: psycopg.Connection) -> N
     # perfil, y cancelar la pendiente al abrir una versión nueva (datos.perfiles.guardar).
     for t in ("perfil_version", "provincia", "icp_recorrido"):
         assert c.execute("SELECT has_table_privilege('cita_cms', %s, 'SELECT')", (t,)).fetchone() == (True,), t
+
+
+def test_permisos_de_la_3d_accion(base_limpia: psycopg.Connection) -> None:
+    """0011_busqueda_accion (3d): el CMS cambia qué hace la búsqueda ante una cita (motor
+    0029) y nada más de la búsqueda; el evento lo inserta con el permiso de la 0013 del motor."""
+    c = base_limpia
+    assert "accion" not in _columnas(c, "busqueda", "UPDATE")
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert "accion" in _columnas(c, "busqueda", "UPDATE")
+    assert _columnas(c, "busqueda", "UPDATE") - {"activa", "anulada", "archivada"} == {"accion"}
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'busqueda_evento', 'INSERT')").fetchone() == (True,)
