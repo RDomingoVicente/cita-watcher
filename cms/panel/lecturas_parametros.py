@@ -66,6 +66,7 @@ GRUPOS = (
         ("reserva.captcha_min_caracteres", "caracteres mínimos del CAPTCHA escrito"),
     )),
     ("Motor", (
+        ("motor.concurrencia_max", "consultas a ICP a la vez (1 a 5); se cambia con la CLI: parametro fijar"),
         ("motor.navegadores_max", "navegadores abiertos a la vez; al llegar, se cierra el que lleva más sin usarse"),
         ("motor.consulta_max_s", "una consulta más larga se da por colgada: aviso y la búsqueda queda en pausa"),
     )),

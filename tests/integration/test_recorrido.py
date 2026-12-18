@@ -75,6 +75,12 @@ class Banco:
 
     def consulta(self, **extra: object) -> recorrido.Consulta:
         self.conn.execute("DELETE FROM icp_recorrido")  # el suelo global no es lo que se prueba
+        # Pausa del breaker cumplida (desde la 0031 la base no da turno en plena pausa); sigue
+        # abierto, así que la escalada y breaker.memoria_s se prueban igual.
+        self.conn.execute(
+            "UPDATE breaker_evento SET abierto = abierto - espera WHERE cerrado IS NULL"
+            " AND abierto + espera > clock_timestamp()"
+        )
         return recorrido.ejecutar(
             self.conn, self.objetivo, self.estado, self.params,
             comprobar=self.comprobar, crear_sesion=self.crear, **extra,  # type: ignore[arg-type]
@@ -164,6 +170,8 @@ def test_waf_rechazo_abre_el_breaker_y_cierra_la_sesion(conn: psycopg.Connection
 def test_un_exito_cierra_el_breaker(conn: psycopg.Connection) -> None:
     b = Banco(conn, [resultado(cl.SIN_CITA)])
     breaker.abrir(conn, cl.WAF_RECHAZO, 900)
+    # Pausa cumplida: con el breaker en plena pausa, la base ya no da turno (0031).
+    conn.execute("UPDATE breaker_evento SET abierto = abierto - interval '1 hour'")
     b.consulta()
     assert breaker.abierto_hasta(conn) is None
 

@@ -5,7 +5,7 @@ ASN esperado, reserva automática (0005), espaciado del crawler del catálogo (0
 plazo del recordatorio de los avisos de estado (0009), espera del challenge de F5 (0010) y
 plazo de la persona tras HAY_CITA (0014), mínimo entre sesiones nuevas (0015), retención
 de los logs JSON (0022), vigilancia durante la reserva (0028) y supervisión del motor
-(0030: navegadores abiertos y duración máxima de una consulta). El valor es JSON. `fijar` (CLI) y `fijar_varios` (CMS, 2d-2: varios a la vez) cierran el
+(0030: navegadores abiertos y duración máxima de una consulta; 0031: consultas a la vez). El valor es JSON. `fijar` (CLI) y `fijar_varios` (CMS, 2d-2: varios a la vez) cierran el
 vigente y abren el nuevo en el mismo instante (se conserva el histórico, con su origen
 desde la 0020) y avisan por NOTIFY para que `vigilar` los relea.
 
@@ -63,6 +63,7 @@ NOMBRES = (
     "reserva.vigilar_durante",
     "motor.navegadores_max",
     "motor.consulta_max_s",
+    "motor.concurrencia_max",
 )
 
 
@@ -97,6 +98,7 @@ class Parametros:
     reserva_vigilar_durante: bool  # la reserva en su hilo y vigilar sigue con las demás (0028)
     motor_navegadores_max: int  # navegadores abiertos a la vez en vigilar (0030)
     motor_consulta_max_s: float  # una consulta más larga se da por colgada (0030)
+    motor_concurrencia_max: int  # consultas a ICP en curso a la vez, de 1 a 5 (0031)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -107,12 +109,14 @@ class Parametros:
                 raise ErrorConfiguracion(f"falta el parámetro {nombre} (¿falta migrar?)")
             return valores[nombre]
 
-        def numero(nombre: str, minimo: float, entero: bool = False) -> Any:
+        def numero(nombre: str, minimo: float, entero: bool = False, maximo: float | None = None) -> Any:
             v = leer(nombre)
             if isinstance(v, bool) or not isinstance(v, int | float) or (entero and not isinstance(v, int)):
                 raise ErrorConfiguracion(f"{nombre}: debe ser un número{' entero' if entero else ''}")
             if v < minimo:
                 raise ErrorConfiguracion(f"{nombre}: debe ser ≥ {minimo}")
+            if maximo is not None and v > maximo:
+                raise ErrorConfiguracion(f"{nombre}: debe ser ≤ {maximo}")
             return v
 
         def booleano(nombre: str) -> bool:
@@ -158,6 +162,7 @@ class Parametros:
             reserva_vigilar_durante=booleano("reserva.vigilar_durante"),
             motor_navegadores_max=numero("motor.navegadores_max", 1, entero=True),
             motor_consulta_max_s=numero("motor.consulta_max_s", 60),
+            motor_concurrencia_max=numero("motor.concurrencia_max", 1, entero=True, maximo=5),
         )
 
 

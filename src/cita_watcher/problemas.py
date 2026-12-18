@@ -95,15 +95,18 @@ def avisado(conn: psycopg.Connection, problema_id: int) -> None:
     )
 
 
-def resolver(conn: psycopg.Connection, *claves: str) -> list[Resuelto]:
-    """Cierra los problemas abiertos de esas claves. Devuelve los que lo estaban."""
+def resolver(conn: psycopg.Connection, *claves: str, antes_de: datetime | None = None) -> list[Resuelto]:
+    """Cierra los problemas abiertos de esas claves. Devuelve los que lo estaban.
+
+    `antes_de`: solo los abiertos antes (0031: una consulta que empezó antes de que otra
+    abriera el problema no lo resuelve)."""
     filas = conn.execute(
         """
         UPDATE aviso_problema SET resuelto = clock_timestamp()
-        WHERE resuelto IS NULL AND clave = ANY(%s)
+        WHERE resuelto IS NULL AND clave = ANY(%s) AND (%s::timestamptz IS NULL OR desde < %s)
         RETURNING clave, desde, notificado IS NOT NULL
         """,
-        (list(claves),),
+        (list(claves), antes_de, antes_de),
     ).fetchall()
     return [Resuelto(*f) for f in sorted(filas, key=lambda f: claves.index(f[0]))]
 

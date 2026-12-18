@@ -9,8 +9,9 @@
   manda la orden a su trabajador. Nunca ejecuta consultas ni toca un `EstadoBusqueda`.
 - **Trabajadores** (trabajador.py, fase 3b): un hilo por búsqueda activa, con su conexión,
   su estado y su navegador; ejecuta `recorrido.ejecutar` y publica un resumen. Otro para
-  los reconocimientos. Concurrencia 1: nunca dos órdenes en curso a la vez (salvo la
-  reserva que espera a la persona). Una excepción en un trabajador deja su búsqueda en
+  los reconocimientos. Como mucho `motor.concurrencia_max` órdenes en curso a la vez
+  (0031, fase 3c; por defecto 1: una a una), sin contar la reserva que espera a la
+  persona. La base pone la última barrera (icp/intervalo.py). Una excepción en un trabajador deja su búsqueda en
   pausa hasta el próximo aviso, sin reintentos; las demás siguen.
 - Tras HAY_CITA, esa búsqueda deja de consultarse y su sesión se queda abierta para la
   persona (aviso y noVNC: paso 1d). Salvo en modo `detectar` (0029, fase 3d): avisa, cierra
@@ -174,6 +175,11 @@ class Coordinador:
         self._consulta_previa: dict[int, int] = {}
         self._fallos: list[tuple[int, str, str]] = []
         self._en_marcha: dict[int, str] = {}
+        # Consultas solapadas (3c): la última orden que toca ICP y la última que abre
+        # navegador. Mientras haya algo en curso cuentan como su recorrido, que el
+        # trabajador quizá aún no ha registrado en icp_recorrido.
+        self._ultimo_envio: datetime | None = None
+        self._ultima_nueva_envio: datetime | None = None
 
     # --- resultados ------------------------------------------------------------------
 
@@ -409,8 +415,10 @@ class Coordinador:
             motivo = Motivo("breaker", f"breaker abierto hasta las {_hora(hasta)} (Madrid)")
             return min(max((hasta - ahora).total_seconds(), 1.0), LATIDO_S), False, motivo
 
-        # Concurrencia 1: nada más mientras haya una orden en curso (salvo la reserva).
-        if self._ocupados():
+        # Hasta `motor.concurrencia_max` órdenes en curso (0031; con 1, como antes de la 3c:
+        # nada más mientras haya una). La reserva que tiene la pantalla no cuenta.
+        ocupados = self._ocupados()
+        if len(ocupados) >= params.motor_concurrencia_max:
             return LATIDO_S, False, None
         if self._espera_s is not None:  # IntervaloNoCumplido en la última orden
             espera, self._espera_s = self._espera_s, None
@@ -428,7 +436,12 @@ class Coordinador:
         ultima_nueva = intervalo.ultima_sesion_nueva(conn)
         no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
         ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+        if ocupados:  # lo mandado quizá aún no está en icp_recorrido
+            ultima_global = _max(ultima_global, self._ultimo_envio)
+            ultima_nueva = _max(ultima_nueva, self._ultima_nueva_envio)
+            no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
         resumenes = {bid: t.resumen for bid, t in self.trabajadores.items()}
+        libres = {bid for bid, t in self.trabajadores.items() if t.ocupado is None}
 
         # Reconocimiento pendiente (2f-3): primero en cuanto se pueda abrir navegador; nunca
         # con una sesión en manos de la persona.
@@ -436,6 +449,7 @@ class Coordinador:
         if (
             self.reconocedor is not None and reservando is None
             and not any(r.en_manos_de_persona for r in resumenes.values())
+            and (self.reconocer is None or self.reconocer.ocupado is None)
         ):
             pendiente = reconocimientos.siguiente(conn)
         cuando_rec = None
@@ -444,7 +458,8 @@ class Coordinador:
             cuando_rec = max(ahora, suelo, no_antes or ahora)
             if cuando_rec <= ahora:
                 self._reconocer(pendiente, params)
-                return LATIDO_S, True, None
+                self._ultimo_envio = self._ultima_nueva_envio = ahora
+                return self._tras_envio(params), True, None
 
         candidatas = [
             planificador.Candidata(
@@ -452,7 +467,7 @@ class Coordinador:
                 no_antes=None if resumenes[bid].reutilizable else no_antes,
             )
             for bid, obj in objetivos.items()
-            if bid in resumenes and bid != reservando and not resumenes[bid].en_manos_de_persona
+            if bid in libres and bid != reservando and not resumenes[bid].en_manos_de_persona
             and bid not in self.pausadas
             # Con un reconocimiento esperando, el próximo navegador nuevo es suyo. Con una
             # reserva en curso, ninguno: su ventana taparía el CAPTCHA en Xvfb.
@@ -501,11 +516,18 @@ class Coordinador:
         obj = objetivos[bid]
         log.debug("franja %s: consulta de %s", franja.nombre, obj.nombre)
         self._despachado[bid] = ahora
+        self._ultimo_envio = ahora
+        if not resumenes[bid].sesion_abierta:
+            self._ultima_nueva_envio = ahora
         self._consulta_previa[bid] = conn.execute(
             "SELECT coalesce(max(id), 0) FROM consulta WHERE busqueda_id = %s", (bid,)
         ).fetchone()[0]  # type: ignore[index]
         self.trabajadores[bid].enviar(CONSULTAR, lambda c, e, o=obj, p=params: self.ejecutor(c, o, e, p))
-        return LATIDO_S, True, None
+        return self._tras_envio(params), True, None
+
+    def _tras_envio(self, params: Parametros) -> float:
+        """Con plaza libre, se vuelve a planificar enseguida (3c); si no, hasta un resultado."""
+        return TRAS_CONSULTA_S if len(self._ocupados()) < params.motor_concurrencia_max else LATIDO_S
 
     def _cerrar(self, t: Trabajador) -> None:
         if t.ocupado is None and t.resumen.sesion_abierta:
@@ -538,6 +560,10 @@ class Coordinador:
             log.warning("parada: sin terminar en %.0f s: %s", plazo_s, ", ".join(pendientes))
         if en_curso is not None:
             log.warning("parada: la reserva de %s no se corta (muere con el proceso)", en_curso[1])
+
+
+def _max(a: datetime | None, b: datetime | None) -> datetime | None:
+    return b if a is None else a if b is None else max(a, b)
 
 
 def _esperar(conn: psycopg.Connection, espera: float, coordinador: Coordinador, parar: threading.Event) -> bool:
@@ -577,6 +603,7 @@ def ejecutar(
     db.comprobar_migraciones(conn)
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
     reconocimientos.abandonar(conn)  # el que estaba en curso al pararse: fallo
+    intervalo.abandonar(conn)  # recorridos que quedaron en curso al pararse (0031)
     params = parametros.cargar(conn)
     logs.fijar_retencion(params.logs_retencion_dias)  # 0022; sin CITA_LOGS_DIR no hace nada
     log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")

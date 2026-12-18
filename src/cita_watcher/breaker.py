@@ -68,10 +68,17 @@ def abrir(
     return hasta
 
 
-def cerrar(conn: psycopg.Connection) -> bool:
-    """Cierra el breaker tras un éxito. True si había uno abierto."""
+def cerrar(conn: psycopg.Connection, antes_de: datetime | None = None) -> bool:
+    """Cierra el breaker tras un éxito. True si había uno abierto.
+
+    `antes_de` (0031, consultas solapadas): solo el abierto antes de que empezara la
+    consulta con éxito; uno que abrió otra consulta mientras tanto sigue abierto."""
     fila = conn.execute(
-        "UPDATE breaker_evento SET cerrado = clock_timestamp() WHERE cerrado IS NULL RETURNING id"
+        """
+        UPDATE breaker_evento SET cerrado = clock_timestamp()
+        WHERE cerrado IS NULL AND (%s::timestamptz IS NULL OR abierto < %s) RETURNING id
+        """,
+        (antes_de, antes_de),
     ).fetchone()
     if fila:
         log.info("breaker cerrado tras una consulta con éxito")

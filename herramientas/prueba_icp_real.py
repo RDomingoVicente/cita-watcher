@@ -91,23 +91,27 @@ def main() -> int:
         print(f"salida: {comprobar_salida()}")
         permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si no han pasado 5 min
 
-    #with sync_playwright() as p, navegador.contexto_recorrido(p) as contexto:
-    with navegador.contexto_recorrido() as contexto:
-        c = ClienteICP(contexto, permiso)
-        r = recorrer(c, perfil, datos, args.hasta, guardar_html=args.guardar_html is not None)
+    try:
+        #with sync_playwright() as p, navegador.contexto_recorrido(p) as contexto:
+        with navegador.contexto_recorrido() as contexto:
+            c = ClienteICP(contexto, permiso)
+            r = recorrer(c, perfil, datos, args.hasta, guardar_html=args.guardar_html is not None)
 
-        # --- VOLCADO DE LOGS ---
-        # for i, page in enumerate(contexto.pages):
-        #     try:
-        #        print(f"[PAGE {i}] url={page.url}")
-        #        print(f"[PAGE {i}] webdriver={page.evaluate('() => navigator.webdriver')!r}")
-        #        print(f"[PAGE {i}] __enviar_wrapped={page.evaluate('() => !!window.__enviar_wrapped')!r}")
-        #        logs = page.evaluate("() => window.__icp_logs || []")
-        #        for l in logs:
-        #            print(f"[PAGE {i} LOG] {l}")
-        #    except Exception as e:
-        #        print(f"[PAGE {i}] error: {e}")
-        # --- FIN VOLCADO ---        
+            # --- VOLCADO DE LOGS ---
+            # for i, page in enumerate(contexto.pages):
+            #     try:
+            #        print(f"[PAGE {i}] url={page.url}")
+            #        print(f"[PAGE {i}] webdriver={page.evaluate('() => navigator.webdriver')!r}")
+            #        print(f"[PAGE {i}] __enviar_wrapped={page.evaluate('() => !!window.__enviar_wrapped')!r}")
+            #        logs = page.evaluate("() => window.__icp_logs || []")
+            #        for l in logs:
+            #            print(f"[PAGE {i} LOG] {l}")
+            #    except Exception as e:
+            #        print(f"[PAGE {i}] error: {e}")
+            # --- FIN VOLCADO ---        
+    finally:
+        with db.conectar() as conn:
+            intervalo.terminar(conn, permiso)  # su plaza queda libre (0031)
 
     print(f"estado:         {r.estado or 'sin clasificar (se llegó a --hasta)'}")
     print(f"último paso:    {r.paso_alcanzado}")

@@ -4,7 +4,8 @@
 «Decisiones»). 3a implementada el 17/12/2026 (tests en verde el 17/12, sin verificar en real);
 3d implementada el 17/12/2026 (tests en verde el 17/12); 3b-1 implementada el 17/12/2026
 (tests en verde el 18/12, sin verificar en real); 3b-2 implementada el 18/12/2026 (tests
-en verde el 18/12, sin verificar en real); 3c sin implementar.**
+en verde el 18/12, sin verificar en real); 3c implementada el 18/12/2026 (tests
+en verde el 18/12, sin verificar en real).**
 
 ## Objetivo
 
@@ -254,8 +255,30 @@ Diseño original:
   (nueva excepción `ConcurrenciaNoCumplida`, hija de `IntervaloNoCumplido`) y una función
   para marcar `fin`. `probar`, reconocimientos y catálogo la usan también.
 - Coordinador: manda órdenes mientras haya hueco en curso.
-- **Prueba real (la hace el usuario):** subir a 2 desde el CMS y vigilar WAF_RECHAZO, 429 y
-  ERROR_ICP durante unos días. Si aparecen, volver a 1.
+- **Prueba real (la hace el usuario):** subir a 2 con la CLI (`parametro fijar
+  motor.concurrencia_max 2`; en el CMS solo se ve) y vigilar WAF_RECHAZO, 429 y ERROR_ICP
+  durante unos días. Si aparecen, volver a 1.
+
+**Plan aprobado el 18/12/2026** e implementado el mismo día. Decisiones: (1) un éxito solo
+cierra el breaker (y los problemas) abiertos antes de empezar esa consulta: con dos a la
+vez, la que acaba bien no borra el breaker que acaba de abrir la otra; (2) `reservar`
+también rechaza con el breaker abierto (`BreakerAbierto`); (3) `fin` se marca al acabar la
+consulta, antes de la reserva, que no ocupa plaza (si no, con 1 se rompería la 3a); (4) un
+reconocimiento ocupa plaza como una consulta; (5) en el CMS, solo lectura. Hecho:
+
+- Migración 0031: `icp_recorrido.fin` (por defecto la hora de inserción: solo `reservar`
+  crea recorridos en curso; las filas anteriores, con `fin = inicio`), índice parcial y
+  `motor.concurrencia_max = 1` (1 a 5).
+- `icp/intervalo.py`: `BreakerAbierto`, `ConcurrenciaNoCumplida` (espera: el suelo),
+  `terminar` y `abandonar` (al arrancar vigilar). Marcan el fin `recorrido.ejecutar`,
+  `reconocer.atender`, `herramientas/catalogo_tramites.py` y `herramientas/prueba_icp_real.py`.
+- `breaker.cerrar(antes_de=…)` y `problemas.resolver(antes_de=…)`.
+- Coordinador: hasta `motor.concurrencia_max` órdenes en curso (la reserva no cuenta), una
+  por vuelta; con plaza libre vuelve a planificar en 1 s; mientras haya algo en curso, el
+  suelo global y `sesion.nueva_min_s` cuentan también desde lo ya mandado.
+- Ganancia esperada, pequeña: el suelo de 20 s entre inicios sigue mandando (de ~25 s por
+  consulta a 20 s); se nota sobre todo con consultas lentas, que dejan de retrasar a las
+  demás. Tests: `tests/integration/test_concurrencia.py`.
 
 ### 3d. Modo `detectar` por búsqueda
 

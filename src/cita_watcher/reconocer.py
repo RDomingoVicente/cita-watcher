@@ -130,6 +130,7 @@ def atender(
     # 3. Turno: IntervaloNoCumplido sube a vigilar y la petición sigue pendiente.
     permiso = intervalo.reservar(conn, "reconocer", sesion_nueva=True)
     if not rec.empezar(conn, peticion.id):  # cancelada entre medias
+        intervalo.terminar(conn, permiso)
         log.info("reconocimiento de %s cancelado antes de abrir el navegador", pid)
         return rec.CANCELADO
     log.info("reconocimiento de %s: %s en %s (código %s), hasta acEntrada sin enviar nada; salida AS%s",
@@ -158,6 +159,7 @@ def atender(
             sesion.cerrar()
         except Exception as exc:  # noqa: BLE001
             log.error("no se pudo cerrar el navegador del reconocimiento: %s", type(exc).__name__)
+        intervalo.terminar(conn, permiso)  # su plaza queda libre (0031)
 
     # 5. HTML ofuscado (lo ofusca el flujo; sin datos de titulares en este tramo).
     html_ref = _guardar_html(r.html, pid, inicio)

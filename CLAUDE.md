@@ -88,7 +88,9 @@ Antes de cualquier cambio, leer:
   `trabajador.py`; parada ordenada con SIGTERM) hecha el 17/12/2026, tests en verde el
   18/12; sin verificar en real; **3b-2** (supervisión: «Fallo interno», hilo muerto,
   consulta colgada, `motor.navegadores_max`; migración 0030) hecha el 18/12/2026, tests
-  en verde; sin verificar en real.
+  en verde; sin verificar en real. **3c** (consultas solapadas, `motor.concurrencia_max`
+  = 1; `icp_recorrido.fin`, breaker en `reservar`; migración 0031) hecha el 18/12/2026,
+  tests en verde; la prueba real con 2 la hace el usuario.
 
 ## Estructura
 

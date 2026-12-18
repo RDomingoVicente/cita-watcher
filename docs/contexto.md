@@ -39,7 +39,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Límite global de sesiones nuevas** (02/12/2026, migración 0015) | F5 limita los navegadores nuevos por IP, no las consultas de uno abierto. Con varias búsquedas, cada una abre los suyos: entre dos sesiones nuevas de cualquier búsqueda (o de `probar`) pasa al menos `sesion.nueva_min_s` (600 s), contado en `icp_recorrido.sesion_nueva` bajo el mismo lock que el suelo de 20 s. El planificador no deja que la búsqueda que espera para abrir navegador tape a otra con su sesión abierta. Desde aquí, varias búsquedas activas a la vez. |
 | **Perfil de Firefox en memoria (tmpfs)** (02/12/2026, `deploy/compose.yaml`) | En el NAS, con `/tmp` en el disco (btrfs RAID1), abrir el navegador tardaba 2–22 s, `index.html` 8–24 s y el challenge de F5 a menudo no se resolvía (`WAF_RECHAZO`), mientras el HP y un Windows con la misma IP pasaban. Con `/tmp` y `/home/app` en tmpfs: navegador ~1,2 s, `index.html` ~2 s, challenge 1,3–3 s y ningún WAF en 26 consultas con 3 sesiones nuevas. Descartados la IP, la huella (persona aleatoria por sesión) y la red (MTU y PMTU correctos). |
 | **Vigilar durante la reserva** (17/12/2026, fase 3a, migración 0028) | Una reserva esperando el CAPTCHA paraba la vigilancia de todas las demás búsquedas hasta 5 min. Ahora corre en su propio hilo (`reserva.vigilar_durante`, en `true`); mientras dura, sin navegadores nuevos ni reconocimientos, y un segundo `HAY_CITA` solo avisa. Etapa 3: docs/tareas/etapa-3-motor-concurrente.md. |
-| **Coordinador y trabajadores** (17/12/2026, fase 3b-1) | `vigilar` decide en el hilo principal y cada búsqueda consulta en su propio hilo (su conexión, su estado, su navegador); otro hilo para los reconocimientos. Concurrencia 1: nunca dos consultas a la vez, como antes. Un fallo no previsto en una búsqueda la deja en pausa hasta el próximo aviso, sin reintentos, y las demás siguen (antes tumbaba `vigilar`). SIGTERM: parada ordenada (20 s, menos que `stopwaitsecs`). Desde la 3b-2 (migración 0030): aviso «Fallo interno» deduplicado, hilo muerto, consulta colgada (`motor.consulta_max_s`) y `motor.navegadores_max`. |
+| **Coordinador y trabajadores** (17/12/2026, fase 3b-1) | `vigilar` decide en el hilo principal y cada búsqueda consulta en su propio hilo (su conexión, su estado, su navegador); otro hilo para los reconocimientos. Concurrencia 1: nunca dos consultas a la vez, como antes. Un fallo no previsto en una búsqueda la deja en pausa hasta el próximo aviso, sin reintentos, y las demás siguen (antes tumbaba `vigilar`). SIGTERM: parada ordenada (20 s, menos que `stopwaitsecs`). Desde la 3b-2 (migración 0030): aviso «Fallo interno» deduplicado, hilo muerto, consulta colgada (`motor.consulta_max_s`) y `motor.navegadores_max`. Desde la 3c (0031): hasta `motor.concurrencia_max` consultas a la vez (1 por defecto; sin verificar en real con más). |
 | **Modo «solo avisar»** (17/12/2026, fase 3d, migración 0029) | Cada búsqueda elige qué hace ante un `HAY_CITA`: `reservar` (por defecto) o `detectar` (avisa con los huecos, cierra el navegador y sigue vigilando; nunca queda para la persona). Se elige en el alta (CMS o `busqueda alta --accion`) y se cambia desde el listado del CMS o con `busqueda accion`. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
@@ -315,6 +315,22 @@ el coordinador y `trabajador.py` los trabajadores.
   resto salvo las franjas): `motor.navegadores_max` ≥ 1 y `motor.consulta_max_s` ≥ 60.
 
 Visto desde ICP no cambia nada: las mismas consultas, una a una.
+
+**Consultas solapadas** (fase 3c, 18/12/2026, migración 0031): `motor.concurrencia_max`
+(1 por defecto, de 1 a 5; se cambia con `parametro fijar`, en el CMS solo se ve).
+
+- La base es la última barrera (`icp/intervalo.reservar`, bajo el mismo lock que el suelo):
+  con el breaker abierto no da turno (`BreakerAbierto`), y no deja más recorridos en curso
+  (`icp_recorrido.fin` NULL, más recientes que `motor.consulta_max_s`) que
+  `motor.concurrencia_max` (`ConcurrenciaNoCumplida`). Cuentan vigilar, probar,
+  reconocimientos y catálogo; el fin se marca al acabar la consulta, antes de la reserva
+  (que no ocupa plaza). Al arrancar, `vigilar` da por terminados los suyos que quedaron.
+- Un éxito solo cierra el breaker y los problemas abiertos antes de que empezara: con dos
+  consultas a la vez, la que acaba bien no borra el breaker que acaba de abrir la otra.
+- El coordinador manda órdenes mientras haya plaza, una por vuelta; el suelo de
+  `intervalo.minimo_s` y `sesion.nueva_min_s` siguen separando los inicios.
+- **Sin verificar contra ICP real** con más de 1: cómo responde F5 a dos navegadores a la
+  vez desde la misma IP. Con 1, nada cambia.
 
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de

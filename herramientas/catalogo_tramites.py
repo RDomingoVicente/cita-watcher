@@ -279,10 +279,14 @@ def modo_crawl(nombre: str | None) -> int:
     with db.conectar() as conn:
         permiso = intervalo.reservar(conn, "probar")  # IntervaloNoCumplido si no se cumple el suelo
 
-    with navegador.contexto_recorrido(headless=False) as ctx:
-        cliente = ClienteICP(ctx, permiso)
-        r = recorrer(cliente, _perfil_crawl(prov.nombre), None, hasta="citar", guardar_html=True,
-                     prefijos=urls.PREFIJOS_ADMITIDOS)
+    try:
+        with navegador.contexto_recorrido(headless=False) as ctx:
+            cliente = ClienteICP(ctx, permiso)
+            r = recorrer(cliente, _perfil_crawl(prov.nombre), None, hasta="citar", guardar_html=True,
+                         prefijos=urls.PREFIJOS_ADMITIDOS)
+    finally:
+        with db.conectar() as conn:
+            intervalo.terminar(conn, permiso)  # su plaza queda libre (0031)
 
     if r.estado == WAF_RECHAZO:
         tipo = r.detalle.get("tipo")
@@ -355,10 +359,14 @@ def modo_reconocer(nombre: str, alias: str) -> int:
         # entre navegadores nuevos (sesion.nueva_min_s): no se toca ICP.
         permiso = intervalo.reservar(conn, "probar", sesion_nueva=True)
 
-    with navegador.contexto_recorrido(headless=False) as ctx:
-        cliente = ClienteICP(ctx, permiso)
-        r = recorrer(cliente, _perfil_reconocer(prov.nombre, alias, resuelto), None, hasta="acEntrada",
-                     guardar_html=True, prefijos=urls.PREFIJOS_ADMITIDOS)
+    try:
+        with navegador.contexto_recorrido(headless=False) as ctx:
+            cliente = ClienteICP(ctx, permiso)
+            r = recorrer(cliente, _perfil_reconocer(prov.nombre, alias, resuelto), None, hasta="acEntrada",
+                         guardar_html=True, prefijos=urls.PREFIJOS_ADMITIDOS)
+    finally:
+        with db.conectar() as conn:
+            intervalo.terminar(conn, permiso)  # su plaza queda libre (0031)
 
     destino = RECONOCIMIENTO / f"{_slug(prov.nombre)}-{alias}"
     for f in guardar_reconocimiento(destino, r.html):

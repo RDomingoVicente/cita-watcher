@@ -309,10 +309,11 @@ def ejecutar(
     nueva = not getattr(estado.sesion, "abierta", False)
     permiso = intervalo.reservar(conn, origen, objetivo.busqueda_id, sesion_nueva=nueva)
 
-    # 4. Consulta.
+    # 4. Consulta. Al acabar (bien o mal) deja libre su plaza (0031), antes de la reserva.
     try:
         r = estado.sesion.consultar(permiso, hasta)
     except Exception as exc:  # noqa: BLE001 (fallo no previsto del navegador)
+        intervalo.terminar(conn, permiso)
         # Primera línea del mensaje, sin NIE ni nombre (como flujo.py con ERROR_RED): sin
         # ella no hay forma de saber qué falló.
         datos = getattr(estado.sesion, "datos", None)
@@ -335,6 +336,10 @@ def ejecutar(
             {"estado": cl.DESCONOCIDO, "error": type(exc).__name__},
         )
         return Consulta(cl.DESCONOCIDO, cid, None, aviso=f"error inesperado: {type(exc).__name__}: {texto}")
+    except BaseException:
+        intervalo.terminar(conn, permiso)
+        raise
+    intervalo.terminar(conn, permiso)
 
     if r.estado is None:  # se llegó a `hasta` sin clasificar (probar --hasta acInfo)
         html_ref = _guardar_html(r, dir_html) if dir_html else None
@@ -362,7 +367,9 @@ def ejecutar(
     aviso = None
     resultado_reserva = None
     if r.estado in (cl.SIN_CITA, cl.HAY_CITA):
-        breaker.cerrar(conn)
+        # Solo un breaker anterior a esta consulta: con consultas solapadas (0031), otra
+        # pudo abrirlo mientras esta seguía en curso.
+        breaker.cerrar(conn, antes_de=permiso.inicio)
         if version is not None:  # llegó a acCitar con esta versión del perfil
             datos_perfiles.subir_verificacion(conn, version, "accitar")
     diferida = False
@@ -419,7 +426,7 @@ def ejecutar(
         if r.estado in (cl.SIN_CITA, cl.HAY_CITA):  # después de la reserva: no la retrasa
             _resueltos(
                 c, n, estado, problemas.WAF, problemas.pagina(objetivo.busqueda_id),
-                problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre,
+                problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre, antes_de=permiso.inicio,
                 cuerpo=lambda desde: f"{objetivo.nombre}: {r.estado} (problema desde {local(desde)}).",
             )
 
@@ -762,10 +769,12 @@ def _resueltos(
     *claves: str,
     cuerpo: Callable[[datetime], str],
     nombre: str | None = None,
+    antes_de: datetime | None = None,
 ) -> None:
-    """Cierra los problemas de esas claves y avisa de los que se habían avisado."""
+    """Cierra los problemas de esas claves (abiertos antes de `antes_de`, si se da) y avisa
+    de los que se habían avisado."""
     try:
-        resueltos = problemas.resolver(conn, *claves)
+        resueltos = problemas.resolver(conn, *claves, antes_de=antes_de)
     except psycopg.Error as exc:
         log.error("no se pudieron cerrar los problemas %s: %s", claves, type(exc).__name__)
         return
