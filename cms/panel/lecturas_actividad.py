@@ -36,7 +36,8 @@ TEXTO_EVENTO_BUSQUEDA = {
     "modo_reservar": "ante una cita: reservar", "modo_detectar": "ante una cita: solo avisar",  # 0029
 }
 TEXTO_PROBLEMA = {"salida": "salida no verificada", "waf": "ICP bloqueado (WAF)",
-                  "pagina": "página inesperada", "racha": "racha de errores de ICP"}
+                  "pagina": "página inesperada", "racha": "racha de errores de ICP",
+                  "trabajador": "fallo interno del motor"}
 
 
 # --- Indicadores ---------------------------------------------------------------------------

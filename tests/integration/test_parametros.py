@@ -34,6 +34,7 @@ def test_valores_sembrados(conn: psycopg.Connection) -> None:
     assert p.sesion_nueva_min_s == 600  # 0015: 10 min entre navegadores nuevos
     assert p.logs_retencion_dias == 30  # 0022
     assert p.reserva_vigilar_durante is True  # 0028: la reserva en su hilo (3a)
+    assert (p.motor_navegadores_max, p.motor_consulta_max_s) == (5, 180)  # 0030 (3b-2)
     lunes = datetime(2026, 11, 23, 8, 0, tzinfo=MADRID)
     assert planificador.franja_actual(lunes, p.franjas, p.por_defecto).nombre == "caliente"
     assert intervalo.minimo(conn) == timedelta(seconds=20)

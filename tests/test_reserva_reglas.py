@@ -110,6 +110,8 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "sesion.nueva_min_s": 600,
         "logs.retencion_dias": 30,
         "reserva.vigilar_durante": True,
+        "motor.navegadores_max": 5,
+        "motor.consulta_max_s": 180,
     }
     base.update(cambios)
     return base
@@ -121,6 +123,7 @@ def test_parametros_de_reserva() -> None:
     assert p.reserva_espera_persona_s == 300
     assert p.reserva_relevo_max_s == 1800  # 0014
     assert p.reserva_vigilar_durante is True  # 0028
+    assert (p.motor_navegadores_max, p.motor_consulta_max_s) == (5, 180)  # 0030
     assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
     assert Parametros.desde(valores(**{"reserva.automatica": False})).reserva_automatica is False
 
@@ -141,6 +144,9 @@ def test_parametros_de_reserva() -> None:
         ("sesion.nueva_min_s", 59, "≥ 60"),  # 0015
         ("logs.retencion_dias", 0, "≥ 1"),  # 0022
         ("logs.retencion_dias", 7.5, "entero"),
+        ("motor.navegadores_max", 0, "≥ 1"),  # 0030
+        ("motor.navegadores_max", 2.5, "entero"),
+        ("motor.consulta_max_s", 59, "≥ 60"),
         ("intervalo.minimo_s", 19, "≥ 20"),  # suelo duro, también al cargar (01/12/2026)
     ],
 )

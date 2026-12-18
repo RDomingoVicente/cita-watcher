@@ -18,6 +18,7 @@ mensaje podría llevar datos del titular) y se informa; el coordinador decide.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import queue
 import random
@@ -44,6 +45,8 @@ CERRAR = "cerrar"
 LIBERAR = "liberar"
 TOCAN_ICP = (CONSULTAR, RECONOCER)
 
+_series = itertools.count(1)
+
 
 @dataclass(frozen=True)
 class Resumen:
@@ -64,11 +67,17 @@ class Hecho:
     orden: str
     error: BaseException | None = None
     restante_s: float | None = None  # IntervaloNoCumplido: cuánto falta
+    serie: int = 0  # qué trabajador lo manda: el de uno abandonado (colgado) se descarta
 
     @property
     def pausar(self) -> bool:
         """Error de configuración o fallo no previsto: la búsqueda espera al próximo aviso."""
         return self.error is not None and self.restante_s is None
+
+    @property
+    def no_previsto(self) -> bool:
+        """Fallo interno (no de configuración): se avisa con «Fallo interno» (3b-2)."""
+        return self.pausar and not isinstance(self.error, ErrorUsuario | ErrorConfiguracion)
 
 
 def _resumen(estado: recorrido.EstadoBusqueda, ultimo_uso: float | None) -> Resumen:
@@ -97,6 +106,7 @@ class Trabajador:
     ) -> None:
         self.busqueda_id = busqueda_id
         self.nombre = nombre
+        self.serie = next(_series)
         self._resultados = resultados
         self._conectar = conectar
         self._contexto_log = contexto_log or nombre
@@ -208,7 +218,7 @@ class Trabajador:
         with self._cerrojo:
             self._resumen = _resumen(self._estado, ultimo)
             self._ocupado = self._desde = None
-        self._resultados.put(Hecho(self.busqueda_id, orden, error, restante_s))
+        self._resultados.put(Hecho(self.busqueda_id, orden, error, restante_s, self.serie))
 
 
 class Pantalla:

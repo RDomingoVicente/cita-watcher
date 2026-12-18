@@ -65,6 +65,10 @@ GRUPOS = (
         ("reserva.captcha_quieto_s", "el CAPTCHA debe estar quieto esto antes de pulsar «Siguiente»"),
         ("reserva.captcha_min_caracteres", "caracteres mínimos del CAPTCHA escrito"),
     )),
+    ("Motor", (
+        ("motor.navegadores_max", "navegadores abiertos a la vez; al llegar, se cierra el que lleva más sin usarse"),
+        ("motor.consulta_max_s", "una consulta más larga se da por colgada: aviso y la búsqueda queda en pausa"),
+    )),
     ("Avisos, catálogo y logs", (
         ("avisos.recordatorio_s", "un problema que sigue se recuerda cada tanto"),
         ("catalogo.espera_s", "crawler del catálogo: espera entre provincias"),

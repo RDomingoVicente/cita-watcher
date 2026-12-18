@@ -30,6 +30,12 @@
   el turno y nada más se consulta hasta que termina, como antes de la 0028.
 - Log de espera: una línea INFO cuando cambia el motivo por el que no se consulta
   (franja, suelo global, navegador nuevo, breaker, reconocimiento, reserva en curso).
+- Supervisión (fase 3b-2, 0030): un fallo no previsto, un hilo muerto o una consulta que
+  pasa de `motor.consulta_max_s` (salvo la reserva, con sus plazos) dejan la búsqueda en
+  pausa hasta el próximo aviso y avisan «Fallo interno · X», deduplicado (problemas.py,
+  `trabajador:<id>`); al volver a consultar bien, «Búsqueda de nuevo en marcha». Del hilo
+  colgado se descarta lo que devuelva. Con `motor.navegadores_max` abiertos, antes de abrir
+  otro se cierra el que lleva más tiempo sin usarse (nunca el de la persona).
 - Parada (SIGTERM de supervisord): se pide `parar` a todos los trabajadores (cada uno
   cierra su sesión) y se les espera hasta `PARADA_S`. La sesión que está reservando no se
   corta: muere con el proceso.
@@ -50,13 +56,13 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import avisos, breaker, db, logs, planificador, reconocer, recorrido
+from cita_watcher import avisos, breaker, db, logs, planificador, problemas, reconocer, recorrido
 from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros, reconocimientos
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.icp import intervalo
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.tiempo import MADRID, local
-from cita_watcher.trabajador import CERRAR, CONSULTAR, LIBERAR, RECONOCER, Hecho, Pantalla, Trabajador
+from cita_watcher.trabajador import CERRAR, CONSULTAR, LIBERAR, RECONOCER, TOCAN_ICP, Hecho, Pantalla, Trabajador
 
 log = logging.getLogger(__name__)
 
@@ -160,6 +166,14 @@ class Coordinador:
         self._despachado: dict[int, datetime] = {}
         self._parando: list[Trabajador] = []
         self._espera_s: float | None = None
+        # Supervisión (3b-2): búsquedas sin trabajador hasta el próximo aviso (hilo muerto o
+        # colgado), trabajadores colgados que se abandonan, la última consulta de cada
+        # búsqueda al mandarle la orden, y avisos y resoluciones pendientes de enviar.
+        self.caidas: dict[int, str] = {}
+        self._abandonados: list[Trabajador] = []
+        self._consulta_previa: dict[int, int] = {}
+        self._fallos: list[tuple[int, str, str]] = []
+        self._en_marcha: dict[int, str] = {}
 
     # --- resultados ------------------------------------------------------------------
 
@@ -173,14 +187,27 @@ class Coordinador:
                 h = self.resultados.get_nowait()
             except queue.Empty:
                 return
+            t = self.reconocer if h.busqueda_id == RECONOCER_ID else self.trabajadores.get(h.busqueda_id)
+            if t is None or t.serie != h.serie:
+                log.info("resultado de un trabajador abandonado o terminado (%s): se descarta", h.orden)
+                continue
             if h.restante_s is not None:  # IntervaloNoCumplido: se espera lo que falta
                 self._espera_s = max(h.restante_s, 1.0)
             elif h.pausar and h.busqueda_id in self.trabajadores:
                 self.pausadas.add(h.busqueda_id)
+            if h.no_previsto:
+                self._fallos.append((
+                    h.busqueda_id, t.nombre,
+                    f"Fallo no previsto ({type(h.error).__name__}). En pausa hasta el próximo cambio, sin reintentos.",
+                ))
+            elif h.error is None and h.orden in TOCAN_ICP:
+                self._en_marcha[h.busqueda_id] = t.nombre
 
     def avisado(self) -> None:
-        """Llegó un aviso de cita_busquedas: las búsquedas en pausa se reintentan."""
+        """Llegó un aviso de cita_busquedas: las búsquedas en pausa se reintentan (también
+        las que se quedaron sin trabajador: se crea uno nuevo)."""
         self.pausadas.clear()
+        self.caidas.clear()
 
     def _reservando(self) -> int | None:
         en_curso = self.pantalla.en_curso()
@@ -204,6 +231,119 @@ class Coordinador:
             time.sleep(0.01)
         self.atender()
 
+    # --- supervisión (3b-2) ----------------------------------------------------------
+
+    def _supervisar(self, params: Parametros, reservando: int | None) -> None:
+        """Hilos muertos y consultas colgadas: la búsqueda se queda sin trabajador hasta el
+        próximo aviso. Al colgado se le pide parar (cerrará su sesión si vuelve) y lo que
+        devuelva se descarta."""
+        ahora = time.monotonic()
+        for bid, t in list(self.trabajadores.items()):
+            if not t.vivo():
+                self._caida(bid, t, "El hilo de la búsqueda terminó sin avisar. En pausa hasta el próximo cambio.")
+            elif bid != reservando and self._colgado(t, params, ahora):
+                self._abandonar(t)
+                self._caida(bid, t, self._texto_colgado(params))
+        r = self.reconocer
+        if r is not None:
+            if not r.vivo():
+                self.reconocer = None
+                self._fallos.append((RECONOCER_ID, r.nombre, "El hilo de los reconocimientos terminó sin avisar."))
+            elif self._colgado(r, params, ahora):
+                self._abandonar(r)
+                self.reconocer = None
+                self._fallos.append((RECONOCER_ID, r.nombre, self._texto_colgado(params)))
+        self._abandonados = [t for t in self._abandonados if t.vivo()]
+
+    def _colgado(self, t: Trabajador, params: Parametros, ahora: float) -> bool:
+        desde = t.ocupado_desde
+        if t.ocupado not in TOCAN_ICP or desde is None or ahora - desde <= params.motor_consulta_max_s:
+            return False
+        if t.ocupado == CONSULTAR:
+            # Con `reserva.vigilar_durante` apagado, la reserva va dentro de la consulta: tras
+            # un HAY_CITA registrado, la mandan sus propios plazos (CAPTCHA, persona).
+            fila = self.conn.execute(
+                "SELECT 1 FROM consulta WHERE busqueda_id = %s AND id > %s AND estado = 'HAY_CITA' LIMIT 1",
+                (t.busqueda_id, self._consulta_previa.get(t.busqueda_id, 0)),
+            ).fetchone()
+            if fila is not None:
+                return False
+        return True
+
+    def _texto_colgado(self, params: Parametros) -> str:
+        return (
+            f"La consulta lleva más de {params.motor_consulta_max_s:g} s sin terminar: la abandono "
+            "(lo que devuelva se descarta). En pausa hasta el próximo cambio."
+        )
+
+    def _abandonar(self, t: Trabajador) -> None:
+        log.error("%s: %s colgada; abandono el trabajador", t.nombre, t.ocupado)
+        t.parar()  # si vuelve, cierra su sesión y termina
+        self._abandonados.append(t)
+
+    def _caida(self, bid: int, t: Trabajador, texto: str) -> None:
+        if not t.vivo():
+            log.error("%s: el hilo terminó sin avisar; en pausa hasta el próximo cambio", t.nombre)
+        del self.trabajadores[bid]
+        self.caidas[bid] = t.nombre
+        self.pausadas.discard(bid)
+        self.en_manos_desde.pop(bid, None)
+        self._fallos.append((bid, t.nombre, texto))
+
+    def _avisar(self, params: Parametros) -> None:
+        """Avisos «Fallo interno» (deduplicados) y «de nuevo en marcha», con la conexión del
+        coordinador. Sin datos personales: el nombre de la búsqueda y el tipo de error."""
+        sin_sesion = recorrido.EstadoBusqueda()
+        fallos, self._fallos = self._fallos, []
+        en_marcha, self._en_marcha = self._en_marcha, {}
+        if not fallos and not en_marcha:
+            return
+        notificar = self.notificar_de(self.conn)
+        for bid, nombre, texto in fallos:
+            clave = problemas.trabajador(bid)
+            try:
+                activo = problemas.activar(self.conn, clave, params.avisos_recordatorio_s, {"busqueda": nombre})
+            except psycopg.Error as exc:
+                log.error("no se pudo registrar el problema %s: %s", clave, type(exc).__name__)
+                continue
+            if activo.accion == problemas.NADA:
+                continue
+            titulo = f"Fallo interno · {nombre}" + (" (sigue)" if activo.accion == problemas.RECORDAR else "")
+            if recorrido._notificar(notificar, sin_sesion, titulo, texto, 4, avisos.ESTADO):
+                problemas.avisado(self.conn, activo.id)
+        if en_marcha:
+            try:
+                resueltos = problemas.resolver(self.conn, *(problemas.trabajador(b) for b in en_marcha))
+            except psycopg.Error as exc:
+                log.error("no se pudieron cerrar los problemas de los trabajadores: %s", type(exc).__name__)
+                return
+            for p in resueltos:
+                nombre = en_marcha[int(p.clave.split(":")[1])]
+                log.info("problema resuelto: %s (desde %s)", p.clave, local(p.desde))
+                if p.notificado:
+                    recorrido._notificar(
+                        notificar, sin_sesion, f"Búsqueda de nuevo en marcha · {nombre}",
+                        f"Vuelve a consultar con normalidad (fallo interno desde {local(p.desde)}).", 2, avisos.ESTADO,
+                    )
+
+    def _navegadores(self, reservando: int | None) -> tuple[int, list[Trabajador]]:
+        """(navegadores abiertos, los que se pueden cerrar del más viejo sin usar al más
+        reciente: libres, ni de la persona ni reservando)."""
+        abiertos = [(bid, t) for bid, t in self.trabajadores.items() if t.resumen.sesion_abierta]
+        cerrables = [
+            t for bid, t in abiertos
+            if bid != reservando and t.ocupado is None and not t.resumen.en_manos_de_persona
+        ]
+        cerrables.sort(key=lambda t: t.resumen.ultimo_uso or 0.0)
+        return len(abiertos), cerrables
+
+    def _cerrar_por_navegadores(self, t: Trabajador, params: Parametros) -> None:
+        log.info(
+            "%s: cierro su navegador, el que más lleva sin usarse (motor.navegadores_max = %d)",
+            t.nombre, params.motor_navegadores_max,
+        )
+        self._cerrar(t)
+
     # --- una vuelta ------------------------------------------------------------------
 
     def ciclo(self, params: Parametros, ahora: datetime) -> tuple[float, bool, Motivo | None]:
@@ -214,6 +354,8 @@ class Coordinador:
         objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
         en_curso = self.pantalla.en_curso()
         reservando = en_curso[0] if en_curso else None
+        self._supervisar(params, reservando)
+        self._avisar(params)
         if reservando is not None:  # el plazo de la persona cuenta desde el HAY_CITA
             self.en_manos_desde.setdefault(reservando, self._despachado.get(reservando, ahora))
 
@@ -251,8 +393,11 @@ class Coordinador:
                 self.en_manos_desde.pop(bid, None)
             elif not t.resumen.en_manos_de_persona and not planificador.en_ventana(obj.horario, ahora):
                 self._cerrar(t)
+        for bid in list(self.caidas):
+            if bid not in objetivos:
+                del self.caidas[bid]
         for bid, obj in objetivos.items():
-            if bid not in self.trabajadores:
+            if bid not in self.trabajadores and bid not in self.caidas:
                 self.trabajadores[bid] = Trabajador(bid, obj.nombre, self.resultados, self.conectar)
         self._parando = [t for t in self._parando if t.vivo()]
 
@@ -270,6 +415,14 @@ class Coordinador:
         if self._espera_s is not None:  # IntervaloNoCumplido en la última orden
             espera, self._espera_s = self._espera_s, None
             return min(espera, LATIDO_S), False, None
+
+        # motor.navegadores_max (0030): si se bajó y sobran, se cierra uno por vuelta.
+        abiertos, cerrables = self._navegadores(reservando)
+        if abiertos > params.motor_navegadores_max and cerrables:
+            self._cerrar_por_navegadores(cerrables[0], params)
+            return TRAS_CONSULTA_S, False, None
+        # Lleno y sin ninguno que cerrar: solo consultan las que ya tienen navegador.
+        lleno = abiertos >= params.motor_navegadores_max and not cerrables
 
         # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
         ultima_nueva = intervalo.ultima_sesion_nueva(conn)
@@ -299,10 +452,12 @@ class Coordinador:
                 no_antes=None if resumenes[bid].reutilizable else no_antes,
             )
             for bid, obj in objetivos.items()
-            if bid != reservando and not resumenes[bid].en_manos_de_persona and bid not in self.pausadas
+            if bid in resumenes and bid != reservando and not resumenes[bid].en_manos_de_persona
+            and bid not in self.pausadas
             # Con un reconocimiento esperando, el próximo navegador nuevo es suyo. Con una
             # reserva en curso, ninguno: su ventana taparía el CAPTCHA en Xvfb.
             and ((pendiente is None and reservando is None) or resumenes[bid].reutilizable)
+            and (not lleno or resumenes[bid].sesion_abierta)
         ]
         franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
         turno = planificador.siguiente(candidatas, franja, ahora, ultima_global, params.intervalo_minimo_s)
@@ -318,6 +473,12 @@ class Coordinador:
                 motivo = Motivo(f"reserva:{reservando}", f"reserva en curso de {en_curso[1]}; ninguna búsqueda con su navegador abierto")
             elif not objetivos:
                 motivo = Motivo("ninguna", "ninguna búsqueda activa")
+            elif lleno:
+                motivo = Motivo(
+                    "navegadores",
+                    f"{abiertos} navegadores abiertos (motor.navegadores_max) y ninguno se puede cerrar; "
+                    "solo consultan las búsquedas con su navegador abierto",
+                )
             else:
                 motivo = Motivo("ventana", "ninguna búsqueda puede consultar (fuera de su ventana, en pausa o en manos de la persona)")
             return LATIDO_S, False, motivo
@@ -332,9 +493,17 @@ class Coordinador:
             )
             return min(falta, LATIDO_S), False, motivo
 
+        if not resumenes[bid].sesion_abierta and abiertos >= params.motor_navegadores_max and cerrables:
+            # Abriría uno más de los permitidos: antes se cierra el que más lleva sin usarse.
+            self._cerrar_por_navegadores(cerrables[0], params)
+            return TRAS_CONSULTA_S, False, None
+
         obj = objetivos[bid]
         log.debug("franja %s: consulta de %s", franja.nombre, obj.nombre)
         self._despachado[bid] = ahora
+        self._consulta_previa[bid] = conn.execute(
+            "SELECT coalesce(max(id), 0) FROM consulta WHERE busqueda_id = %s", (bid,)
+        ).fetchone()[0]  # type: ignore[index]
         self.trabajadores[bid].enviar(CONSULTAR, lambda c, e, o=obj, p=params: self.ejecutor(c, o, e, p))
         return LATIDO_S, True, None
 

@@ -36,7 +36,7 @@ SELECT 'vista', viewname, '', definition FROM pg_views WHERE schemaname = 'publi
 UNION ALL
 SELECT 'funcion', p.proname, '', pg_get_function_identity_arguments(p.oid)
 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-ORDER BY 1, 2, 3
+ORDER BY 1, 2, 3, 4  -- el 4: funciones sobrecargadas (digest de pgcrypto) en orden fijo
 """
 
 

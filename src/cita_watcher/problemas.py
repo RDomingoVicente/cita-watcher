@@ -6,7 +6,8 @@ cada `avisos.recordatorio_s`. Aquí solo se lleva la cuenta en la base: quien ll
 Un aviso que no se pudo enviar se vuelve a intentar la próxima vez que se active el
 problema (en la siguiente consulta), nunca en bucle.
 
-Claves: `salida`, `waf`, `pagina:<busqueda_id>` y `racha:<busqueda_id>`.
+Claves: `salida`, `waf`, `pagina:<busqueda_id>`, `racha:<busqueda_id>` y, desde la 0030,
+`trabajador:<busqueda_id>` (fallo interno de su trabajador en vigilar; 0 = reconocimientos).
 """
 
 from __future__ import annotations
@@ -33,6 +34,10 @@ def pagina(busqueda_id: int) -> str:
 
 def racha(busqueda_id: int) -> str:
     return f"racha:{busqueda_id}"
+
+
+def trabajador(busqueda_id: int) -> str:
+    return f"trabajador:{busqueda_id}"
 
 
 @dataclass(frozen=True)

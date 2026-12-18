@@ -39,7 +39,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Límite global de sesiones nuevas** (02/12/2026, migración 0015) | F5 limita los navegadores nuevos por IP, no las consultas de uno abierto. Con varias búsquedas, cada una abre los suyos: entre dos sesiones nuevas de cualquier búsqueda (o de `probar`) pasa al menos `sesion.nueva_min_s` (600 s), contado en `icp_recorrido.sesion_nueva` bajo el mismo lock que el suelo de 20 s. El planificador no deja que la búsqueda que espera para abrir navegador tape a otra con su sesión abierta. Desde aquí, varias búsquedas activas a la vez. |
 | **Perfil de Firefox en memoria (tmpfs)** (02/12/2026, `deploy/compose.yaml`) | En el NAS, con `/tmp` en el disco (btrfs RAID1), abrir el navegador tardaba 2–22 s, `index.html` 8–24 s y el challenge de F5 a menudo no se resolvía (`WAF_RECHAZO`), mientras el HP y un Windows con la misma IP pasaban. Con `/tmp` y `/home/app` en tmpfs: navegador ~1,2 s, `index.html` ~2 s, challenge 1,3–3 s y ningún WAF en 26 consultas con 3 sesiones nuevas. Descartados la IP, la huella (persona aleatoria por sesión) y la red (MTU y PMTU correctos). |
 | **Vigilar durante la reserva** (17/12/2026, fase 3a, migración 0028) | Una reserva esperando el CAPTCHA paraba la vigilancia de todas las demás búsquedas hasta 5 min. Ahora corre en su propio hilo (`reserva.vigilar_durante`, en `true`); mientras dura, sin navegadores nuevos ni reconocimientos, y un segundo `HAY_CITA` solo avisa. Etapa 3: docs/tareas/etapa-3-motor-concurrente.md. |
-| **Coordinador y trabajadores** (17/12/2026, fase 3b-1) | `vigilar` decide en el hilo principal y cada búsqueda consulta en su propio hilo (su conexión, su estado, su navegador); otro hilo para los reconocimientos. Concurrencia 1: nunca dos consultas a la vez, como antes. Un fallo no previsto en una búsqueda la deja en pausa hasta el próximo aviso, sin reintentos, y las demás siguen (antes tumbaba `vigilar`). SIGTERM: parada ordenada (20 s, menos que `stopwaitsecs`). |
+| **Coordinador y trabajadores** (17/12/2026, fase 3b-1) | `vigilar` decide en el hilo principal y cada búsqueda consulta en su propio hilo (su conexión, su estado, su navegador); otro hilo para los reconocimientos. Concurrencia 1: nunca dos consultas a la vez, como antes. Un fallo no previsto en una búsqueda la deja en pausa hasta el próximo aviso, sin reintentos, y las demás siguen (antes tumbaba `vigilar`). SIGTERM: parada ordenada (20 s, menos que `stopwaitsecs`). Desde la 3b-2 (migración 0030): aviso «Fallo interno» deduplicado, hilo muerto, consulta colgada (`motor.consulta_max_s`) y `motor.navegadores_max`. |
 | **Modo «solo avisar»** (17/12/2026, fase 3d, migración 0029) | Cada búsqueda elige qué hace ante un `HAY_CITA`: `reservar` (por defecto) o `detectar` (avisa con los huecos, cierra el navegador y sigue vigilando; nunca queda para la persona). Se elige en el alta (CMS o `busqueda alta --accion`) y se cambia desde el listado del CMS o con `busqueda accion`. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
@@ -293,8 +293,26 @@ el coordinador y `trabajador.py` los trabajadores.
   se corta. Antes no había manejador: SIGTERM mataba el proceso sin cerrar nada.
 - Si se cae la conexión del coordinador, como antes: `vigilar` termina y supervisord lo
   reinicia (decisión del 17/12/2026).
-- Pendiente (3b-2): avisos de fallo por trabajador, hilo muerto, consulta colgada
-  (`motor.consulta_max_s`) y `motor.navegadores_max`.
+
+**Supervisión de los trabajadores** (fase 3b-2, 18/12/2026, migración 0030):
+
+- Un fallo no previsto (no `ErrorUsuario` ni `ErrorConfiguracion`), un hilo muerto o una
+  consulta que pasa de `motor.consulta_max_s` (180 s) avisan «Fallo interno · X» (canal de
+  estado, prioridad 4) deduplicado con `problemas.py` (clave `trabajador:<id>`, 0 para los
+  reconocimientos; la 0030 amplía el CHECK de `aviso_problema`). Al volver a consultar
+  bien: «Búsqueda de nuevo en marcha · X». Texto: nombre de la búsqueda y tipo de error.
+- Hilo muerto o consulta colgada: la búsqueda se queda sin trabajador hasta el próximo
+  aviso de `cita_busquedas` (entonces se crea otro). Al colgado se le pide parar y lo que
+  devuelva se descarta; deja de contar como consulta en curso (no se toca `icp/sesion.py`:
+  si de verdad sigue vivo, su navegador queda abierto hasta que vuelva). La reserva no
+  cuenta: tras un HAY_CITA registrado mandan sus propios plazos.
+- `motor.navegadores_max` (5, sin medir la memoria del NAS): antes de abrir uno más, el
+  coordinador cierra el navegador que más lleva sin usarse (nunca el de la persona ni el
+  que reserva); si se baja el parámetro, cierra uno por vuelta hasta cumplirlo. Si ninguno
+  se puede cerrar, solo consultan las búsquedas con navegador abierto. El trabajador de
+  reconocimientos no cuenta.
+- Los dos parámetros, en el grupo «Motor» de Parámetros del CMS (solo lectura, como el
+  resto salvo las franjas): `motor.navegadores_max` ≥ 1 y `motor.consulta_max_s` ≥ 60.
 
 Visto desde ICP no cambia nada: las mismas consultas, una a una.
 

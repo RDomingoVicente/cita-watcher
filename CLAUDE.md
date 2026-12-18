@@ -86,7 +86,9 @@ Antes de cualquier cambio, leer:
   búsqueda: solo avisa ante HAY_CITA; motor 0029, CMS 0011) hecha el 17/12/2026, tests
   en verde. **3b** en dos partes: **3b-1** (coordinador y un trabajador por búsqueda,
   `trabajador.py`; parada ordenada con SIGTERM) hecha el 17/12/2026, tests en verde el
-  18/12; sin verificar en real; 3b-2 (supervisión, migración 0030) pendiente.
+  18/12; sin verificar en real; **3b-2** (supervisión: «Fallo interno», hilo muerto,
+  consulta colgada, `motor.navegadores_max`; migración 0030) hecha el 18/12/2026, tests
+  en verde; sin verificar en real.
 
 ## Estructura
 

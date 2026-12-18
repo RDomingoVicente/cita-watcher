@@ -53,14 +53,17 @@ def coordinador(
         c.parar(5)
 
 
-def en_el_trabajador(c: vigilar.Coordinador, busqueda_id: int, fn: Callable[[recorrido.EstadoBusqueda], Any]) -> None:
+def en_el_trabajador(
+    c: vigilar.Coordinador, busqueda_id: int, fn: Callable[[recorrido.EstadoBusqueda], Any], orden: str = "prueba"
+) -> None:
     """Prepara el estado de una búsqueda desde su propio hilo (regla de propiedad) y espera.
-    Si su trabajador no existe aún, lo crea como lo haría el coordinador."""
+    Si su trabajador no existe aún, lo crea como lo haría el coordinador. Con
+    `orden=CONSULTAR`, cuenta como un uso del navegador (`Resumen.ultimo_uso`)."""
     if busqueda_id not in c.trabajadores:
         (obj,) = (o for o in recorrido.objetivos(c.conn) if o.busqueda_id == busqueda_id)
         c.trabajadores[busqueda_id] = Trabajador(busqueda_id, obj.nombre, c.resultados, c.conectar)
     t = c.trabajadores[busqueda_id]
-    assert t.enviar("prueba", lambda _conn, e: fn(e)), "el trabajador está ocupado"
+    assert t.enviar(orden, lambda _conn, e: fn(e)), "el trabajador está ocupado"
     c.asentar()
 
 

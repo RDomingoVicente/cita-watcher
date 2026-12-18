@@ -3,7 +3,8 @@
 **Estado: diseño escrito el 16/12/2026; preguntas abiertas respondidas el 17/12/2026 (ver
 «Decisiones»). 3a implementada el 17/12/2026 (tests en verde el 17/12, sin verificar en real);
 3d implementada el 17/12/2026 (tests en verde el 17/12); 3b-1 implementada el 17/12/2026
-(tests en verde el 18/12, sin verificar en real); 3b-2 y 3c sin implementar.**
+(tests en verde el 18/12, sin verificar en real); 3b-2 implementada el 18/12/2026 (tests
+en verde el 18/12, sin verificar en real); 3c sin implementar.**
 
 ## Objetivo
 
@@ -227,8 +228,13 @@ como hoy: termina y supervisord lo reinicia; (3) plazo de parada: constante
   `stopasgroup`/`killasgroup` en supervisord. `Reservas` desaparece. Tests:
   `test_trabajadores.py` y los de vigilar, reserva, reconocimientos y datos personales
   pasados al coordinador (`tests/integration/coordinacion.py`).
-- **3b-2, pendiente:** aviso deduplicado por fallo de trabajador (`problemas.py`), hilo
-  muerto, consulta colgada, `motor.navegadores_max` y la migración 0030.
+- **3b-2, hecha el 18/12/2026:** migración 0030 (`motor.navegadores_max` = 5,
+  `motor.consulta_max_s` = 180 y clave `trabajador:<id>` en `aviso_problema`); aviso
+  «Fallo interno · X» deduplicado y «Búsqueda de nuevo en marcha · X»; hilo muerto y
+  consulta colgada: sin trabajador hasta el próximo aviso (el colgado se abandona y su
+  resultado se descarta; la reserva tras un HAY_CITA registrado no cuenta);
+  `motor.navegadores_max`: se cierra el navegador que más lleva sin usarse antes de abrir
+  otro. CMS: grupo «Motor» en Parámetros. Tests: `tests/integration/test_supervision.py`.
 
 Diseño original:
 
