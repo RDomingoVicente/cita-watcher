@@ -8,7 +8,7 @@ import dataclasses
 import json
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +24,12 @@ from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp import intervalo
 from cita_watcher.icp.flujo import Resultado
 from cita_watcher.salida import PreviaFallida, Salida
+from cita_watcher.trabajador import Pantalla
 
 from ..fixtures_icp import leer
 from .conftest import PERFILES, TABLAS_DATOS
 from .test_recorrido import SesionFalsa
+from .coordinacion import SesionAbierta, con_sesion_abierta, coordinador, en_el_trabajador, sin_avisos
 from .test_vigilar import activa
 
 POLICIA = "TRÁMITES POLICÍA NACIONAL"
@@ -305,26 +307,35 @@ class Reconocedor:
         rec.terminar(conn, r.id, rec.COINCIDE)
 
 
-def _ciclo(conn: psycopg.Connection, estados: dict, reconocedor: Reconocedor, consultas: list[str]) -> tuple[float, bool]:
-    return vigilar._ciclo(conn, parametros.cargar(conn), estados, lambda c, o, e, p: consultas.append(o.nombre),
-                          datetime.now(UTC), lambda *a, **k: True, reconocedor)[:2]  # sin el motivo (3a)
+def _con(conn: psycopg.Connection, r: Reconocedor, consultas: list[str], pantalla: Pantalla | None = None) -> Any:
+    """Coordinador (fase 3b) con un ejecutor falso que apunta las consultas."""
+    return coordinador(conn, lambda c, o, e, p: consultas.append(o.nombre), reconocedor=r, pantalla=pantalla)
+
+
+def _ciclo(c: vigilar.Coordinador) -> tuple[float, bool]:
+    espera, hecho, _ = c.ciclo(parametros.cargar(c.conn), datetime.now(UTC))
+    c.asentar()
+    return espera, hecho
 
 
 def test_vigilar_atiende_la_peticion(cola: psycopg.Connection) -> None:
     rec.pedir(cola, "prueba-rec")
     r, consultas = Reconocedor(), []
-    assert _ciclo(cola, {}, r, consultas) == (vigilar.TRAS_CONSULTA_S, True)
-    assert r.llamadas == ["prueba-rec"] and consultas == []
-    assert _ciclo(cola, {}, r, consultas)[1] is False  # ya no queda nada
-    assert r.llamadas == ["prueba-rec"]
+    with _con(cola, r, consultas) as c:
+        assert _ciclo(c) == (vigilar.LATIDO_S, True)  # mandado a su trabajador
+        assert r.llamadas == ["prueba-rec"] and consultas == []
+        assert c.reconocer is not None and c.reconocer.nombre == "reconocer"
+        assert _ciclo(c)[1] is False  # ya no queda nada
+        assert r.llamadas == ["prueba-rec"]
 
 
 def test_vigilar_la_pone_por_delante_de_una_busqueda_que_abre_navegador(cola: psycopg.Connection) -> None:
     activa(cola)  # b1, sin consultas: le tocaría ya
     rec.pedir(cola, "prueba-rec")
     r, consultas = Reconocedor(), []
-    assert _ciclo(cola, {}, r, consultas)[1] is True
-    assert r.llamadas == ["prueba-rec"] and consultas == []
+    with _con(cola, r, consultas) as c:
+        assert _ciclo(c)[1] is True
+        assert r.llamadas == ["prueba-rec"] and consultas == []
 
 
 def test_vigilar_espera_a_la_sesion_nueva_y_mientras_solo_consulta_con_sesion_abierta(cola: psycopg.Connection) -> None:
@@ -333,31 +344,35 @@ def test_vigilar_espera_a_la_sesion_nueva_y_mientras_solo_consulta_con_sesion_ab
                  "(clock_timestamp() - interval '2 minutes', 'vigilar', true)")
     rec.pedir(cola, "prueba-rec")
     r, consultas = Reconocedor(), []
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
-    espera, hecho = _ciclo(cola, estados, r, consultas)
-    assert (hecho, r.llamadas, consultas) == (False, [], [])  # b1 abriría navegador: espera también
-    assert 1.0 <= espera <= vigilar.LATIDO_S
-    # Con su sesión abierta, b1 sigue consultando (no abre navegador).
-    (est,) = estados.values()
-    est.sesion = SesionFalsa([])
-    est.sesion.abierta = True
-    assert _ciclo(cola, estados, r, consultas)[1] is True
-    assert consultas == ["b1"] and r.llamadas == []
+    with _con(cola, r, consultas) as c:
+        espera, hecho = _ciclo(c)
+        assert (hecho, r.llamadas, consultas) == (False, [], [])  # b1 abriría navegador: espera también
+        assert 1.0 <= espera <= vigilar.LATIDO_S
+        # Con su sesión abierta, b1 sigue consultando (no abre navegador).
+        (b1,) = c.trabajadores
+        con_sesion_abierta(c, b1)
+        assert _ciclo(c)[1] is True
+        assert consultas == ["b1"] and r.llamadas == []
 
 
 def test_vigilar_no_reconoce_con_el_breaker_ni_con_una_reserva_en_manos_de_la_persona(cola: psycopg.Connection) -> None:
     activa(cola)
     rec.pedir(cola, "prueba-rec")
     r, consultas = Reconocedor(), []
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
-    for o in recorrido.objetivos(cola):
-        estados[o.busqueda_id] = recorrido.EstadoBusqueda(
-            sesion=SesionFalsa([]), en_manos_de_persona=True, en_manos_desde=datetime.now(UTC) - timedelta(minutes=1))
-    assert _ciclo(cola, estados, r, consultas)[1] is False
-    assert r.llamadas == [] and consultas == []
+    (b1,) = recorrido.objetivos(cola)
+
+    def en_manos(e: recorrido.EstadoBusqueda) -> None:
+        e.sesion = SesionAbierta()
+        e.en_manos_de_persona = True
+
+    with _con(cola, r, consultas) as c:
+        en_el_trabajador(c, b1.busqueda_id, en_manos)
+        assert _ciclo(c)[1] is False
+        assert r.llamadas == [] and consultas == []
     breaker.abrir(cola, cl.WAF_RECHAZO, 900)
-    assert _ciclo(cola, {}, r, consultas)[1] is False
-    assert r.llamadas == [] and _estados(cola) == ["pendiente"]
+    with _con(cola, r, consultas) as c:
+        assert _ciclo(c)[1] is False
+        assert r.llamadas == [] and _estados(cola) == ["pendiente"]
 
 
 def test_vigilar_al_arrancar_deja_como_fallo_la_que_estaba_en_curso(cola: psycopg.Connection, entorno: str) -> None:
@@ -369,33 +384,32 @@ def test_vigilar_al_arrancar_deja_como_fallo_la_que_estaba_en_curso(cola: psycop
     assert _estados(cola) == ["fallo"]
 
 
-def test_vigilar_no_reconoce_con_una_reserva_en_curso(cola: psycopg.Connection, entorno: str) -> None:
-    """Fase 3a: mientras una reserva corre en su hilo, el reconocimiento espera (su navegador
-    taparía el CAPTCHA en Xvfb); al terminar, se atiende."""
+def test_vigilar_no_reconoce_con_una_reserva_en_curso(cola: psycopg.Connection) -> None:
+    """Fases 3a y 3b: mientras una reserva tiene la pantalla, el reconocimiento espera (su
+    navegador taparía el CAPTCHA en Xvfb); al terminar, se atiende."""
     activa(cola)
     rec.pedir(cola, "prueba-rec")
     r, consultas = Reconocedor(), []
-    suelta = threading.Event()
-    reservas = vigilar.Reservas(
-        conectar=lambda: psycopg.connect(dbname=entorno, autocommit=True),
-        notificar_de=lambda _c: lambda *a, **k: True, respaldo=lambda *a, **k: True,
-    )
+    suelta, dentro = threading.Event(), threading.Event()
+    pantalla = Pantalla(respaldo=sin_avisos)
     (b1,) = recorrido.objetivos(cola)
-    estado = recorrido.EstadoBusqueda(sesion=SesionFalsa([]), en_manos_de_persona=True)
-    estados = {b1.busqueda_id: estado}
-    assert reservas.lanzar(b1, estado, lambda _c, _n: suelta.wait(10))
 
-    def ciclo() -> bool:
-        return vigilar._ciclo(cola, parametros.cargar(cola), estados, lambda c, o, e, p: consultas.append(o.nombre),
-                              datetime.now(UTC), lambda *a, **k: True, r, reservas)[1]
+    def espera(_c: psycopg.Connection, _n: Any) -> None:
+        dentro.set()
+        suelta.wait(10)
 
-    try:
-        assert ciclo() is False
-        assert r.llamadas == [] and consultas == [] and _estados(cola) == ["pendiente"]
-    finally:
-        suelta.set()
-        reservas.esperar(10)
-    estado.en_manos_de_persona = False  # la reserva terminó sin dejar la sesión a la persona
-    estado.sesion = None
-    assert ciclo() is True
-    assert r.llamadas == ["prueba-rec"]
+    # La reserva, en otro hilo (en vigilar, el del trabajador de b1).
+    hilo = threading.Thread(
+        target=pantalla.reservar, args=(b1, recorrido.EstadoBusqueda(), espera, cola, sin_avisos)
+    )
+    with _con(cola, r, consultas, pantalla) as c:
+        hilo.start()
+        try:
+            assert dentro.wait(10)
+            assert _ciclo(c)[1] is False
+            assert r.llamadas == [] and consultas == [] and _estados(cola) == ["pendiente"]
+        finally:
+            suelta.set()
+            hilo.join(10)
+        assert _ciclo(c)[1] is True
+        assert r.llamadas == ["prueba-rec"]

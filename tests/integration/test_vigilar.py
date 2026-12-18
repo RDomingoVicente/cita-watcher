@@ -1,5 +1,7 @@
 """vigilar con un ejecutor falso (sin red ni ICP): a quién consulta, breaker, ventana, plazo
-de la persona tras HAY_CITA, reserva en su propio hilo y log de espera (fase 3a)."""
+de la persona tras HAY_CITA, reserva mientras siguen las demás (fase 3a) y log de espera.
+Desde la fase 3b, con el coordinador y sus trabajadores (tests/integration/coordinacion.py);
+lo propio de la 3b, en test_trabajadores.py."""
 
 from __future__ import annotations
 
@@ -15,8 +17,10 @@ import psycopg
 from cita_watcher import breaker, recorrido, vigilar
 from cita_watcher.datos import busquedas, citas, consultas, horarios, parametros
 from cita_watcher.tiempo import MADRID
+from cita_watcher.trabajador import Pantalla
 
 from .conftest import alta_titular
+from .coordinacion import SesionAbierta, con_sesion_abierta, coordinador
 
 
 def activa(conn: psycopg.Connection, dias: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)) -> None:
@@ -74,7 +78,7 @@ class SesionFalsa:
         self.cerrada = True
 
 
-def _con_hay_cita(conn: psycopg.Connection, con_reserva: bool) -> tuple[Any, list[str], list[tuple[str, str]]]:
+def _con_hay_cita(con_reserva: bool) -> tuple[Any, Any, list[str], list[tuple[str, str]]]:
     """Ejecutor falso que deja la búsqueda en manos de la persona, como tras un HAY_CITA
     sin reserva automática (o con la reserva parada, si `con_reserva`)."""
     llamadas: list[str] = []
@@ -96,86 +100,75 @@ def _con_hay_cita(conn: psycopg.Connection, con_reserva: bool) -> tuple[Any, lis
         avisos.append((titulo, cuerpo))
         return True
 
-    return (ejecutor, notificar), llamadas, avisos
+    return ejecutor, notificar, llamadas, avisos
 
 
 def test_tras_hay_cita_vuelve_a_vigilar_pasado_el_plazo(conn: psycopg.Connection) -> None:
     activa(conn)
     params = parametros.cargar(conn)
-    (ejecutor, notificar), llamadas, avisos = _con_hay_cita(conn, con_reserva=False)
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    ejecutor, notificar, llamadas, avisos = _con_hay_cita(con_reserva=False)
     t0 = datetime.now(UTC)
+    with coordinador(conn, ejecutor, notificar) as c:
+        assert c.ciclo(params, t0)[1] is True
+        c.asentar()
+        ((bid, t),) = c.trabajadores.items()
+        sesion = t.estado.sesion
+        assert t.resumen.en_manos_de_persona
+        # Dentro del plazo: ni consulta ni aviso; la sesión sigue para la persona.
+        assert c.ciclo(params, t0 + timedelta(minutes=29))[1] is False
+        assert c.en_manos_desde[bid] == t0  # desde que se mandó la consulta del HAY_CITA
+        assert llamadas == ["b1"] and avisos == [] and not sesion.cerrada
 
-    assert vigilar._ciclo(conn, params, estados, ejecutor, t0, notificar)[1] is True
-    (est,) = estados.values()
-    sesion = est.sesion
-    assert est.en_manos_de_persona and est.en_manos_desde == t0
-    # Dentro del plazo: ni consulta ni aviso; la sesión sigue para la persona.
-    assert vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=29), notificar)[1] is False
-    assert llamadas == ["b1"] and avisos == [] and not sesion.cerrada
-
-    # Agotado (30 min): se cierra, se avisa y, en la vuelta siguiente, se consulta otra vez.
-    vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=30), notificar)
-    assert sesion.cerrada and not est.en_manos_de_persona and est.sesion is None
-    assert len(avisos) == 1 and avisos[0][0] == "PLAZO AGOTADO · b1" and "vuelvo a vigilar b1" in avisos[0][1]
-    assert conn.execute("SELECT activa FROM busqueda WHERE nombre = 'b1'").fetchone() == (True,)
-    assert vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=31), notificar)[1] is True
-    assert llamadas == ["b1", "b1"]
+        # Agotado (30 min): su trabajador la cierra y avisa; en la vuelta siguiente, se
+        # consulta otra vez.
+        c.ciclo(params, t0 + timedelta(minutes=30))
+        c.asentar()
+        assert sesion.cerrada and not t.resumen.en_manos_de_persona and t.estado.sesion is None
+        assert len(avisos) == 1 and avisos[0][0] == "PLAZO AGOTADO · b1" and "vuelvo a vigilar b1" in avisos[0][1]
+        assert conn.execute("SELECT activa FROM busqueda WHERE nombre = 'b1'").fetchone() == (True,)
+        assert c.ciclo(params, t0 + timedelta(minutes=31))[1] is True
+        c.asentar()
+        assert llamadas == ["b1", "b1"]
 
 
 def test_con_la_reserva_empezada_pausa_las_busquedas_del_titular(conn: psycopg.Connection) -> None:
     activa(conn)
     params = parametros.cargar(conn)
-    (ejecutor, notificar), llamadas, avisos = _con_hay_cita(conn, con_reserva=True)
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    ejecutor, notificar, llamadas, avisos = _con_hay_cita(con_reserva=True)
     t0 = datetime.now(UTC)
+    with coordinador(conn, ejecutor, notificar) as c:
+        c.ciclo(params, t0)
+        c.asentar()
+        ((_, t),) = c.trabajadores.items()
+        cid = t.estado.consulta_relevo
+        c.ciclo(params, t0 + timedelta(minutes=29))
+        c.ciclo(params, t0 + timedelta(minutes=30))
+        c.asentar()
 
-    vigilar._ciclo(conn, params, estados, ejecutor, t0, notificar)
-    (est,) = estados.values()
-    cid = est.consulta_relevo
-    vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=30), notificar)
-
-    assert avisos and avisos[0][0] == "PLAZO AGOTADO · b1 · revisa"
-    assert conn.execute("SELECT activa FROM busqueda WHERE nombre = 'b1'").fetchone() == (False,)
-    fila = conn.execute(
-        "SELECT cerrada IS NOT NULL, resultado, paso, detalle FROM sesion_reserva WHERE consulta_id = %s", (cid,)
-    ).fetchone()
-    assert fila == (True, None, "paso3", {"motivo": "prueba", "cierre": "plazo de la persona agotado"})
-    # Pausada: ya no se consulta.
-    assert vigilar._ciclo(conn, params, estados, ejecutor, t0 + timedelta(minutes=40), notificar)[1] is False
-    assert llamadas == ["b1"]
+        assert avisos and avisos[0][0] == "PLAZO AGOTADO · b1 · revisa"
+        assert conn.execute("SELECT activa FROM busqueda WHERE nombre = 'b1'").fetchone() == (False,)
+        fila = conn.execute(
+            "SELECT cerrada IS NOT NULL, resultado, paso, detalle FROM sesion_reserva WHERE consulta_id = %s", (cid,)
+        ).fetchone()
+        assert fila == (True, None, "paso3", {"motivo": "prueba", "cierre": "plazo de la persona agotado"})
+        # Pausada: ya no se consulta y su trabajador termina.
+        assert c.ciclo(params, t0 + timedelta(minutes=40))[1] is False
+        assert c.trabajadores == {} and t.esperar(5)
+        assert llamadas == ["b1"]
 
 
-# --- La reserva en su propio hilo (fase 3a, 0028) ---------------------------------------
-
-
-class SesionAbierta:
-    """Navegador abierto y reutilizable (vigilar no abre otro para la siguiente consulta)."""
-
-    def __init__(self) -> None:
-        self.abierta = True
-        self.cerrada = False
-
-    def agotada(self) -> bool:
-        return False
-
-    def cerrar(self) -> None:
-        self.abierta = False
-        self.cerrada = True
+# --- La reserva mientras siguen las demás (fases 3a y 3b, 0028) ----------------------------
 
 
 class ConReserva:
-    """Ejecutor falso: b1 da HAY_CITA y su reserva queda en su hilo hasta `suelta`; las
-    demás consultan sin más."""
+    """Ejecutor falso: b1 da HAY_CITA y su reserva toma la pantalla en su trabajador hasta
+    `suelta`; las demás consultan sin más."""
 
-    def __init__(self, entorno: str) -> None:
+    def __init__(self) -> None:
         self.llamadas: list[str] = []
         self.avisos: list[str] = []
         self.suelta = threading.Event()
-        self.reservas = vigilar.Reservas(
-            conectar=lambda: psycopg.connect(dbname=entorno, autocommit=True),
-            notificar_de=lambda _c: self.notificar, respaldo=self.notificar,
-        )
+        self.pantalla = Pantalla(respaldo=self.notificar)
 
     def notificar(self, titulo: str, *args: Any, **kwargs: Any) -> bool:
         self.avisos.append(titulo)
@@ -187,85 +180,95 @@ class ConReserva:
             e.sesion = SesionAbierta()
         if o.nombre == "b1":
             e.en_manos_de_persona = True
-            assert self.reservas.lanzar(o, e, lambda _c, _n: self.suelta.wait(10))
-
-    def ciclo(self, conn: psycopg.Connection, estados: dict[int, recorrido.EstadoBusqueda],
-              ahora: datetime | None = None) -> tuple[float, bool, vigilar.Motivo | None]:
-        return vigilar._ciclo(conn, parametros.cargar(conn), estados, self, ahora or datetime.now(UTC),
-                              self.notificar, None, self.reservas)
+            assert self.pantalla.reservar(o, e, lambda _c, _n: self.suelta.wait(10), c, self.notificar)
 
     def terminar(self) -> None:
         self.suelta.set()
-        self.reservas.esperar(10)
-        assert self.reservas.en_curso() is None
+        limite = time.monotonic() + 10
+        while self.pantalla.en_curso() is not None and time.monotonic() < limite:
+            time.sleep(0.01)
+        assert self.pantalla.en_curso() is None
 
 
-def dos_busquedas(conn: psycopg.Connection) -> int:
-    """b1 y b2, del mismo titular; devuelve el id de b2."""
+def dos_busquedas(conn: psycopg.Connection) -> tuple[int, int]:
+    """b1 y b2, del mismo titular; devuelve sus ids."""
     activa(conn)
     busquedas.alta(conn, "b2", "burgos-huella-tie", "tf")
     horarios.establecer(conn, "b2", horarios.Horario((1, 2, 3, 4, 5, 6, 7), hora(0), hora(23, 59), 5, 0))
     busquedas.activar(conn, "b2")
-    return recorrido.objetivos(conn, nombre="b2")[0].busqueda_id
+    return recorrido.objetivos(conn, nombre="b1")[0].busqueda_id, recorrido.objetivos(conn, nombre="b2")[0].busqueda_id
 
 
-def test_con_una_reserva_en_curso_sigue_la_busqueda_con_sesion_abierta(conn: psycopg.Connection, entorno: str) -> None:
-    b2 = dos_busquedas(conn)
-    f = ConReserva(entorno)
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
-    try:
-        assert f.ciclo(conn, estados)[1] is True  # b1: HAY_CITA, reserva en su hilo
-        assert f.reservas.en_curso() is not None and f.reservas.en_curso()[1] == "b1"  # type: ignore[index]
-        estados[b2].sesion = SesionAbierta()
-        assert f.ciclo(conn, estados)[1] is True
-        assert f.ciclo(conn, estados)[1] is True
-        assert f.llamadas == ["b1", "b2", "b2"]
-    finally:
-        f.terminar()
+def test_con_una_reserva_en_curso_sigue_la_busqueda_con_sesion_abierta(conn: psycopg.Connection) -> None:
+    _, b2 = dos_busquedas(conn)
+    f = ConReserva()
+    params = parametros.cargar(conn)
+    with coordinador(conn, f, f.notificar, pantalla=f.pantalla) as c:
+        try:
+            assert c.ciclo(params, datetime.now(UTC))[1] is True  # b1: HAY_CITA, reserva
+            c.asentar()  # termina cuando b1 tiene la pantalla
+            assert f.pantalla.en_curso() is not None and f.pantalla.en_curso()[1] == "b1"  # type: ignore[index]
+            con_sesion_abierta(c, b2)
+            assert c.ciclo(params, datetime.now(UTC))[1] is True
+            c.asentar()
+            assert c.ciclo(params, datetime.now(UTC))[1] is True
+            c.asentar()
+            assert f.llamadas == ["b1", "b2", "b2"]
+        finally:
+            f.terminar()
 
 
-def test_con_una_reserva_en_curso_no_se_abren_navegadores(conn: psycopg.Connection, entorno: str) -> None:
+def test_con_una_reserva_en_curso_no_se_abren_navegadores(conn: psycopg.Connection) -> None:
     dos_busquedas(conn)
-    f = ConReserva(entorno)
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
-    try:
-        f.ciclo(conn, estados)
-        espera, hecho, motivo = f.ciclo(conn, estados)  # b2 abriría navegador: espera
-        assert (hecho, f.llamadas) == (False, ["b1"])
-        assert motivo is not None and "reserva en curso de b1" in motivo.texto
-        assert espera == vigilar.LATIDO_S
-        assert f.ciclo(conn, estados)[2] == motivo  # mismo motivo: misma clave
-    finally:
-        f.terminar()
-    # Terminada la reserva, b2 abre su navegador (b1 sigue en manos de la persona).
-    assert f.ciclo(conn, estados)[1] is True
-    assert f.llamadas == ["b1", "b2"]
+    f = ConReserva()
+    params = parametros.cargar(conn)
+    with coordinador(conn, f, f.notificar, pantalla=f.pantalla) as c:
+        try:
+            c.ciclo(params, datetime.now(UTC))
+            c.asentar()
+            espera, hecho, motivo = c.ciclo(params, datetime.now(UTC))  # b2 abriría navegador: espera
+            assert (hecho, f.llamadas) == (False, ["b1"])
+            assert motivo is not None and "reserva en curso de b1" in motivo.texto
+            assert espera == vigilar.LATIDO_S
+            assert c.ciclo(params, datetime.now(UTC))[2] == motivo  # mismo motivo: misma clave
+        finally:
+            f.terminar()
+        # Terminada la reserva, b2 abre su navegador (b1 sigue en manos de la persona).
+        c.asentar()
+        assert c.ciclo(params, datetime.now(UTC))[1] is True
+        c.asentar()
+        assert f.llamadas == ["b1", "b2"]
 
 
-def test_no_se_cierra_ni_se_libera_la_sesion_que_reserva(conn: psycopg.Connection, entorno: str) -> None:
-    b2 = dos_busquedas(conn)
-    f = ConReserva(entorno)
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
+def test_no_se_cierra_ni_se_libera_la_sesion_que_reserva(conn: psycopg.Connection) -> None:
+    b1, b2 = dos_busquedas(conn)
+    f = ConReserva()
+    params = parametros.cargar(conn)
     t0 = datetime.now(UTC)
-    try:
-        f.ciclo(conn, estados, t0)
-        b1 = next(bid for bid in estados if bid != b2)
-        sesion_b1 = estados[b1].sesion
-        estados[b2].sesion = sesion_b2 = SesionAbierta()
-        # La reserva desactiva las búsquedas del titular; además, breaker y plazo agotado.
-        busquedas.desactivar(conn, "b1")
-        breaker.abrir(conn, "WAF_RECHAZO", 900)
-        espera, hecho, motivo = f.ciclo(conn, estados, t0 + timedelta(minutes=31))
-        assert hecho is False and motivo is not None and motivo.clave == "breaker"
-        assert b1 in estados and estados[b1].sesion is sesion_b1 and not sesion_b1.cerrada
-        assert sesion_b2.cerrada  # las demás sí se cierran con el breaker
-        assert f.avisos == []  # ni «PLAZO AGOTADO»
-    finally:
-        f.terminar()
-    breaker.cerrar(conn)
-    # Terminada la reserva, la búsqueda desactivada se cierra y se olvida.
-    f.ciclo(conn, estados, t0 + timedelta(minutes=32))
-    assert sesion_b1.cerrada and b1 not in estados
+    with coordinador(conn, f, f.notificar, pantalla=f.pantalla) as c:
+        try:
+            c.ciclo(params, t0)
+            c.asentar()
+            t1 = c.trabajadores[b1]
+            sesion_b1 = t1.estado.sesion
+            sesion_b2 = con_sesion_abierta(c, b2)
+            # La reserva desactiva las búsquedas del titular; además, breaker y plazo agotado.
+            busquedas.desactivar(conn, "b1")
+            breaker.abrir(conn, "WAF_RECHAZO", 900)
+            espera, hecho, motivo = c.ciclo(params, t0 + timedelta(minutes=31))
+            c.asentar()
+            assert hecho is False and motivo is not None and motivo.clave == "breaker"
+            assert c.trabajadores.get(b1) is t1 and t1.estado.sesion is sesion_b1 and not sesion_b1.cerrada
+            assert sesion_b2.cerrada  # las demás sí se cierran con el breaker
+            assert f.avisos == []  # ni «PLAZO AGOTADO»
+        finally:
+            f.terminar()
+        breaker.cerrar(conn)
+        # Terminada la reserva, la búsqueda desactivada se cierra y su trabajador termina.
+        c.asentar()
+        c.ciclo(params, t0 + timedelta(minutes=32))
+        assert b1 not in c.trabajadores and t1.esperar(5)
+        assert sesion_b1.cerrada
 
 
 def test_log_de_espera_solo_cuando_cambia_el_motivo(

@@ -107,6 +107,17 @@ def test_supervisord_arranca_xvfb_antes_que_vigilar_con_display() -> None:
     assert vigilar["command"] == "python -m cita_watcher vigilar"
 
 
+def test_parada_de_vigilar_dentro_del_plazo_de_supervisord() -> None:
+    """Fase 3b: con SIGTERM, vigilar espera a sus trabajadores hasta PARADA_S; supervisord
+    no puede matarlo antes. Pasado su plazo, SIGKILL al grupo (también a los Firefox)."""
+    from cita_watcher import vigilar
+
+    v = leer_supervisord()["program:vigilar"]
+    assert v["stopsignal"] == "TERM"
+    assert vigilar.PARADA_S + 5 <= int(v["stopwaitsecs"])
+    assert v["stopasgroup"] == "true" and v["killasgroup"] == "true"
+
+
 def test_supervisord_incluye_lo_que_genera_arranque() -> None:
     c = leer_supervisord()
     assert c["include"]["files"] == "/tmp/cita-supervisor.d/*.conf"

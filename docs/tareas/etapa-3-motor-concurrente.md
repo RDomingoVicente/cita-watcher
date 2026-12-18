@@ -2,7 +2,8 @@
 
 **Estado: diseño escrito el 16/12/2026; preguntas abiertas respondidas el 17/12/2026 (ver
 «Decisiones»). 3a implementada el 17/12/2026 (tests en verde el 17/12, sin verificar en real);
-3d implementada el 17/12/2026 (tests en verde el 17/12); 3b y 3c sin implementar.**
+3d implementada el 17/12/2026 (tests en verde el 17/12); 3b-1 implementada el 17/12/2026
+(tests en verde el 18/12, sin verificar en real); 3b-2 y 3c sin implementar.**
 
 ## Objetivo
 
@@ -213,6 +214,23 @@ El cambio más pequeño con ganancia inmediata, sin reorganizar el bucle.
 ### 3b. Coordinador y trabajadores (concurrencia 1)
 
 La estructura nueva con el comportamiento de hoy visto desde fuera.
+
+**Plan aprobado el 17/12/2026, en dos partes.** Decisiones: (1) consulta colgada: sin tocar
+`icp/sesion.py`, se avisa una vez y se abandona el trabajador (deja de contar como consulta
+en curso; su resultado, si vuelve, se descarta); (2) si cae la conexión del coordinador,
+como hoy: termina y supervisord lo reinicia; (3) plazo de parada: constante
+`vigilar.PARADA_S` = 20 s, con un test que la compara con `stopwaitsecs`; (4) dos commits.
+
+- **3b-1, hecha el 17/12/2026:** `trabajador.py` (`Trabajador`, `Resumen`, `Hecho`,
+  `Pantalla`), `vigilar.Coordinador`, reconocimientos en su trabajador, fallos aislados
+  (pausa hasta el próximo aviso, sin aviso ntfy todavía), SIGTERM y parada ordenada,
+  `stopasgroup`/`killasgroup` en supervisord. `Reservas` desaparece. Tests:
+  `test_trabajadores.py` y los de vigilar, reserva, reconocimientos y datos personales
+  pasados al coordinador (`tests/integration/coordinacion.py`).
+- **3b-2, pendiente:** aviso deduplicado por fallo de trabajador (`problemas.py`), hilo
+  muerto, consulta colgada, `motor.navegadores_max` y la migración 0030.
+
+Diseño original:
 
 - `vigilar.py` se divide: coordinador (`vigilar.py`) y trabajador (`trabajador.py`, nuevo,
   con la cola de órdenes y el resumen publicado). La `Reservas` de la 3a desaparece: la

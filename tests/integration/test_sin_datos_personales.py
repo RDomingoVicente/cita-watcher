@@ -11,7 +11,9 @@ import logging
 import re
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -22,6 +24,7 @@ from cita_watcher.datos.nie import palabras_nombre, sin_acentos
 from cita_watcher.icp import reserva
 from cita_watcher.icp.flujo import DatosEntrada
 from cita_watcher.salida import Salida
+from cita_watcher.trabajador import Pantalla
 
 from .conftest import (
     EMAIL_FICTICIO,
@@ -31,6 +34,7 @@ from .conftest import (
     NOMBRE_FICTICIO,
     respuestas,
 )
+from .coordinacion import coordinador
 from .test_reserva import Banco, resultado_reserva
 
 
@@ -166,33 +170,40 @@ def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytes
         comprobar_limpio(fila, "tabla titular")
 
 
-@pytest.mark.parametrize("caso", ["parada", "fallo_del_hilo"])
-def test_reserva_en_su_hilo_sin_datos_personales(
+@pytest.mark.parametrize("caso", ["parada", "fallo_de_la_reserva"])
+def test_reserva_en_su_trabajador_sin_datos_personales(
     conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path, caso: str,
 ) -> None:
-    """Fase 3a: la reserva en su propio hilo (sus logs y sus avisos) tampoco deja datos del
-    titular, ni cuando el hilo falla con un error que los lleva en el mensaje."""
+    """Fases 3a y 3b: la reserva en el hilo del trabajador de su búsqueda (sus logs y sus
+    avisos) tampoco deja datos del titular, ni cuando falla con un error que los lleva en el
+    mensaje. Con el coordinador y la consulta real de recorrido (sesión falsa)."""
     monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
     monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path / "capturas"))
     monkeypatch.setenv("CITA_CITAS_DIR", str(tmp_path / "citas"))
     logs.configurar()
     logging.getLogger("cita_watcher").setLevel(logging.INFO)
-    b = Banco(conn, resultado_reserva(reserva.PARADA, paso="acOfertarCita", motivo="faltan elementos esperados"))
+    if caso == "parada":
+        rr: Any = resultado_reserva(reserva.PARADA, paso="acOfertarCita", motivo="faltan elementos esperados")
+    else:
+        rr = psycopg.OperationalError(f"sin base para {NIE_FICTICIO} ({NOMBRE_FICTICIO})")
+    b = Banco(conn, rr)
+    pantalla = Pantalla(respaldo=b.notificar)
 
-    def conectar() -> psycopg.Connection:
-        if caso == "fallo_del_hilo":
-            raise psycopg.OperationalError(f"sin base para {NIE_FICTICIO} ({NOMBRE_FICTICIO})")
-        return psycopg.connect(dbname=entorno, autocommit=True)
+    def ejecutor(c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Any) -> None:
+        c.execute("DELETE FROM icp_recorrido")
+        recorrido.ejecutar(
+            c, o, e, p, comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda pf, d: b.sesion,
+            notificar=b.notificar, en_segundo_plano=vigilar.gancho_reserva(pantalla, o, e, p, c, b.notificar),
+        )
 
-    reservas = vigilar.Reservas(conectar=conectar, notificar_de=lambda _c: b.notificar, respaldo=b.notificar)
-    c = recorrido.ejecutar(
-        conn, b.objetivo, b.estado, b.params,
-        comprobar=lambda asn: Salida("83.58.51.9", asn), crear_sesion=lambda p, d: b.sesion,
-        notificar=b.notificar, en_segundo_plano=vigilar.gancho_reserva(reservas, b.objetivo, b.estado, b.params),
-    )
-    assert c.reserva_en_curso
-    reservas.esperar(10)
+    with coordinador(conn, ejecutor, b.notificar, pantalla=pantalla) as c:
+        assert c.ciclo(b.params, datetime.now(UTC))[1] is True
+        c.asentar()
+        limite = time.monotonic() + 10
+        while pantalla.en_curso() is not None and time.monotonic() < limite:
+            time.sleep(0.01)
+        c.asentar()
     assert b.avisos, "la reserva no avisó"
     salida = capsys.readouterr()
     comprobar_limpio(salida.out + salida.err, "stdout/stderr")

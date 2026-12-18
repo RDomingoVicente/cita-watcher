@@ -39,6 +39,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Límite global de sesiones nuevas** (02/12/2026, migración 0015) | F5 limita los navegadores nuevos por IP, no las consultas de uno abierto. Con varias búsquedas, cada una abre los suyos: entre dos sesiones nuevas de cualquier búsqueda (o de `probar`) pasa al menos `sesion.nueva_min_s` (600 s), contado en `icp_recorrido.sesion_nueva` bajo el mismo lock que el suelo de 20 s. El planificador no deja que la búsqueda que espera para abrir navegador tape a otra con su sesión abierta. Desde aquí, varias búsquedas activas a la vez. |
 | **Perfil de Firefox en memoria (tmpfs)** (02/12/2026, `deploy/compose.yaml`) | En el NAS, con `/tmp` en el disco (btrfs RAID1), abrir el navegador tardaba 2–22 s, `index.html` 8–24 s y el challenge de F5 a menudo no se resolvía (`WAF_RECHAZO`), mientras el HP y un Windows con la misma IP pasaban. Con `/tmp` y `/home/app` en tmpfs: navegador ~1,2 s, `index.html` ~2 s, challenge 1,3–3 s y ningún WAF en 26 consultas con 3 sesiones nuevas. Descartados la IP, la huella (persona aleatoria por sesión) y la red (MTU y PMTU correctos). |
 | **Vigilar durante la reserva** (17/12/2026, fase 3a, migración 0028) | Una reserva esperando el CAPTCHA paraba la vigilancia de todas las demás búsquedas hasta 5 min. Ahora corre en su propio hilo (`reserva.vigilar_durante`, en `true`); mientras dura, sin navegadores nuevos ni reconocimientos, y un segundo `HAY_CITA` solo avisa. Etapa 3: docs/tareas/etapa-3-motor-concurrente.md. |
+| **Coordinador y trabajadores** (17/12/2026, fase 3b-1) | `vigilar` decide en el hilo principal y cada búsqueda consulta en su propio hilo (su conexión, su estado, su navegador); otro hilo para los reconocimientos. Concurrencia 1: nunca dos consultas a la vez, como antes. Un fallo no previsto en una búsqueda la deja en pausa hasta el próximo aviso, sin reintentos, y las demás siguen (antes tumbaba `vigilar`). SIGTERM: parada ordenada (20 s, menos que `stopwaitsecs`). |
 | **Modo «solo avisar»** (17/12/2026, fase 3d, migración 0029) | Cada búsqueda elige qué hace ante un `HAY_CITA`: `reservar` (por defecto) o `detectar` (avisa con los huecos, cierra el navegador y sigue vigilando; nunca queda para la persona). Se elige en el alta (CMS o `busqueda alta --accion`) y se cambia desde el listado del CMS o con `busqueda accion`. |
 | **Reserva automática apagada en el NAS al principio** (29/11/2026) | Hasta probar desde allí el relevo completo con una cita real (`reserva.automatica = false`). |
 | Todo en el NAS (x86_64), stack hermano de energia-monitor | Siempre encendido, por cable; mismas convenciones y mismo CI. |
@@ -214,10 +215,12 @@ aviso de HAY CITA dice el plazo. No verificado contra ICP real cuánto aguanta u
 parada.
 
 **La reserva en su propio hilo** (fase 3a de la etapa 3, 17/12/2026, migración 0028,
-`reserva.vigilar_durante`, nace en `true`): hasta aquí, la reserva paraba el bucle de
+`reserva.vigilar_durante`, nace en `true`; desde la 3b, en el trabajador de su búsqueda
+con la `Pantalla`, ver más abajo): hasta aquí, la reserva paraba el bucle de
 `vigilar` mientras esperaba el CAPTCHA (hasta 5 min), sin consultar ninguna otra búsqueda
 ni leer los avisos. Ahora, tras un `HAY_CITA`, lo que sigue (la reserva o el aviso, y los
-avisos de «resuelto») corre en un hilo (`vigilar.Reservas`, una a la vez) con su propia
+avisos de «resuelto») corre en un hilo (en la 3a, `vigilar.Reservas`; desde la 3b, el
+trabajador de la búsqueda con `trabajador.Pantalla`, una a la vez) con su propia
 conexión a la base y su registro de avisos, y el bucle sigue:
 
 - Desde que arranca el hilo, el `EstadoBusqueda` de esa búsqueda es suyo: `vigilar` no
@@ -266,6 +269,34 @@ activada esperó 10 min por `sesion.nueva_min_s` sin rastro en el log).
   «Pasar a solo avisar / reservar» en el listado.
 
 Sin verificar contra ICP real (nada nuevo en ICP: misma consulta, solo cambia la reacción).
+
+**Coordinador y trabajadores** (fase 3b-1, 17/12/2026; sin migraciones): `vigilar.py` es
+el coordinador y `trabajador.py` los trabajadores.
+
+- El coordinador (hilo principal) hace lo de antes (LISTEN, parámetros, breaker,
+  ventanas, planificador, plazo del relevo, log «en espera»), pero no ejecuta nada: manda
+  órdenes (`consultar`, `cerrar`, `liberar`, `parar`) y lee resultados de una cola común.
+- Cada búsqueda activa tiene su trabajador (hilo `busqueda-<nombre>`, contexto de log
+  propio), con su conexión a la base, su registro de avisos, su `EstadoBusqueda` y su
+  navegador. Regla de propiedad: solo él toca su estado; el coordinador lee el resumen que
+  publica al terminar cada orden. Los reconocimientos van en otro trabajador (`reconocer`).
+- Concurrencia 1: el coordinador no manda nada mientras haya una orden en curso, salvo la
+  reserva que tiene la `Pantalla` (con `reserva.vigilar_durante` apagado, la reserva ocupa
+  el turno, como antes de la 0028). La reserva corre en el trabajador: `Pantalla` sustituye
+  a `Reservas` de la 3a.
+- Un `ErrorUsuario` o un fallo no previsto en un trabajador: sesión cerrada, búsqueda en
+  pausa hasta el próximo aviso, sin reintentos; en el log solo el tipo de error. Las demás
+  siguen (antes, un fallo no previsto tumbaba `vigilar` y supervisord lo reiniciaba).
+- Parada: SIGTERM pide `parar` a todos; cada trabajador cierra su sesión y se le espera
+  hasta `vigilar.PARADA_S` (20 s, menos que `stopwaitsecs=30`; supervisord con
+  `stopasgroup` y `killasgroup` para no dejar Firefox sueltos). La sesión que reserva no
+  se corta. Antes no había manejador: SIGTERM mataba el proceso sin cerrar nada.
+- Si se cae la conexión del coordinador, como antes: `vigilar` termina y supervisord lo
+  reinicia (decisión del 17/12/2026).
+- Pendiente (3b-2): avisos de fallo por trabajador, hilo muerto, consulta colgada
+  (`motor.consulta_max_s`) y `motor.navegadores_max`.
+
+Visto desde ICP no cambia nada: las mismas consultas, una a una.
 
 Primera cita real con relevo (27/11/2026, Badajoz): aviso, noVNC y CAPTCHA bien; **el
 diálogo «¿Estás seguro?» quedó fuera de la pantalla** (Xvfb 1280×1024 y una ventana de

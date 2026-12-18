@@ -1,39 +1,48 @@
-"""`vigilar`: el bucle de vigilancia (paso 1c).
+"""`vigilar`: el bucle de vigilancia (paso 1c), con coordinador y trabajadores (fase 3b).
 
 - Comprueba que el esquema es el que espera la imagen (si no, termina con error).
 - Escucha `LISTEN cita_busquedas`: altas, activaciones, pausas, horarios y parámetros se
   aplican en caliente, sin reiniciar.
-- En cada vuelta: si el breaker está abierto, no toca ICP. Si no, el planificador elige
-  qué búsqueda activa (dentro de su ventana de `busqueda_horario`) toca según la franja
-  horaria de la tabla `parametro`, y recorrido.ejecutar hace la consulta reutilizando la
-  sesión del navegador de esa búsqueda.
+- **Coordinador** (este hilo, `Coordinador`): decide. En cada vuelta: si el breaker está
+  abierto, no toca ICP. Si no, el planificador elige qué búsqueda activa (dentro de su
+  ventana de `busqueda_horario`) toca según la franja horaria de la tabla `parametro`, y
+  manda la orden a su trabajador. Nunca ejecuta consultas ni toca un `EstadoBusqueda`.
+- **Trabajadores** (trabajador.py, fase 3b): un hilo por búsqueda activa, con su conexión,
+  su estado y su navegador; ejecuta `recorrido.ejecutar` y publica un resumen. Otro para
+  los reconocimientos. Concurrencia 1: nunca dos órdenes en curso a la vez (salvo la
+  reserva que espera a la persona). Una excepción en un trabajador deja su búsqueda en
+  pausa hasta el próximo aviso, sin reintentos; las demás siguen.
 - Tras HAY_CITA, esa búsqueda deja de consultarse y su sesión se queda abierta para la
   persona (aviso y noVNC: paso 1d). Salvo en modo `detectar` (0029, fase 3d): avisa, cierra
-  el navegador y sigue vigilándose (recorrido.py).
+  el navegador y sigue vigilándose (recorrido.py). Agotado `reserva.relevo_max_s` (0014),
+  el coordinador pide al trabajador que la libere.
 - Reconocimientos de perfiles pedidos desde el CMS o la CLI (fase 2f-3, 0027): con el
   breaker cerrado y sin ninguna sesión en manos de la persona (su navegador saldría en la
   misma pantalla de Xvfb que ve por noVNC), la petición pendiente más antigua pasa por
   delante de la siguiente consulta en cuanto lo permiten el suelo global y
   `sesion.nueva_min_s`. Mientras espera, solo consultan las búsquedas con su sesión
   abierta (no abren navegador). Al arrancar, la que quedó en curso pasa a fallo.
-- Reserva en su propio hilo (fase 3a, 0028, `reserva.vigilar_durante`): tras HAY_CITA, la
-  reserva corre en `Reservas` (una a la vez, con su conexión) y el bucle sigue. Mientras
-  dura: su `EstadoBusqueda` es del hilo (aquí no se cierra, libera ni borra; solo
-  `en_manos_desde`, que el hilo no toca), solo consultan las búsquedas con su navegador
-  abierto (ninguna ventana nueva tapa el CAPTCHA en Xvfb) y no se atienden
-  reconocimientos. Un segundo HAY_CITA no reserva: avisa (recorrido.py). Con
-  `reserva.vigilar_durante` apagado, la reserva para el bucle como antes.
+- Reserva (fase 3a, 0028, `reserva.vigilar_durante`): corre en el trabajador de su
+  búsqueda, con la `Pantalla` (una a la vez). Mientras dura: su sesión no se cierra, libera
+  ni borra; solo consultan las búsquedas con su navegador abierto (ninguna ventana nueva
+  tapa el CAPTCHA en Xvfb) y no se atienden reconocimientos. Un segundo HAY_CITA no
+  reserva: avisa (recorrido.py). Con `reserva.vigilar_durante` apagado, la reserva ocupa
+  el turno y nada más se consulta hasta que termina, como antes de la 0028.
 - Log de espera: una línea INFO cuando cambia el motivo por el que no se consulta
   (franja, suelo global, navegador nuevo, breaker, reconocimiento, reserva en curso).
+- Parada (SIGTERM de supervisord): se pide `parar` a todos los trabajadores (cada uno
+  cierra su sesión) y se les espera hasta `PARADA_S`. La sesión que está reservando no se
+  corta: muere con el proceso.
 """
 
 from __future__ import annotations
 
-import functools
 import logging
 import os
-import random
+import queue
+import signal
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -44,10 +53,10 @@ import psycopg
 from cita_watcher import avisos, breaker, db, logs, planificador, reconocer, recorrido
 from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros, reconocimientos
 from cita_watcher.datos.parametros import Parametros
-from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.icp import intervalo
 from cita_watcher.icp import sesion as sesion_icp
 from cita_watcher.tiempo import MADRID, local
+from cita_watcher.trabajador import CERRAR, CONSULTAR, LIBERAR, RECONOCER, Hecho, Pantalla, Trabajador
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +64,13 @@ log = logging.getLogger(__name__)
 LATIDO_S = 60.0
 # Tras una consulta se vuelve a planificar enseguida.
 TRAS_CONSULTA_S = 1.0
+# La espera se trocea: la parada y los resultados de los trabajadores se ven en ≤ 1 s.
+TROZO_S = 1.0
+# Plazo para que los trabajadores cierren sus sesiones al parar. Menor que el
+# `stopwaitsecs` de docker/supervisord.conf (30 s; lo comprueba un test).
+PARADA_S = 20.0
+# Busqueda_id del trabajador de reconocimientos.
+RECONOCER_ID = 0
 
 Ejecutor = Callable[[psycopg.Connection, recorrido.Objetivo, recorrido.EstadoBusqueda, Parametros], Any]
 Reconocedor = Callable[[psycopg.Connection, reconocimientos.Reconocimiento, Parametros], Any]
@@ -66,99 +82,6 @@ class Motivo:
 
     clave: str
     texto: str
-
-
-@dataclass(frozen=True)
-class _Reserva:
-    busqueda_id: int
-    nombre: str
-    hilo: threading.Thread
-
-
-class Reservas:
-    """Reservas en segundo plano (fase 3a, 0028): como mucho una a la vez.
-
-    Cada una en su hilo, con su conexión a la base (el bloqueo del titular va por conexión
-    y la de vigilar está en LISTEN) y su `notificar` (`notificar_de(conexión)`: el registro
-    de avisos de esa conexión). Si la tarea falla sin controlar, la sesión queda para la
-    persona y se avisa con `respaldo` (sin pasar por la base, que puede ser la que falla)."""
-
-    def __init__(
-        self,
-        conectar: Callable[[], psycopg.Connection] = db.conectar,
-        notificar_de: Callable[[psycopg.Connection], recorrido.Notificar] = avisos.con_registro,
-        respaldo: recorrido.Notificar = avisos.enviar,
-    ) -> None:
-        self._conectar = conectar
-        self._notificar_de = notificar_de
-        self._respaldo = respaldo
-        self._actual: _Reserva | None = None
-        self._cerrojo = threading.Lock()
-
-    def _viva(self) -> _Reserva | None:
-        actual = self._actual
-        if actual is not None and not actual.hilo.is_alive():
-            actual.hilo.join()
-            self._actual = actual = None
-        return actual
-
-    def en_curso(self) -> tuple[int, str] | None:
-        """(búsqueda, nombre) de la reserva que sigue en marcha, o None."""
-        with self._cerrojo:
-            actual = self._viva()
-            return (actual.busqueda_id, actual.nombre) if actual else None
-
-    def lanzar(self, objetivo: recorrido.Objetivo, estado: recorrido.EstadoBusqueda, tarea: recorrido.TareaReserva) -> bool:
-        """Arranca la tarea en su hilo; False si ya hay otra en marcha."""
-        with self._cerrojo:
-            if self._viva() is not None:
-                return False
-            # Sin `args=`: tests/test_reglas_icp.py lo veta en todo el código (opciones de
-            # lanzamiento del navegador).
-            hilo = threading.Thread(
-                target=functools.partial(self._correr, objetivo, estado, tarea),
-                name=f"reserva-{objetivo.nombre}", daemon=True,
-            )
-            self._actual = _Reserva(objetivo.busqueda_id, objetivo.nombre, hilo)
-            hilo.start()
-        log.info("%s: reserva en segundo plano; sigo vigilando las demás", objetivo.nombre)
-        return True
-
-    def _correr(self, objetivo: recorrido.Objetivo, estado: recorrido.EstadoBusqueda, tarea: recorrido.TareaReserva) -> None:
-        # Los ContextVar no pasan a otro hilo: el contexto de log se pone aquí.
-        with logs.en_busqueda(objetivo.nombre):
-            try:
-                with self._conectar() as conn:
-                    tarea(conn, self._notificar_de(conn))
-            except Exception as exc:  # noqa: BLE001 (sin reintentos: la sesión queda para la persona)
-                # Solo el tipo: el mensaje podría llevar datos del titular.
-                log.error("%s: la reserva falló (%s); la sesión queda para la persona", objetivo.nombre, type(exc).__name__)
-                recorrido._notificar(
-                    self._respaldo, estado, f"HAY CITA · {objetivo.nombre}",
-                    f"La reserva falló ({type(exc).__name__}). Sesión abierta: termina tú.", 5, avisos.CITA, abrir=True,
-                )
-            else:
-                log.info("%s: reserva en segundo plano terminada", objetivo.nombre)
-
-    def esperar(self, timeout: float | None = None) -> None:
-        """Espera a que termine la reserva en marcha (tests)."""
-        actual = self._actual
-        if actual is not None:
-            actual.hilo.join(timeout)
-
-
-def gancho_reserva(
-    reservas: Reservas, objetivo: recorrido.Objetivo, estado: recorrido.EstadoBusqueda, params: Parametros
-) -> recorrido.EnSegundoPlano | None:
-    """El `en_segundo_plano` de recorrido.ejecutar: con `reserva.vigilar_durante` apagado,
-    None (la reserva para el bucle, como antes de la 0028)."""
-    if not params.reserva_vigilar_durante:
-        return None
-
-    def en_segundo_plano(tarea: recorrido.TareaReserva) -> bool:
-        return reservas.lanzar(objetivo, estado, tarea)
-
-    return en_segundo_plano
 
 
 def _hora(instante: datetime) -> str:
@@ -184,146 +107,285 @@ def _headless() -> bool:
     return os.environ.get("CITA_HEADLESS", "").strip().lower() in ("1", "true", "si", "sí")
 
 
-def _sesion_reutilizable(est: recorrido.EstadoBusqueda) -> bool:
-    """La próxima consulta irá en el navegador ya abierto (no cuenta como sesión nueva)."""
-    s = est.sesion
-    return s is not None and getattr(s, "abierta", False) and not s.agotada()
 
 
-def _ciclo(
-    conn: psycopg.Connection,
+def gancho_reserva(
+    pantalla: Pantalla,
+    objetivo: recorrido.Objetivo,
+    estado: recorrido.EstadoBusqueda,
     params: Parametros,
-    estados: dict[int, recorrido.EstadoBusqueda],
-    ejecutor: Ejecutor,
-    ahora: datetime,
-    notificar: recorrido.Notificar = avisos.enviar,
-    reconocedor: Reconocedor | None = None,
-    reservas: Reservas | None = None,
-) -> tuple[float, bool, Motivo | None]:
-    """Una vuelta. Devuelve (segundos hasta la siguiente, si se tocó ICP: una consulta o
-    un reconocimiento, por qué se espera o None)."""
-    objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
-    # Reserva en segundo plano (3a): su estado es del hilo de la reserva.
-    en_curso = reservas.en_curso() if reservas is not None else None
-    reservando = en_curso[0] if en_curso else None
+    conn: psycopg.Connection,
+    notificar: recorrido.Notificar,
+) -> recorrido.EnSegundoPlano | None:
+    """El `en_segundo_plano` de recorrido.ejecutar: la reserva toma la pantalla y corre en el
+    hilo del trabajador, que el coordinador deja de contar como consulta en curso. Con
+    `reserva.vigilar_durante` apagado, None: la reserva ocupa el turno (antes de la 0028)."""
+    if not params.reserva_vigilar_durante:
+        return None
 
-    # Tras HAY_CITA la sesión queda para la persona, pero no para siempre (0014): agotado
-    # el plazo, se cierra y se avisa. Si con ello se pausan búsquedas, se empieza de nuevo
-    # la vuelta con la lista al día.
-    liberadas = False
-    for bid, est in estados.items():
-        if bid == reservando:
-            continue
-        if not est.en_manos_de_persona:
-            est.en_manos_desde = None
-        elif est.en_manos_desde is None:
-            est.en_manos_desde = ahora
-        elif bid in objetivos and (ahora - est.en_manos_desde).total_seconds() >= params.reserva_relevo_max_s:
-            with logs.en_busqueda(objetivos[bid].nombre):
-                recorrido.liberar(conn, objetivos[bid], est, params.reserva_relevo_max_s, notificar)
-            liberadas = True
-    if liberadas:
-        return TRAS_CONSULTA_S, False, None
+    def en_segundo_plano(tarea: recorrido.TareaReserva) -> bool:
+        return pantalla.reservar(objetivo, estado, tarea, conn, notificar)
 
-    # Sesiones de búsquedas pausadas o fuera de su ventana: se cierran.
-    for bid, est in list(estados.items()):
-        obj = objetivos.get(bid)
-        if bid == reservando:
-            continue  # la reserva desactiva las búsquedas del titular: no se le corta
-        if obj is None:
-            recorrido.cerrar(est)
-            del estados[bid]
-        elif not est.en_manos_de_persona and not planificador.en_ventana(obj.horario, ahora):
-            recorrido.cerrar(est)
-    for bid in objetivos:
-        estados.setdefault(bid, recorrido.EstadoBusqueda(u=random.random()))
+    return en_segundo_plano
 
-    hasta = breaker.abierto_hasta(conn)
-    if hasta is not None:
-        for bid, est in estados.items():
-            if not est.en_manos_de_persona and bid != reservando:
-                recorrido.cerrar(est)
-        motivo = Motivo("breaker", f"breaker abierto hasta las {_hora(hasta)} (Madrid)")
-        return min(max((hasta - ahora).total_seconds(), 1.0), LATIDO_S), False, motivo
 
-    # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
-    ultima_nueva = intervalo.ultima_sesion_nueva(conn)
-    no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
-    ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+class Coordinador:
+    """Decide qué búsqueda consulta y cuándo, y se lo manda a su trabajador (fase 3b).
 
-    # Reconocimiento pendiente (2f-3): primero en cuanto se pueda abrir navegador; nunca
-    # con una sesión en manos de la persona.
-    pendiente = None
-    if reconocedor is not None and reservando is None and not any(e.en_manos_de_persona for e in estados.values()):
-        pendiente = reconocimientos.siguiente(conn)
-    cuando_rec = None
-    if pendiente is not None:
-        suelo = ultima_global + timedelta(seconds=params.intervalo_minimo_s) if ultima_global else ahora
-        cuando_rec = max(ahora, suelo, no_antes or ahora)
-        if cuando_rec <= ahora:
+    Solo lee de cada trabajador su `Resumen`; lo suyo: qué búsquedas están en pausa hasta el
+    próximo aviso, desde cuándo está cada sesión en manos de la persona y cuándo se mandó
+    cada consulta."""
+
+    def __init__(
+        self,
+        conn: psycopg.Connection,
+        ejecutor: Ejecutor,
+        *,
+        notificar_de: Callable[[psycopg.Connection], recorrido.Notificar] = avisos.con_registro,
+        reconocedor: Reconocedor | None = None,
+        pantalla: Pantalla | None = None,
+        conectar: Callable[[], psycopg.Connection] = db.conectar,
+    ) -> None:
+        self.conn = conn
+        self.ejecutor = ejecutor
+        self.notificar_de = notificar_de
+        self.reconocedor = reconocedor
+        self.pantalla = pantalla or Pantalla()
+        self.conectar = conectar
+        self.resultados: queue.Queue[Hecho] = queue.Queue()
+        self.trabajadores: dict[int, Trabajador] = {}
+        self.reconocer: Trabajador | None = None
+        self.pausadas: set[int] = set()
+        self.en_manos_desde: dict[int, datetime] = {}
+        self._despachado: dict[int, datetime] = {}
+        self._parando: list[Trabajador] = []
+        self._espera_s: float | None = None
+
+    # --- resultados ------------------------------------------------------------------
+
+    def hay_resultados(self) -> bool:
+        return not self.resultados.empty()
+
+    def atender(self) -> None:
+        """Lee los resultados de los trabajadores."""
+        while True:
             try:
-                reconocedor(conn, pendiente, params)  # type: ignore[misc]
-            except intervalo.IntervaloNoCumplido as exc:
-                return min(max(exc.restante.total_seconds(), 1.0), LATIDO_S), False, None
-            return TRAS_CONSULTA_S, True, None
+                h = self.resultados.get_nowait()
+            except queue.Empty:
+                return
+            if h.restante_s is not None:  # IntervaloNoCumplido: se espera lo que falta
+                self._espera_s = max(h.restante_s, 1.0)
+            elif h.pausar and h.busqueda_id in self.trabajadores:
+                self.pausadas.add(h.busqueda_id)
 
-    candidatas = [
-        planificador.Candidata(
-            bid, obj.horario, consultas.ultima(conn, bid), estados[bid].u,
-            no_antes=None if _sesion_reutilizable(estados[bid]) else no_antes,
-        )
-        for bid, obj in objetivos.items()
-        if bid != reservando and not estados[bid].en_manos_de_persona and not estados[bid].pausada
-        # Con un reconocimiento esperando, el próximo navegador nuevo es suyo. Con una
-        # reserva en curso, ninguno: su ventana taparía el CAPTCHA en Xvfb.
-        and ((pendiente is None and reservando is None) or _sesion_reutilizable(estados[bid]))
-    ]
-    franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
-    turno = planificador.siguiente(candidatas, franja, ahora, ultima_global, params.intervalo_minimo_s)
-    tras = f"; reserva en curso de {en_curso[1]}" if en_curso else ""
-    if cuando_rec is not None and pendiente is not None and (turno is None or turno[1] >= cuando_rec):
-        motivo = Motivo(
-            f"reconocimiento:{pendiente.id}",
-            f"reconocimiento de {pendiente.perfil_id} delante, a las {_hora(cuando_rec)} (Madrid)",
-        )
-        return min(max((cuando_rec - ahora).total_seconds(), 1.0), LATIDO_S), False, motivo
-    if turno is None:
-        if en_curso:
-            motivo = Motivo(f"reserva:{reservando}", f"reserva en curso de {en_curso[1]}; ninguna búsqueda con su navegador abierto")
-        elif not objetivos:
-            motivo = Motivo("ninguna", "ninguna búsqueda activa")
-        else:
-            motivo = Motivo("ventana", "ninguna búsqueda puede consultar (fuera de su ventana, en pausa o en manos de la persona)")
-        return LATIDO_S, False, motivo
-    bid, cuando = turno
-    falta = (cuando - ahora).total_seconds()
-    if falta > 0:
-        (candidata,) = (c for c in candidatas if c.busqueda_id == bid)
-        porque = planificador.motivo(candidata, franja, ahora, ultima_global, params.intervalo_minimo_s)
-        motivo = Motivo(
-            f"{porque}:{bid}:{reservando}",
-            f"próxima consulta de {objetivos[bid].nombre} a las {_hora(cuando)} (Madrid): {porque}{tras}",
-        )
-        return min(falta, LATIDO_S), False, motivo
+    def avisado(self) -> None:
+        """Llegó un aviso de cita_busquedas: las búsquedas en pausa se reintentan."""
+        self.pausadas.clear()
 
-    log.debug("franja %s: consulta de %s", franja.nombre, objetivos[bid].nombre)
-    try:
-        with logs.en_busqueda(objetivos[bid].nombre):
-            ejecutor(conn, objetivos[bid], estados[bid], params)
-    except intervalo.IntervaloNoCumplido as exc:
-        return min(max(exc.restante.total_seconds(), 1.0), LATIDO_S), False, None
-    except (ErrorUsuario, ErrorConfiguracion) as exc:
-        # Perfil, titular o nacionalidad mal configurados: no se toca ICP y la búsqueda
-        # queda en pausa hasta el próximo aviso (que suele ser la corrección).
-        recorrido.cerrar(estados[bid])
-        estados[bid].pausada = True
-        log.error("%s en pausa hasta el próximo cambio: %s", objetivos[bid].nombre, exc)
-        return TRAS_CONSULTA_S, False, None
-    # El plazo cuenta desde el HAY_CITA. `en_manos_desde` es solo de vigilar: el hilo de una
-    # reserva en segundo plano no lo toca.
-    if estados[bid].en_manos_de_persona and estados[bid].en_manos_desde is None:
-        estados[bid].en_manos_desde = ahora
-    return TRAS_CONSULTA_S, True, None
+    def _reservando(self) -> int | None:
+        en_curso = self.pantalla.en_curso()
+        return en_curso[0] if en_curso else None
+
+    def _ocupados(self) -> list[str]:
+        """Órdenes en curso, sin contar la reserva que espera a la persona."""
+        reservando = self._reservando()
+        trabajadores = [t for bid, t in self.trabajadores.items() if bid != reservando]
+        if self.reconocer is not None:
+            trabajadores.append(self.reconocer)
+        return [o for o in (t.ocupado for t in trabajadores) if o is not None]
+
+    def asentar(self, timeout: float = 10.0) -> None:
+        """Espera a que terminen las órdenes en curso (salvo una reserva) y lee sus
+        resultados. Para los tests."""
+        limite = time.monotonic() + timeout
+        while self._ocupados():
+            if time.monotonic() > limite:
+                raise TimeoutError(f"órdenes sin terminar: {self._ocupados()}")
+            time.sleep(0.01)
+        self.atender()
+
+    # --- una vuelta ------------------------------------------------------------------
+
+    def ciclo(self, params: Parametros, ahora: datetime) -> tuple[float, bool, Motivo | None]:
+        """Una vuelta. Devuelve (segundos hasta la siguiente, si se mandó algo que toca ICP:
+        una consulta o un reconocimiento, por qué se espera o None)."""
+        self.atender()
+        conn = self.conn
+        objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
+        en_curso = self.pantalla.en_curso()
+        reservando = en_curso[0] if en_curso else None
+        if reservando is not None:  # el plazo de la persona cuenta desde el HAY_CITA
+            self.en_manos_desde.setdefault(reservando, self._despachado.get(reservando, ahora))
+
+        # Tras HAY_CITA la sesión queda para la persona, pero no para siempre (0014): agotado
+        # el plazo, su trabajador la cierra y avisa. Si con ello se pausan búsquedas, se
+        # empieza de nuevo la vuelta con la lista al día.
+        liberadas = False
+        for bid, t in self.trabajadores.items():
+            if bid == reservando or t.ocupado:
+                continue
+            if not t.resumen.en_manos_de_persona:
+                self.en_manos_desde.pop(bid, None)
+                continue
+            desde = self.en_manos_desde.setdefault(bid, self._despachado.get(bid, ahora))
+            if bid in objetivos and (ahora - desde).total_seconds() >= params.reserva_relevo_max_s:
+                obj, plazo = objetivos[bid], params.reserva_relevo_max_s
+                t.enviar(LIBERAR, lambda c, e, o=obj, s=plazo: recorrido.liberar(c, o, e, s, self.notificar_de(c)))
+                self.en_manos_desde.pop(bid, None)
+                liberadas = True
+        if liberadas:
+            return TRAS_CONSULTA_S, False, None
+
+        # Búsquedas pausadas o borradas: su trabajador cierra y termina. Fuera de su
+        # ventana: se cierra la sesión. La que reserva no se toca (la reserva desactiva las
+        # búsquedas del titular).
+        for bid, t in list(self.trabajadores.items()):
+            if bid == reservando:
+                continue
+            obj = objetivos.get(bid)
+            if obj is None:
+                t.parar()
+                self._parando.append(t)
+                del self.trabajadores[bid]
+                self.pausadas.discard(bid)
+                self.en_manos_desde.pop(bid, None)
+            elif not t.resumen.en_manos_de_persona and not planificador.en_ventana(obj.horario, ahora):
+                self._cerrar(t)
+        for bid, obj in objetivos.items():
+            if bid not in self.trabajadores:
+                self.trabajadores[bid] = Trabajador(bid, obj.nombre, self.resultados, self.conectar)
+        self._parando = [t for t in self._parando if t.vivo()]
+
+        hasta = breaker.abierto_hasta(conn)
+        if hasta is not None:
+            for bid, t in self.trabajadores.items():
+                if bid != reservando and not t.resumen.en_manos_de_persona:
+                    self._cerrar(t)
+            motivo = Motivo("breaker", f"breaker abierto hasta las {_hora(hasta)} (Madrid)")
+            return min(max((hasta - ahora).total_seconds(), 1.0), LATIDO_S), False, motivo
+
+        # Concurrencia 1: nada más mientras haya una orden en curso (salvo la reserva).
+        if self._ocupados():
+            return LATIDO_S, False, None
+        if self._espera_s is not None:  # IntervaloNoCumplido en la última orden
+            espera, self._espera_s = self._espera_s, None
+            return min(espera, LATIDO_S), False, None
+
+        # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
+        ultima_nueva = intervalo.ultima_sesion_nueva(conn)
+        no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
+        ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+        resumenes = {bid: t.resumen for bid, t in self.trabajadores.items()}
+
+        # Reconocimiento pendiente (2f-3): primero en cuanto se pueda abrir navegador; nunca
+        # con una sesión en manos de la persona.
+        pendiente = None
+        if (
+            self.reconocedor is not None and reservando is None
+            and not any(r.en_manos_de_persona for r in resumenes.values())
+        ):
+            pendiente = reconocimientos.siguiente(conn)
+        cuando_rec = None
+        if pendiente is not None:
+            suelo = ultima_global + timedelta(seconds=params.intervalo_minimo_s) if ultima_global else ahora
+            cuando_rec = max(ahora, suelo, no_antes or ahora)
+            if cuando_rec <= ahora:
+                self._reconocer(pendiente, params)
+                return LATIDO_S, True, None
+
+        candidatas = [
+            planificador.Candidata(
+                bid, obj.horario, consultas.ultima(conn, bid), resumenes[bid].u,
+                no_antes=None if resumenes[bid].reutilizable else no_antes,
+            )
+            for bid, obj in objetivos.items()
+            if bid != reservando and not resumenes[bid].en_manos_de_persona and bid not in self.pausadas
+            # Con un reconocimiento esperando, el próximo navegador nuevo es suyo. Con una
+            # reserva en curso, ninguno: su ventana taparía el CAPTCHA en Xvfb.
+            and ((pendiente is None and reservando is None) or resumenes[bid].reutilizable)
+        ]
+        franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
+        turno = planificador.siguiente(candidatas, franja, ahora, ultima_global, params.intervalo_minimo_s)
+        tras = f"; reserva en curso de {en_curso[1]}" if en_curso else ""
+        if cuando_rec is not None and pendiente is not None and (turno is None or turno[1] >= cuando_rec):
+            motivo = Motivo(
+                f"reconocimiento:{pendiente.id}",
+                f"reconocimiento de {pendiente.perfil_id} delante, a las {_hora(cuando_rec)} (Madrid)",
+            )
+            return min(max((cuando_rec - ahora).total_seconds(), 1.0), LATIDO_S), False, motivo
+        if turno is None:
+            if en_curso:
+                motivo = Motivo(f"reserva:{reservando}", f"reserva en curso de {en_curso[1]}; ninguna búsqueda con su navegador abierto")
+            elif not objetivos:
+                motivo = Motivo("ninguna", "ninguna búsqueda activa")
+            else:
+                motivo = Motivo("ventana", "ninguna búsqueda puede consultar (fuera de su ventana, en pausa o en manos de la persona)")
+            return LATIDO_S, False, motivo
+        bid, cuando = turno
+        falta = (cuando - ahora).total_seconds()
+        if falta > 0:
+            (candidata,) = (c for c in candidatas if c.busqueda_id == bid)
+            porque = planificador.motivo(candidata, franja, ahora, ultima_global, params.intervalo_minimo_s)
+            motivo = Motivo(
+                f"{porque}:{bid}:{reservando}",
+                f"próxima consulta de {objetivos[bid].nombre} a las {_hora(cuando)} (Madrid): {porque}{tras}",
+            )
+            return min(falta, LATIDO_S), False, motivo
+
+        obj = objetivos[bid]
+        log.debug("franja %s: consulta de %s", franja.nombre, obj.nombre)
+        self._despachado[bid] = ahora
+        self.trabajadores[bid].enviar(CONSULTAR, lambda c, e, o=obj, p=params: self.ejecutor(c, o, e, p))
+        return LATIDO_S, True, None
+
+    def _cerrar(self, t: Trabajador) -> None:
+        if t.ocupado is None and t.resumen.sesion_abierta:
+            t.enviar(CERRAR, lambda _c, e: recorrido.cerrar(e))
+
+    def _reconocer(self, pendiente: reconocimientos.Reconocimiento, params: Parametros) -> None:
+        if self.reconocer is None or not self.reconocer.vivo():
+            self.reconocer = Trabajador(RECONOCER_ID, "reconocer", self.resultados, self.conectar)
+        reconocedor = self.reconocedor
+        assert reconocedor is not None
+        self.reconocer.enviar(RECONOCER, lambda c, _e: reconocedor(c, pendiente, params))
+
+    # --- parada ----------------------------------------------------------------------
+
+    def parar(self, plazo_s: float = PARADA_S) -> None:
+        """Pide `parar` a todos y los espera hasta `plazo_s`. La que reserva no se corta."""
+        en_curso = self.pantalla.en_curso()
+        reservando = en_curso[0] if en_curso else None
+        todos = [t for bid, t in self.trabajadores.items() if bid != reservando] + self._parando
+        if self.reconocer is not None:
+            todos.append(self.reconocer)
+        for t in todos:
+            t.parar()
+        if reservando is not None and reservando in self.trabajadores:
+            # Se encola tras la reserva: no la corta, y el hilo acaba solo si ella termina antes.
+            self.trabajadores[reservando].parar()
+        limite = time.monotonic() + plazo_s
+        pendientes = [t.nombre for t in todos if not t.esperar(max(limite - time.monotonic(), 0.0))]
+        if pendientes:
+            log.warning("parada: sin terminar en %.0f s: %s", plazo_s, ", ".join(pendientes))
+        if en_curso is not None:
+            log.warning("parada: la reserva de %s no se corta (muere con el proceso)", en_curso[1])
+
+
+def _esperar(conn: psycopg.Connection, espera: float, coordinador: Coordinador, parar: threading.Event) -> bool:
+    """Espera un aviso de cita_busquedas hasta `espera` s, a trozos de `TROZO_S` para ver la
+    parada y los resultados de los trabajadores. True si llegó un aviso."""
+    fin = time.monotonic() + max(espera, 0.05)
+    while True:
+        trozo = min(fin - time.monotonic(), TROZO_S)
+        if trozo <= 0:
+            if espera >= LATIDO_S:
+                conn.execute("SELECT 1")  # latido de la conexión
+            return False
+        # Se consume el generador antes de usar la conexión para otra cosa.
+        if list(conn.notifies(timeout=trozo, stop_after=1)):
+            return True
+        if parar.is_set() or coordinador.hay_resultados():
+            return False
 
 
 def ejecutar(
@@ -335,11 +397,14 @@ def ejecutar(
     ahora: Callable[[], datetime] = lambda: datetime.now(UTC),
     notificar: recorrido.Notificar = avisos.enviar,
     reconocedor: Reconocedor | None = None,
-    reservas: Reservas | None = None,
+    pantalla: Pantalla | None = None,
+    conectar: Callable[[], psycopg.Connection] = db.conectar,
+    parar: threading.Event | None = None,
 ) -> None:
-    """Bucle de vigilancia. `max_avisos`, `max_consultas`, `ejecutor` y `reconocedor`: solo
-    para los tests (con un ejecutor falso no se toca ni la red ni ICP; sin `reconocedor`,
-    con un ejecutor falso no se atienden reconocimientos)."""
+    """Bucle de vigilancia. `max_avisos`, `max_consultas`, `ejecutor`, `reconocedor`,
+    `pantalla` y `parar`: solo para los tests (con un ejecutor falso no se toca ni la red ni
+    ICP; sin `reconocedor`, con un ejecutor falso no se atienden reconocimientos). Desde el
+    hilo principal, SIGTERM pide la parada."""
     db.comprobar_migraciones(conn)
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
     reconocimientos.abandonar(conn)  # el que estaba en curso al pararse: fallo
@@ -348,59 +413,71 @@ def ejecutar(
     log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
     log.info("plan inicial: %s", describir_plan(conn))
 
-    if reservas is None:  # los tests pueden pasar el suyo
-        if notificar is avisos.enviar:
-            reservas = Reservas()
-        else:
-            propio = notificar
-            reservas = Reservas(notificar_de=lambda _c: propio, respaldo=propio)
-    if notificar is avisos.enviar:  # los tests pasan el suyo
-        notificar = avisos.con_registro(conn)  # cada intento, en la tabla aviso (0021)
-    aviso = notificar
-    tareas = reservas
+    # Cada trabajador avisa con el registro de su conexión (tabla aviso, 0021); los tests
+    # pasan su `notificar`.
+    if notificar is avisos.enviar:
+        notificar_de: Callable[[psycopg.Connection], recorrido.Notificar] = avisos.con_registro
+    else:
+        propio = notificar
+
+        def notificar_de(_c: psycopg.Connection) -> recorrido.Notificar:
+            return propio
+
+    pantalla = pantalla or Pantalla(respaldo=notificar)
     motor: sesion_icp.Motor | None = None
     if ejecutor is None:
         motor = sesion_icp.Motor(headless=_headless())
         abrir = motor.contexto
 
         def ejecutor(c: psycopg.Connection, o: recorrido.Objetivo, e: recorrido.EstadoBusqueda, p: Parametros) -> Any:
+            n = notificar_de(c)
             return recorrido.ejecutar(
-                c, o, e, p, abrir_contexto=abrir, notificar=aviso, en_segundo_plano=gancho_reserva(tareas, o, e, p)
+                c, o, e, p, abrir_contexto=abrir, notificar=n,
+                en_segundo_plano=gancho_reserva(pantalla, o, e, p, c, n),
             )
 
         if reconocedor is None:
             def reconocedor(c: psycopg.Connection, r: reconocimientos.Reconocimiento, p: Parametros) -> Any:
                 with logs.en_busqueda(f"reconocer:{r.perfil_id}"):
-                    return reconocer.atender(c, r, p, abrir_contexto=abrir, notificar=aviso)
+                    return reconocer.atender(c, r, p, abrir_contexto=abrir, notificar=notificar_de(c))
 
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
+    parar = parar or threading.Event()
+    previa = None
+    if threading.current_thread() is threading.main_thread():
+        def al_recibir_sigterm(_senal: int, _marco: Any) -> None:
+            parar.set()
+
+        previa = signal.signal(signal.SIGTERM, al_recibir_sigterm)
+
+    coordinador = Coordinador(
+        conn, ejecutor, notificar_de=notificar_de, reconocedor=reconocedor, pantalla=pantalla, conectar=conectar,
+    )
     recibidos = hechas = 0
     ultimo_motivo: str | None = None
     try:
-        while (max_avisos is None or recibidos < max_avisos) and (max_consultas is None or hechas < max_consultas):
-            espera, consulto, motivo = _ciclo(conn, params, estados, ejecutor, ahora(), notificar, reconocedor, reservas)
+        while (
+            not parar.is_set()
+            and (max_avisos is None or recibidos < max_avisos)
+            and (max_consultas is None or hechas < max_consultas)
+        ):
+            espera, consulto, motivo = coordinador.ciclo(params, ahora())
             hechas += consulto
             if motivo is not None and motivo.clave != ultimo_motivo:
                 log.info("en espera: %s", motivo.texto)
                 ultimo_motivo = motivo.clave
             if max_consultas is not None and hechas >= max_consultas:
                 break
-            # Se consume el generador antes de usar la conexión para otra cosa.
-            recibido = list(conn.notifies(timeout=max(espera, 0.05), stop_after=1))
-            if recibido:
+            if _esperar(conn, espera, coordinador, parar):
                 recibidos += 1
                 params = parametros.cargar(conn)
                 logs.fijar_retencion(params.logs_retencion_dias)
-                for est in estados.values():
-                    est.pausada = False
+                coordinador.avisado()
                 log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn))
-            elif espera >= LATIDO_S:
-                conn.execute("SELECT 1")
+        if parar.is_set():
+            log.warning("vigilar: parada pedida; cierro las sesiones")
     finally:
-        # La sesión que está reservando no se corta: muere con el proceso (su hilo es daemon).
-        en_curso = reservas.en_curso()
-        for bid, est in estados.items():
-            if en_curso is None or bid != en_curso[0]:
-                recorrido.cerrar(est)
+        coordinador.parar(PARADA_S)
         if motor is not None:
             motor.cerrar()
+        if previa is not None:
+            signal.signal(signal.SIGTERM, previa)

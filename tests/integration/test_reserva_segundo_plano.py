@@ -1,5 +1,6 @@
-"""La reserva en su propio hilo (fase 3a, migración 0028): el gancho `en_segundo_plano` de
-recorrido.ejecutar y `vigilar.Reservas`, con la sesión falsa de test_reserva (sin red ni
+"""La reserva mientras siguen las demás búsquedas (fase 3a, migración 0028): el gancho
+`en_segundo_plano` de recorrido.ejecutar y la `Pantalla` (fase 3b: la reserva corre en el
+hilo del trabajador de su búsqueda), con la sesión falsa de test_reserva (sin red ni
 navegador). Sin gancho, todo como antes: lo cubren los tests de test_reserva.py."""
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from cita_watcher import recorrido, vigilar
 from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp import reserva
 from cita_watcher.salida import Salida
+from cita_watcher.trabajador import Pantalla
 
 from .conftest import NIE_FICTICIO, NOMBRE_FICTICIO
 from .test_reserva import Banco, SesionConReserva, capturas, resultado_reserva  # noqa: F401 (fixture autouse)
@@ -30,11 +32,8 @@ def consulta(b: Banco, en_segundo_plano: recorrido.EnSegundoPlano | None) -> rec
     )
 
 
-def reservas_de(b: Banco, entorno: str) -> vigilar.Reservas:
-    return vigilar.Reservas(
-        conectar=lambda: psycopg.connect(dbname=entorno, autocommit=True),
-        notificar_de=lambda _c: b.notificar, respaldo=b.notificar,
-    )
+def gancho(b: Banco, pantalla: Pantalla) -> recorrido.EnSegundoPlano | None:
+    return vigilar.gancho_reserva(pantalla, b.objetivo, b.estado, b.params, b.conn, b.notificar)
 
 
 # --- recorrido.ejecutar con el gancho ---------------------------------------------------
@@ -81,75 +80,66 @@ def test_sin_cita_no_usa_el_gancho(conn: psycopg.Connection) -> None:
     assert c.estado == cl.SIN_CITA and not c.reserva_en_curso and tareas == []
 
 
-# --- vigilar.gancho_reserva -------------------------------------------------------------
+# --- vigilar.gancho_reserva y la Pantalla -----------------------------------------------
 
 
-def test_sin_vigilar_durante_no_hay_gancho(conn: psycopg.Connection, entorno: str) -> None:
+def test_sin_vigilar_durante_no_hay_gancho(conn: psycopg.Connection) -> None:
     b = Banco(conn, resultado_reserva(reserva.RESERVADA))
-    reservas = reservas_de(b, entorno)
+    pantalla = Pantalla(respaldo=b.notificar)
     assert b.params.reserva_vigilar_durante is True  # 0028
-    assert vigilar.gancho_reserva(reservas, b.objetivo, b.estado, b.params) is not None
-    apagado = replace(b.params, reserva_vigilar_durante=False)
-    assert vigilar.gancho_reserva(reservas, b.objetivo, b.estado, apagado) is None
-    # Sin gancho, la reserva va en línea, como antes de la 0028.
-    b.params = apagado
-    c = consulta(b, vigilar.gancho_reserva(reservas, b.objetivo, b.estado, apagado))
+    assert gancho(b, pantalla) is not None
+    b.params = replace(b.params, reserva_vigilar_durante=False)
+    assert gancho(b, pantalla) is None
+    # Sin gancho, la reserva va en línea y ocupa el turno, como antes de la 0028.
+    c = consulta(b, gancho(b, pantalla))
     assert c.reserva is not None and c.reserva.estado == reserva.RESERVADA and not c.reserva_en_curso
 
 
-# --- vigilar.Reservas -------------------------------------------------------------------
-
-
-def test_la_reserva_corre_en_su_hilo_con_su_conexion(conn: psycopg.Connection, entorno: str) -> None:
+def test_la_reserva_corre_en_el_hilo_que_la_llama_con_la_pantalla(conn: psycopg.Connection) -> None:
     b = Banco(conn, resultado_reserva(reserva.RESERVADA))
-    reservas = reservas_de(b, entorno)
-    vistas: list[str] = []
+    pantalla = Pantalla(respaldo=b.notificar)
+    vistas: list[tuple[str, Any]] = []
     original = b.sesion.reservar
 
     def reservar(*args: Any, **kwargs: Any) -> Any:
-        vistas.append(threading.current_thread().name)
+        vistas.append((threading.current_thread().name, pantalla.en_curso()))
         return original(*args, **kwargs)
 
     b.sesion.reservar = reservar  # type: ignore[method-assign]
-    c = consulta(b, vigilar.gancho_reserva(reservas, b.objetivo, b.estado, b.params))
-    assert c.reserva_en_curso
-    reservas.esperar(10)
-    assert reservas.en_curso() is None
-    assert vistas == ["reserva-b1"]
+    c = consulta(b, gancho(b, pantalla))
+    assert c.reserva_en_curso  # se la quedó la pantalla, y ya terminó
+    assert vistas == [(threading.current_thread().name, (b.objetivo.busqueda_id, "b1"))]
+    assert pantalla.en_curso() is None
     assert conn.execute("SELECT count(*) FROM cita_reservada").fetchone() == (1,)
     assert [a["titulo"] for a in b.avisos] == ["CITA RESERVADA · b1"]
     assert b.estado.sesion is None and b.sesion.cierres == 1
 
 
-def test_la_tarea_recibe_otra_conexion_y_se_cierra(conn: psycopg.Connection, entorno: str) -> None:
+def test_como_mucho_una_reserva_a_la_vez(conn: psycopg.Connection) -> None:
     b = Banco(conn, resultado_reserva(reserva.RESERVADA))
-    reservas = reservas_de(b, entorno)
-    recibidas: list[psycopg.Connection] = []
-    assert reservas.lanzar(b.objetivo, b.estado, lambda c, n: recibidas.append(c))
-    reservas.esperar(10)
-    [otra] = recibidas
-    assert otra is not conn and otra.closed
+    pantalla = Pantalla(respaldo=b.notificar)
+    suelta, dentro = threading.Event(), threading.Event()
 
+    def espera(_c: psycopg.Connection, _n: recorrido.Notificar) -> None:
+        dentro.set()
+        suelta.wait(10)
 
-def test_como_mucho_una_reserva_a_la_vez(conn: psycopg.Connection, entorno: str) -> None:
-    b = Banco(conn, resultado_reserva(reserva.RESERVADA))
-    reservas = reservas_de(b, entorno)
-    suelta = threading.Event()
-    assert reservas.lanzar(b.objetivo, b.estado, lambda c, n: suelta.wait(10))
-    assert reservas.en_curso() == (b.objetivo.busqueda_id, "b1")
-    assert reservas.lanzar(b.objetivo, recorrido.EstadoBusqueda(), lambda c, n: None) is False
+    hilo = threading.Thread(target=pantalla.reservar, args=(b.objetivo, b.estado, espera, conn, b.notificar))
+    hilo.start()
+    assert dentro.wait(10)
+    assert pantalla.en_curso() == (b.objetivo.busqueda_id, "b1")
+    assert pantalla.reservar(b.objetivo, recorrido.EstadoBusqueda(), lambda c, n: None, conn, b.notificar) is False
     suelta.set()
-    reservas.esperar(10)
-    assert reservas.en_curso() is None
-    assert reservas.lanzar(b.objetivo, b.estado, lambda c, n: None) is True
-    reservas.esperar(10)
+    hilo.join(10)
+    assert pantalla.en_curso() is None
+    assert pantalla.reservar(b.objetivo, b.estado, lambda c, n: None, conn, b.notificar) is True
 
 
 def test_un_fallo_de_la_tarea_deja_la_sesion_y_avisa_sin_datos_personales(
-    conn: psycopg.Connection, entorno: str, caplog: pytest.LogCaptureFixture
+    conn: psycopg.Connection, caplog: pytest.LogCaptureFixture
 ) -> None:
     b = Banco(conn, resultado_reserva(reserva.RESERVADA))
-    reservas = reservas_de(b, entorno)
+    pantalla = Pantalla(respaldo=b.notificar)
     b.estado.sesion = b.sesion
     b.estado.en_manos_de_persona = True
 
@@ -157,8 +147,8 @@ def test_un_fallo_de_la_tarea_deja_la_sesion_y_avisa_sin_datos_personales(
         raise RuntimeError(f"fallo con {NIE_FICTICIO} de {NOMBRE_FICTICIO}")
 
     caplog.set_level(logging.INFO)
-    assert reservas.lanzar(b.objetivo, b.estado, revienta)
-    reservas.esperar(10)
+    assert pantalla.reservar(b.objetivo, b.estado, revienta, conn, b.notificar) is True
+    assert pantalla.en_curso() is None
     [aviso] = b.avisos
     assert (aviso["titulo"], aviso["abrir"]) == ("HAY CITA · b1", True)
     assert "RuntimeError" in aviso["cuerpo"]

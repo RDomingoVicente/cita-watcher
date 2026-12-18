@@ -12,7 +12,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from cita_watcher import cli, recorrido, vigilar
+from cita_watcher import cli, recorrido
 from cita_watcher.datos import busquedas, parametros
 from cita_watcher.errores import ErrorUsuario
 from cita_watcher.icp import clasificador as cl
@@ -20,6 +20,7 @@ from cita_watcher.icp import reserva
 from cita_watcher.salida import Salida
 
 from .conftest import alta_titular
+from .coordinacion import coordinador
 from .test_reserva import Banco, SesionConReserva, capturas, resultado_reserva  # noqa: F401 (fixture autouse)
 
 
@@ -105,18 +106,19 @@ def test_tras_detectar_la_busqueda_sigue_vigilandose(conn: psycopg.Connection) -
             notificar=b.notificar,
         )
 
-    estados: dict[int, recorrido.EstadoBusqueda] = {}
     params = parametros.cargar(conn)
     ahora = datetime.now(UTC)
-    assert vigilar._ciclo(conn, params, estados, ejecutor, ahora, b.notificar)[1] is True
-    [(bid, estado)] = estados.items()
-    assert not estado.en_manos_de_persona and estado.en_manos_desde is None and estado.sesion is None
-    assert [a["titulo"] for a in b.avisos] == ["HAY CITA · b1 (solo aviso)"]
-    # Sigue planificada: espera su próxima consulta, no está «en manos de la persona».
-    espera, hecho, motivo = vigilar._ciclo(conn, params, estados, ejecutor, ahora, b.notificar)
-    assert hecho is False and llamadas == ["b1"]
-    assert motivo is not None and motivo.clave.split(":")[1] == str(bid)
-    assert motivo.texto.startswith("próxima consulta de b1")
+    with coordinador(conn, ejecutor, b.notificar) as c:
+        assert c.ciclo(params, ahora)[1] is True
+        c.asentar()
+        [(bid, t)] = c.trabajadores.items()
+        assert not t.resumen.en_manos_de_persona and not t.resumen.sesion_abierta and t.estado.sesion is None
+        assert [a["titulo"] for a in b.avisos] == ["HAY CITA · b1 (solo aviso)"]
+        # Sigue planificada: espera su próxima consulta, no está «en manos de la persona».
+        espera, hecho, motivo = c.ciclo(params, ahora)
+        assert hecho is False and llamadas == ["b1"] and bid not in c.en_manos_desde
+        assert motivo is not None and motivo.clave.split(":")[1] == str(bid)
+        assert motivo.texto.startswith("próxima consulta de b1")
 
 
 # --- busquedas.cambiar_accion y la CLI ---------------------------------------------------

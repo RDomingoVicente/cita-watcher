@@ -14,8 +14,9 @@
    `reserva.automatica` está activo: un titular a la vez y nunca si ya tiene cita. En el
    paso 3 (CAPTCHA) se avisa a la persona y la reserva la espera (relevo, 27/11/2026).
    Con `en_segundo_plano` (vigilar con reserva.vigilar_durante, 0028, fase 3a), lo que
-   sigue al HAY_CITA corre en otro hilo con su propia conexión y la consulta vuelve
-   enseguida; si ya hay otra reserva en curso, no se reserva y se avisa.
+   sigue al HAY_CITA se entrega al gancho: en vigilar (fase 3b), la `Pantalla`, que lo
+   corre en el hilo del trabajador mientras el coordinador sigue con las demás búsquedas;
+   si ya hay otra reserva en curso, no se reserva y se avisa.
    Búsqueda en modo `detectar` (0029, fase 3d): ante HAY_CITA nunca se reserva ni se deja
    la sesión a la persona; se avisa, se cierra el navegador y la búsqueda sigue vigilándose.
 7. Avisos por ntfy (avisos.py): HAY_CITA y reserva (tema de citas); en el tema de estado,
@@ -62,7 +63,7 @@ log = logging.getLogger(__name__)
 
 # avisos.enviar o un sustituto en los tests: (titulo, cuerpo, prioridad, canal, *, abrir, ofuscador).
 Notificar = Callable[..., bool]
-# Lo que sigue a un HAY_CITA, para otro hilo: recibe su conexión y su `notificar`.
+# Lo que sigue a un HAY_CITA, para el gancho: recibe la conexión y el `notificar` con que correr.
 TareaReserva = Callable[[psycopg.Connection, Notificar], Any]
 # Gancho de vigilar (fase 3a): True si se encarga de la tarea; False si ya hay otra reserva
 # en curso (la pantalla de Xvfb y el CAPTCHA son de una sola).
@@ -241,9 +242,9 @@ def ejecutar(
     """Una consulta. `dir_html` (probar): guarda todas las páginas ahí. `notificar`: por
     defecto avisos.enviar (sin NTFY_TEMA no envía nada).
 
-    `en_segundo_plano` (vigilar, fase 3a): tras HAY_CITA, la reserva y los avisos que la
-    siguen se le entregan como tarea y `ejecutar` vuelve enseguida. Desde ese momento el
-    `estado` es del hilo de la reserva: aquí ya no se toca."""
+    `en_segundo_plano` (vigilar, fases 3a y 3b): tras HAY_CITA, la reserva y los avisos que
+    la siguen se le entregan como tarea. Desde ese momento el `estado` es de la reserva:
+    aquí ya no se toca."""
     azar = azar or random.Random()
     notificar = notificar or avisos.enviar
     inicio = datetime.now(UTC)
