@@ -30,6 +30,15 @@ ICP recibe el doble de peticiones sin que ninguno lo sepa.
   catálogo (`herramientas/catalogo.sh`).
 - Para volver al HP, primero `docker compose stop watcher` en el NAS.
 
+Desde la etapa 4 (migración 0032) puede haber varios motores **en la misma base**, cada uno
+en un sitio con su IP (el del NAS se llama `NAS`). Ahí la regla la comprueba el propio
+motor: si otro motor vivo sale por su misma IP, no toca ICP. El HP no comparte base con el
+NAS, así que con él sigue valiendo lo de arriba.
+
+**`CITA_MOTOR` en el `.env`** (obligatorio desde la versión con la 0032): el nombre de este
+motor, `CITA_MOTOR=NAS` en el NAS. Sin él, `vigilar` no arranca y `./cita salud` dice
+«falta CITA_MOTOR». Añadirlo **antes** de `./actualizar` a esa versión.
+
 ## ACL de DSM: quitarlas en los directorios de los contenedores
 
 `/volume1/docker` tiene ACL de DSM que heredan los directorios nuevos (el `+` en `ls -l`):

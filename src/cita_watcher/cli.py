@@ -17,7 +17,7 @@ from pathlib import Path
 
 import psycopg
 
-from cita_watcher import avisos, breaker, config, db, logs, perfiles, recorrido, salud, vigilar
+from cita_watcher import avisos, breaker, config, db, logs, motores, perfiles, recorrido, salud, vigilar
 from cita_watcher.datos import busquedas, catalogo, horarios, parametros, titulares
 from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos import reconocimientos
@@ -112,8 +112,49 @@ def orden_titular_baja(args: argparse.Namespace) -> int:
 
 def orden_busqueda_alta(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
-        busquedas.alta(conn, args.nombre, args.perfil, args.titular, accion=args.accion)
+        busquedas.alta(conn, args.nombre, args.perfil, args.titular, accion=args.accion, motor=args.motor)
     print(f"búsqueda {args.nombre} creada (inactiva). Siguiente paso: busqueda horario {args.nombre} ...")
+    return 0
+
+
+def orden_busqueda_motor(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        cambiada = busquedas.cambiar_motor(conn, args.nombre, args.motor)
+    print(f"{args.nombre}: la vigila el motor {args.motor.upper()}" + ("" if cambiada else " (sin cambios)"))
+    return 0
+
+
+def orden_motor_alta(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        nombre = motores.alta(conn, args.nombre, args.sitio, args.asn)
+    print(f"motor {nombre} dado de alta. En su .env: CITA_MOTOR={nombre}")
+    return 0
+
+
+def orden_motor_listar(_: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        filas = motores.listar(conn)
+    print(_tabla(
+        ["motor", "sitio", "versión", "latido", "IP de salida", "ASN", "búsquedas activas"],
+        [(m.nombre, m.sitio, m.version, local(m.latido) if m.latido else None, m.ip_salida,
+          m.asn, m.busquedas) for m in filas],
+    ))
+    return 0
+
+
+def orden_motor_ver(args: argparse.Namespace) -> int:
+    with _conectar_al_dia() as conn:
+        m = motores.ver(conn, args.nombre)
+        hasta = breaker.abierto_hasta(conn, m.nombre)
+    print(f"motor:          {m.nombre}")
+    print(f"sitio:          {m.sitio or '—'}")
+    print(f"ASN esperado:   {m.asn_esperado or 'el de asn.esperado'}")
+    print(f"alta:           {local(m.alta)}")
+    print(f"arranque:       {local(m.arranque) if m.arranque else '—'} (versión {m.version or '—'})")
+    print(f"latido:         {local(m.latido) if m.latido else '—'}")
+    print(f"salida:         {m.ip_salida or '—'} AS{m.asn or '—'} ({local(m.salida_vista) if m.salida_vista else 'sin ver'})")
+    print(f"búsquedas:      {m.busquedas} activa(s)")
+    print(f"breaker:        {'abierto hasta ' + local(hasta) if hasta else 'cerrado'}")
     return 0
 
 
@@ -132,7 +173,8 @@ def orden_busqueda_listar(args: argparse.Namespace) -> int:
         return 0
     print(
         _tabla(
-            ["nombre", "perfil", "titular", "activa", "acción", "horario vigente", "programado desde", "última consulta"],
+            ["nombre", "perfil", "titular", "activa", "acción", "motor", "horario vigente", "programado desde",
+             "última consulta"],
             [
                 (
                     f.nombre,
@@ -140,6 +182,7 @@ def orden_busqueda_listar(args: argparse.Namespace) -> int:
                     f.titular or "(baja)",
                     "sí" if f.activa else "no",
                     f.accion,
+                    f.motor,
                     f.vigente.describir() if f.vigente else None,
                     local(f.programado_desde) if f.programado_desde else None,
                     local(f.ultima_consulta) if f.ultima_consulta else None,
@@ -229,7 +272,7 @@ def orden_probar(args: argparse.Namespace) -> int:
         if not encontrados:
             raise ErrorUsuario(f"no existe la búsqueda {args.busqueda}")
         params = parametros.cargar(conn)
-        hasta_breaker = breaker.abierto_hasta(conn)
+        hasta_breaker = breaker.abierto_hasta(conn, config.motor())
         if hasta_breaker is not None:
             raise ErrorUsuario(f"breaker abierto hasta {local(hasta_breaker)}: no se toca ICP")
         estado = recorrido.EstadoBusqueda()
@@ -472,10 +515,10 @@ def orden_perfil_reconocer(args: argparse.Namespace) -> int:
         raise ErrorUsuario("o un perfil o --provincia, no los dos")
     with _conectar_al_dia() as conn:
         if args.provincia:
-            ids = reconocimientos.pedir_provincia(conn, args.provincia, "cli")
+            ids = reconocimientos.pedir_provincia(conn, args.provincia, "cli", motor=args.motor)
             print(f"{args.provincia}: {len(ids)} reconocimiento(s) en cola: {', '.join(ids)}")
         elif args.perfil:
-            reconocimientos.pedir(conn, args.perfil, "cli")
+            reconocimientos.pedir(conn, args.perfil, "cli", motor=args.motor)
             print(f"perfil {args.perfil}: reconocimiento en cola; lo atiende vigilar (perfil reconocimientos)")
         else:
             raise ErrorUsuario("indica un perfil o --provincia")
@@ -493,8 +536,8 @@ def orden_perfil_reconocimientos(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
         filas = reconocimientos.listar(conn, args.perfil, limite=args.n)
     print(_tabla(
-        ["id", "perfil", "pedido", "origen", "estado", "terminado", "paso", "detalle"],
-        [(r.id, r.perfil_id, local(r.pedido), r.origen, r.estado, local(r.terminado) if r.terminado else None,
+        ["id", "perfil", "motor", "pedido", "origen", "estado", "terminado", "paso", "detalle"],
+        [(r.id, r.perfil_id, r.motor, local(r.pedido), r.origen, r.estado, local(r.terminado) if r.terminado else None,
           r.paso, "; ".join(r.diferencias) or r.mensaje) for r in filas],
     ))
     return 0
@@ -563,7 +606,13 @@ def construir_parser() -> argparse.ArgumentParser:
     alta.add_argument("--titular", required=True, metavar="ALIAS")
     alta.add_argument("--accion", choices=busquedas.ACCIONES, default=busquedas.RESERVAR,
                       help="ante una cita: reservar (por defecto) o detectar (solo avisa)")
+    alta.add_argument("--motor", help="el motor que la vigila (por defecto NAS)")
     alta.set_defaults(func=orden_busqueda_alta)
+
+    bm = bus.add_parser("motor", help="la asigna a otro motor (solo a mano; nunca cambia sola)")
+    bm.add_argument("nombre")
+    bm.add_argument("motor")
+    bm.set_defaults(func=orden_busqueda_motor)
 
     acc = bus.add_parser("accion", help="qué hace ante una cita: reservar o detectar (solo avisa)")
     acc.add_argument("nombre")
@@ -653,6 +702,7 @@ def construir_parser() -> argparse.ArgumentParser:
     pr = per.add_parser("reconocer", help="pone en cola el reconocimiento (lo atiende vigilar, hasta acEntrada)")
     pr.add_argument("perfil", nargs="?")
     pr.add_argument("--provincia", help="todos los sin reconocer de esta provincia (no van con un perfil)")
+    pr.add_argument("--motor", help="el motor que lo atiende (por defecto NAS)")
     pr.set_defaults(func=orden_perfil_reconocer)
     pc = per.add_parser("cancelar", help="cancela el reconocimiento en cola del perfil")
     pc.add_argument("perfil")
@@ -661,6 +711,19 @@ def construir_parser() -> argparse.ArgumentParser:
     prs.add_argument("perfil", nargs="?")
     prs.add_argument("-n", type=int, default=20, help="cuántas (20)")
     prs.set_defaults(func=orden_perfil_reconocimientos)
+
+    mot = sub.add_parser("motor", help="motores (cada uno, un sitio con su IP de salida)").add_subparsers(
+        dest="sub", required=True, metavar="<acción>"
+    )
+    ma = mot.add_parser("alta", help="da de alta un motor (su nombre va en CITA_MOTOR de su .env)")
+    ma.add_argument("nombre", help="mayúsculas, cifras y guiones: TPV-BAR-RESTAURANTE")
+    ma.add_argument("--sitio", help="dónde está")
+    ma.add_argument("--asn", type=int, help="ASN esperado de su salida (por defecto, el de asn.esperado)")
+    ma.set_defaults(func=orden_motor_alta)
+    mot.add_parser("listar", help="motores, latido, salida y búsquedas activas").set_defaults(func=orden_motor_listar)
+    mv = mot.add_parser("ver")
+    mv.add_argument("nombre")
+    mv.set_defaults(func=orden_motor_ver)
     return p
 
 

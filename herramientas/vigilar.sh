@@ -40,6 +40,7 @@ contenedor() {
     docker run --rm "${tty[@]}" "${pub[@]}" --network cita-prueba --security-opt label=disable \
       -e PGHOST=$BD -e PGUSER=postgres -e PGPASSWORD=prueba -e PGDATABASE=cita \
       -e CITA_CLAVE_DATOS -e HOME=/tmp -e PYTHONPATH=/app/src \
+      -e CITA_MOTOR="${CITA_MOTOR:-NAS}" \
       -e NTFY_URL -e NTFY_TEMA -e NTFY_TOKEN -e NOVNC_URL -e VNC_PASSWORD \
       -e CITA_PANTALLA="${CITA_PANTALLA:-1920x1080}" \
       -e CITA_CITAS_DIR=/out/citas -e CITA_CAPTURAS_DIR=/out/capturas \

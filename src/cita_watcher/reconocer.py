@@ -32,7 +32,7 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import avisos, breaker, problemas
+from cita_watcher import avisos, breaker, config, motores, problemas
 from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos import reconocimientos as rec
 from cita_watcher.datos.parametros import Parametros
@@ -89,10 +89,13 @@ def atender(
     crear_sesion: CrearSesion | None = None,
     comprobar: Callable[[int], Salida] = comprobar_salida,
     notificar: Notificar = avisos.enviar,
+    motor: str | None = None,
 ) -> str:
     """Atiende una petición pendiente. Devuelve el estado en que queda (o «pendiente» si
-    no le tocaba: entonces sube IntervaloNoCumplido)."""
+    no le tocaba: entonces sube IntervaloNoCumplido). Turno, breaker, salida y WAF, los
+    del motor (0032; sin él, CITA_MOTOR)."""
     pid = peticion.perfil_id
+    motor = motor if motor is not None else config.motor()
 
     def fallo(mensaje: str, *, paso: str | None = None, estado_icp: str | None = None,
               html_ref: str | None = None, avisar: bool = True) -> str:
@@ -123,12 +126,12 @@ def atender(
 
     # 2. Salida (antes del turno: si falla, no se gasta).
     try:
-        salida = comprobar(params.asn_esperado)
+        salida = motores.comprobar_salida(conn, motor, comprobar, params.asn_esperado)
     except PreviaFallida as exc:
         return fallo(f"salida no verificada ({exc}); no se tocó ICP")
 
     # 3. Turno: IntervaloNoCumplido sube a vigilar y la petición sigue pendiente.
-    permiso = intervalo.reservar(conn, "reconocer", sesion_nueva=True)
+    permiso = intervalo.reservar(conn, "reconocer", sesion_nueva=True, motor=motor)
     if not rec.empezar(conn, peticion.id):  # cancelada entre medias
         intervalo.terminar(conn, permiso)
         log.info("reconocimiento de %s cancelado antes de abrir el navegador", pid)
@@ -151,7 +154,7 @@ def atender(
         r = sesion.consultar(permiso, HASTA)
     except Exception as exc:  # noqa: BLE001 (fallo no previsto del navegador)
         primera = (str(exc).strip().splitlines() or [""])[0][:300]
-        hasta_b = breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s)
+        hasta_b = breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s, motor=motor)
         return fallo(f"error inesperado del navegador ({type(exc).__name__}: {primera}); "
                      f"pausa hasta {local(hasta_b)}", estado_icp=cl.DESCONOCIDO)
     finally:
@@ -168,15 +171,16 @@ def atender(
     if r.estado == cl.WAF_RECHAZO:
         hasta_b = breaker.abrir(
             conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s,
-            memoria_s=params.breaker_memoria_s,
+            memoria_s=params.breaker_memoria_s, motor=motor,
         )
         # El mismo problema que en vigilar (deduplicado): una consulta con éxito lo cierra.
         texto = f"WAF_RECHAZO al reconocer {pid}. Sin consultas hasta {local(hasta_b)}."
         try:
             activo = problemas.activar(conn, problemas.WAF, params.avisos_recordatorio_s,
-                                       {"reconocimiento": pid, "support_id": r.support_id})
+                                       {"reconocimiento": pid, "support_id": r.support_id}, motor=motor)
             if activo.accion != problemas.NADA:
-                titulo = "ICP bloqueado" + (" (sigue)" if activo.accion == problemas.RECORDAR else "")
+                titulo = ("ICP bloqueado" + motores.etiqueta(conn, motor)
+                          + (" (sigue)" if activo.accion == problemas.RECORDAR else ""))
                 if _avisar(notificar, titulo, texto, 4):
                     problemas.avisado(conn, activo.id)
         except psycopg.Error as exc:
@@ -184,7 +188,7 @@ def atender(
         return fallo(f"WAF_RECHAZO en {r.paso_alcanzado or 'index'}; breaker abierto hasta {local(hasta_b)}",
                      paso=r.paso_alcanzado, estado_icp=r.estado, html_ref=html_ref, avisar=False)
     if r.estado in (cl.CAPTCHA, cl.DESCONOCIDO):
-        hasta_b = breaker.abrir(conn, r.estado, params.breaker_desconocido_s)
+        hasta_b = breaker.abrir(conn, r.estado, params.breaker_desconocido_s, motor=motor)
         return fallo(f"{r.estado} en {r.paso_alcanzado}; pausa hasta {local(hasta_b)}",
                      paso=r.paso_alcanzado, estado_icp=r.estado, html_ref=html_ref)
     if r.estado is not None:

@@ -11,3 +11,4 @@ import pytest
 def _sin_ntfy(monkeypatch: pytest.MonkeyPatch) -> None:
     for variable in ("NTFY_URL", "NTFY_TEMA", "NTFY_TOKEN", "NOVNC_URL", "VNC_PASSWORD", "CITA_NOVNC_WEB"):
         monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("CITA_MOTOR", "NAS")  # 0032: el motor del NAS, el de la migración

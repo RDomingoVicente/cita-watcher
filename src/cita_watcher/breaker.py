@@ -11,6 +11,11 @@
 
 Las esperas (WAF_RECHAZO, CAPTCHA/DESCONOCIDO) salen de la tabla `parametro`.
 ERROR_ICP no abre el breaker (decisión del 24/11/2026).
+
+Desde la 0032 (fase 4a) el breaker es **por motor** (`breaker_evento.motor`): un rechazo
+de F5 a la IP de un motor no para a los demás, y la escalada solo mira su historial. Sin
+`motor`, el de este proceso (CITA_MOTOR); `abierto_hasta` sin motor mira todos (el CMS,
+hasta la 4b).
 """
 
 from __future__ import annotations
@@ -19,6 +24,8 @@ import logging
 from datetime import datetime, timedelta
 
 import psycopg
+
+from cita_watcher import config
 
 log = logging.getLogger(__name__)
 
@@ -30,13 +37,17 @@ def abrir(
     factor: float = 1.0,
     maximo_s: float | None = None,
     memoria_s: float = 0.0,
+    motor: str | None = None,
 ) -> datetime:
-    """Abre (o reabre escalando) el breaker. Devuelve el instante hasta el que dura."""
+    """Abre (o reabre escalando) el breaker del motor. Devuelve el instante hasta el que dura."""
+    motor = motor if motor is not None else config.motor()
     with conn.transaction():
         conn.execute("LOCK TABLE breaker_evento IN SHARE ROW EXCLUSIVE MODE")
         ahora = conn.execute("SELECT clock_timestamp()").fetchone()[0]  # type: ignore[index]
         previo = conn.execute(
-            "SELECT id, causa, espera FROM breaker_evento WHERE cerrado IS NULL ORDER BY abierto DESC LIMIT 1"
+            "SELECT id, causa, espera FROM breaker_evento WHERE motor = %s AND cerrado IS NULL"
+            " ORDER BY abierto DESC LIMIT 1",
+            (motor,),
         ).fetchone()
         espera_s = espera_base_s
         escalado = False
@@ -50,10 +61,10 @@ def abrir(
             reciente = conn.execute(
                 """
                 SELECT espera FROM breaker_evento
-                WHERE causa = %s AND abierto > %s - make_interval(secs => %s)
+                WHERE motor = %s AND causa = %s AND abierto > %s - make_interval(secs => %s)
                 ORDER BY abierto DESC LIMIT 1
                 """,
-                (causa, ahora, memoria_s),
+                (motor, causa, ahora, memoria_s),
             ).fetchone()
             if reciente is not None:
                 espera_s = reciente[0].total_seconds() * factor
@@ -61,37 +72,42 @@ def abrir(
             espera_s = min(espera_s, maximo_s)
         espera = timedelta(seconds=espera_s)
         conn.execute(
-            "INSERT INTO breaker_evento (abierto, causa, espera) VALUES (%s, %s, %s)", (ahora, causa, espera)
+            "INSERT INTO breaker_evento (abierto, causa, espera, motor) VALUES (%s, %s, %s, %s)",
+            (ahora, causa, espera, motor),
         )
     hasta = ahora + espera
-    log.warning("breaker abierto por %s durante %s (hasta %s)", causa, espera, hasta.isoformat(timespec="seconds"))
+    log.warning("breaker abierto por %s durante %s (hasta %s, motor %s)", causa, espera,
+                hasta.isoformat(timespec="seconds"), motor)
     return hasta
 
 
-def cerrar(conn: psycopg.Connection, antes_de: datetime | None = None) -> bool:
-    """Cierra el breaker tras un éxito. True si había uno abierto.
+def cerrar(conn: psycopg.Connection, antes_de: datetime | None = None, motor: str | None = None) -> bool:
+    """Cierra el breaker del motor tras un éxito. True si había uno abierto.
 
     `antes_de` (0031, consultas solapadas): solo el abierto antes de que empezara la
     consulta con éxito; uno que abrió otra consulta mientras tanto sigue abierto."""
+    motor = motor if motor is not None else config.motor()
     fila = conn.execute(
         """
         UPDATE breaker_evento SET cerrado = clock_timestamp()
-        WHERE cerrado IS NULL AND (%s::timestamptz IS NULL OR abierto < %s) RETURNING id
+        WHERE motor = %s AND cerrado IS NULL AND (%s::timestamptz IS NULL OR abierto < %s) RETURNING id
         """,
-        (antes_de, antes_de),
+        (motor, antes_de, antes_de),
     ).fetchone()
     if fila:
         log.info("breaker cerrado tras una consulta con éxito")
     return fila is not None
 
 
-def abierto_hasta(conn: psycopg.Connection) -> datetime | None:
-    """Fin de la pausa vigente, o None si se puede tocar ICP."""
+def abierto_hasta(conn: psycopg.Connection, motor: str | None = None) -> datetime | None:
+    """Fin de la pausa vigente del motor, o None si puede tocar ICP. Sin `motor`, la de
+    cualquiera (lectura del CMS hasta la 4b): el motor siempre pasa el suyo."""
     fila = conn.execute(
         """
         SELECT abierto + espera FROM breaker_evento
-        WHERE cerrado IS NULL AND abierto + espera > clock_timestamp()
+        WHERE (%s::text IS NULL OR motor = %s) AND cerrado IS NULL AND abierto + espera > clock_timestamp()
         ORDER BY abierto DESC LIMIT 1
-        """
+        """,
+        (motor, motor),
     ).fetchone()
     return fila[0] if fila else None

@@ -42,6 +42,7 @@ contenedor() {
     docker run --rm "${tty[@]}" --network cita-prueba --security-opt label=disable \
       -e PGHOST=$BD -e PGUSER=postgres -e PGPASSWORD=prueba -e PGDATABASE=cita \
       -e CITA_CLAVE_DATOS -e ASN_ESPERADO -e HOME=/tmp -e PYTHONPATH=/app/src \
+      -e CITA_MOTOR="${CITA_MOTOR:-NAS}" \
       -e CITA_RECONOCIMIENTO_DIR=/out/reconocimiento \
       -v "$PWD/src:/app/src:ro" -v "$PWD/db:/app/db:ro" -v "$PWD/perfiles:/app/perfiles:ro" \
       -v "$PWD/herramientas:/app/herramientas" -v "$PWD/capturas-prueba:/out" \

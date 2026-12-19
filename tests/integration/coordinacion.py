@@ -40,12 +40,14 @@ def coordinador(
     *,
     reconocedor: vigilar.Reconocedor | None = None,
     pantalla: Pantalla | None = None,
+    motor: str | None = None,
 ) -> Iterator[vigilar.Coordinador]:
     """Coordinador con la conexión del test (los trabajadores abren la suya con PGDATABASE,
-    la base del test). Al salir, para a los trabajadores."""
+    la base del test). Al salir, para a los trabajadores. `motor`: por defecto, CITA_MOTOR
+    (NAS en los tests)."""
     c = vigilar.Coordinador(
         conn, ejecutor, notificar_de=lambda _c: notificar, reconocedor=reconocedor,
-        pantalla=pantalla or Pantalla(respaldo=notificar),
+        pantalla=pantalla or Pantalla(respaldo=notificar), motor=motor,
     )
     try:
         yield c

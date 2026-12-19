@@ -40,6 +40,12 @@
 - Parada (SIGTERM de supervisord): se pide `parar` a todos los trabajadores (cada uno
   cierra su sesión) y se les espera hasta `PARADA_S`. La sesión que está reservando no se
   corta: muere con el proceso.
+- Motores (0032, fase 4a): cada `vigilar` es un motor (`CITA_MOTOR`, dado de alta en la
+  tabla `motor`; si no, no arranca). Solo vigila las búsquedas y atiende los
+  reconocimientos asignados a él, y su suelo, sesión nueva, concurrencia y breaker son los
+  suyos (icp/intervalo.py, breaker.py). Registra su arranque y su versión y late en cada
+  vuelta del coordinador. Una búsqueda reasignada a otro motor se cierra aquí como una
+  pausa.
 """
 
 from __future__ import annotations
@@ -57,7 +63,7 @@ from typing import Any
 
 import psycopg
 
-from cita_watcher import avisos, breaker, db, logs, planificador, problemas, reconocer, recorrido
+from cita_watcher import __version__, avisos, breaker, config, db, logs, motores, planificador, problemas, reconocer, recorrido
 from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros, reconocimientos
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.icp import intervalo
@@ -95,9 +101,9 @@ def _hora(instante: datetime) -> str:
     return instante.astimezone(MADRID).strftime("%H:%M:%S")
 
 
-def describir_plan(conn: psycopg.Connection) -> str:
-    activas = [b for b in busquedas.listar(conn) if b.activa]
-    n = reconocimientos.en_cola(conn)
+def describir_plan(conn: psycopg.Connection, motor: str | None = None) -> str:
+    activas = [b for b in busquedas.listar(conn) if b.activa and (motor is None or b.motor == motor)]
+    n = reconocimientos.en_cola(conn, motor)
     cola = f"; {n} reconocimiento(s) en cola" if n else ""
     if not activas:
         return "ninguna búsqueda activa" + cola
@@ -152,8 +158,10 @@ class Coordinador:
         reconocedor: Reconocedor | None = None,
         pantalla: Pantalla | None = None,
         conectar: Callable[[], psycopg.Connection] = db.conectar,
+        motor: str | None = None,
     ) -> None:
         self.conn = conn
+        self.motor = motor if motor is not None else config.motor()  # 0032
         self.ejecutor = ejecutor
         self.notificar_de = notificar_de
         self.reconocedor = reconocedor
@@ -357,7 +365,8 @@ class Coordinador:
         una consulta o un reconocimiento, por qué se espera o None)."""
         self.atender()
         conn = self.conn
-        objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn)}
+        motores.latir(conn, self.motor)
+        objetivos = {o.busqueda_id: o for o in recorrido.objetivos(conn, motor=self.motor)}
         en_curso = self.pantalla.en_curso()
         reservando = en_curso[0] if en_curso else None
         self._supervisar(params, reservando)
@@ -407,7 +416,7 @@ class Coordinador:
                 self.trabajadores[bid] = Trabajador(bid, obj.nombre, self.resultados, self.conectar)
         self._parando = [t for t in self._parando if t.vivo()]
 
-        hasta = breaker.abierto_hasta(conn)
+        hasta = breaker.abierto_hasta(conn, self.motor)
         if hasta is not None:
             for bid, t in self.trabajadores.items():
                 if bid != reservando and not t.resumen.en_manos_de_persona:
@@ -433,9 +442,9 @@ class Coordinador:
         lleno = abiertos >= params.motor_navegadores_max and not cerrables
 
         # Las que tendrían que abrir navegador esperan al mínimo entre sesiones nuevas (0015).
-        ultima_nueva = intervalo.ultima_sesion_nueva(conn)
+        ultima_nueva = intervalo.ultima_sesion_nueva(conn, self.motor)
         no_antes = ultima_nueva + timedelta(seconds=params.sesion_nueva_min_s) if ultima_nueva else None
-        ultima_global = conn.execute("SELECT max(inicio) FROM icp_recorrido").fetchone()[0]  # type: ignore[index]
+        ultima_global = intervalo.ultimo_inicio(conn, self.motor)
         if ocupados:  # lo mandado quizá aún no está en icp_recorrido
             ultima_global = _max(ultima_global, self._ultimo_envio)
             ultima_nueva = _max(ultima_nueva, self._ultima_nueva_envio)
@@ -451,7 +460,7 @@ class Coordinador:
             and not any(r.en_manos_de_persona for r in resumenes.values())
             and (self.reconocer is None or self.reconocer.ocupado is None)
         ):
-            pendiente = reconocimientos.siguiente(conn)
+            pendiente = reconocimientos.siguiente(conn, self.motor)
         cuando_rec = None
         if pendiente is not None:
             suelo = ultima_global + timedelta(seconds=params.intervalo_minimo_s) if ultima_global else ahora
@@ -595,19 +604,23 @@ def ejecutar(
     pantalla: Pantalla | None = None,
     conectar: Callable[[], psycopg.Connection] = db.conectar,
     parar: threading.Event | None = None,
+    motor_icp: str | None = None,
 ) -> None:
     """Bucle de vigilancia. `max_avisos`, `max_consultas`, `ejecutor`, `reconocedor`,
     `pantalla` y `parar`: solo para los tests (con un ejecutor falso no se toca ni la red ni
     ICP; sin `reconocedor`, con un ejecutor falso no se atienden reconocimientos). Desde el
-    hilo principal, SIGTERM pide la parada."""
+    hilo principal, SIGTERM pide la parada. `motor_icp`: el nombre del motor (por defecto,
+    CITA_MOTOR); tiene que estar dado de alta (0032)."""
     db.comprobar_migraciones(conn)
+    nombre = motor_icp if motor_icp is not None else config.motor()
+    motores.arrancar(conn, nombre, __version__)  # sin alta, ErrorConfiguracion: no arranca
     conn.execute(f"LISTEN {CANAL_BUSQUEDAS}")
-    reconocimientos.abandonar(conn)  # el que estaba en curso al pararse: fallo
-    intervalo.abandonar(conn)  # recorridos que quedaron en curso al pararse (0031)
+    reconocimientos.abandonar(conn, nombre)  # el que estaba en curso al pararse: fallo
+    intervalo.abandonar(conn, nombre)  # recorridos que quedaron en curso al pararse (0031)
     params = parametros.cargar(conn)
     logs.fijar_retencion(params.logs_retencion_dias)  # 0022; sin CITA_LOGS_DIR no hace nada
-    log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro")
-    log.info("plan inicial: %s", describir_plan(conn))
+    log.warning("vigilar: motor %s, consultas a ICP según las franjas de la tabla parametro", nombre)
+    log.info("plan inicial: %s", describir_plan(conn, nombre))
 
     # Cada trabajador avisa con el registro de su conexión (tabla aviso, 0021); los tests
     # pasan su `notificar`.
@@ -629,13 +642,13 @@ def ejecutar(
             n = notificar_de(c)
             return recorrido.ejecutar(
                 c, o, e, p, abrir_contexto=abrir, notificar=n,
-                en_segundo_plano=gancho_reserva(pantalla, o, e, p, c, n),
+                en_segundo_plano=gancho_reserva(pantalla, o, e, p, c, n), motor=nombre,
             )
 
         if reconocedor is None:
             def reconocedor(c: psycopg.Connection, r: reconocimientos.Reconocimiento, p: Parametros) -> Any:
                 with logs.en_busqueda(f"reconocer:{r.perfil_id}"):
-                    return reconocer.atender(c, r, p, abrir_contexto=abrir, notificar=notificar_de(c))
+                    return reconocer.atender(c, r, p, abrir_contexto=abrir, notificar=notificar_de(c), motor=nombre)
 
     parar = parar or threading.Event()
     previa = None
@@ -647,6 +660,7 @@ def ejecutar(
 
     coordinador = Coordinador(
         conn, ejecutor, notificar_de=notificar_de, reconocedor=reconocedor, pantalla=pantalla, conectar=conectar,
+        motor=nombre,
     )
     recibidos = hechas = 0
     ultimo_motivo: str | None = None
@@ -668,7 +682,7 @@ def ejecutar(
                 params = parametros.cargar(conn)
                 logs.fijar_retencion(params.logs_retencion_dias)
                 coordinador.avisado()
-                log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn))
+                log.info("aviso %s recibido; plan: %s", CANAL_BUSQUEDAS, describir_plan(conn, nombre))
         if parar.is_set():
             log.warning("vigilar: parada pedida; cierro las sesiones")
     finally:

@@ -8,6 +8,10 @@ problema (en la siguiente consulta), nunca en bucle.
 
 Claves: `salida`, `waf`, `pagina:<busqueda_id>`, `racha:<busqueda_id>` y, desde la 0030,
 `trabajador:<busqueda_id>` (fallo interno de su trabajador en vigilar; 0 = reconocimientos).
+
+Desde la 0032 (fase 4a) `salida` y `waf`, los que dependen de la IP, son **por motor**
+(`aviso_problema.motor`): el de cada motor se abre y se resuelve por separado. Sin
+`motor`, el de este proceso (CITA_MOTOR). Los de una búsqueda no llevan motor.
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from cita_watcher import config
+
 SALIDA = "salida"
 WAF = "waf"
 
@@ -26,6 +32,15 @@ WAF = "waf"
 NUEVO = "nuevo"          # avisar del problema (aún no se avisó)
 RECORDAR = "recordar"    # sigue activo y ha pasado el plazo del recordatorio
 NADA = "nada"
+
+
+POR_MOTOR = (SALIDA, WAF)  # 0032
+
+
+def _motor_de(clave: str, motor: str | None) -> str | None:
+    if clave not in POR_MOTOR:
+        return None
+    return motor if motor is not None else config.motor()
 
 
 def pagina(busqueda_id: int) -> str:
@@ -54,26 +69,33 @@ class Resuelto:
 
 
 def activar(
-    conn: psycopg.Connection, clave: str, recordatorio_s: float, detalle: dict[str, Any] | None = None
+    conn: psycopg.Connection,
+    clave: str,
+    recordatorio_s: float,
+    detalle: dict[str, Any] | None = None,
+    *,
+    motor: str | None = None,
 ) -> Activo:
     """Abre el problema si no lo estaba y dice si hay que avisar. El detalle se actualiza
-    con el último visto."""
+    con el último visto. `salida` y `waf`: el del motor."""
+    m = _motor_de(clave, motor)
     with conn.transaction():
         conn.execute(
             """
-            INSERT INTO aviso_problema (clave, detalle) VALUES (%s, %s)
-            ON CONFLICT (clave) WHERE resuelto IS NULL DO UPDATE SET detalle = EXCLUDED.detalle
+            INSERT INTO aviso_problema (clave, detalle, motor) VALUES (%s, %s, %s)
+            ON CONFLICT (clave, (coalesce(motor, ''))) WHERE resuelto IS NULL
+            DO UPDATE SET detalle = EXCLUDED.detalle
             """,
-            (clave, Jsonb(detalle or {})),
+            (clave, Jsonb(detalle or {}), m),
         )
         fila = conn.execute(
             """
             SELECT id, notificado IS NULL,
                    ultimo_aviso <= clock_timestamp() - make_interval(secs => %s)
-            FROM aviso_problema WHERE clave = %s AND resuelto IS NULL
+            FROM aviso_problema WHERE clave = %s AND motor IS NOT DISTINCT FROM %s AND resuelto IS NULL
             FOR UPDATE
             """,
-            (recordatorio_s, clave),
+            (recordatorio_s, clave, m),
         ).fetchone()
     assert fila is not None
     pid, sin_avisar, toca_recordar = fila
@@ -95,18 +117,23 @@ def avisado(conn: psycopg.Connection, problema_id: int) -> None:
     )
 
 
-def resolver(conn: psycopg.Connection, *claves: str, antes_de: datetime | None = None) -> list[Resuelto]:
+def resolver(
+    conn: psycopg.Connection, *claves: str, antes_de: datetime | None = None, motor: str | None = None
+) -> list[Resuelto]:
     """Cierra los problemas abiertos de esas claves. Devuelve los que lo estaban.
+    `salida` y `waf`: solo los del motor (0032).
 
     `antes_de`: solo los abiertos antes (0031: una consulta que empezó antes de que otra
     abriera el problema no lo resuelve)."""
+    m = motor if motor is not None else (config.motor() if any(c in POR_MOTOR for c in claves) else None)
     filas = conn.execute(
         """
         UPDATE aviso_problema SET resuelto = clock_timestamp()
         WHERE resuelto IS NULL AND clave = ANY(%s) AND (%s::timestamptz IS NULL OR desde < %s)
+          AND (motor IS NULL OR motor = %s)
         RETURNING clave, desde, notificado IS NOT NULL
         """,
-        (list(claves), antes_de, antes_de),
+        (list(claves), antes_de, antes_de, m),
     ).fetchall()
     return [Resuelto(*f) for f in sorted(filas, key=lambda f: claves.index(f[0]))]
 

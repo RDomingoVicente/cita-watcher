@@ -26,7 +26,7 @@ Primera búsqueda: provincia **Burgos**, oficina **Cualquier oficina**, trámite
 | **Relevo humano en el CAPTCHA del paso 3** (decisión del usuario, 27/11/2026) | La prueba real del 25/11 mostró un CAPTCHA de imagen en `acOfertarCita`. El watcher no lo resuelve nunca: marca el primer hueco, avisa por ntfy (prioridad 5, botón a la página del móvil `captcha.html`) y espera `reserva.espera_persona_s` (5 min desde la migración 0007) sin tocar el CAPTCHA; la persona lo escribe y el watcher pulsa «Siguiente» y «Sí»; el watcher sigue con los pasos 4 y 5. |
 | PoC: ntfy.sh y noVNC en el HP por Tailscale (27/11/2026) | Para probar el relevo antes del NAS. Tema secreto y aleatorio (`NTFY_TEMA`); los avisos no llevan datos personales. noVNC publicado solo en la IP de Tailscale del HP, con contraseña. En el NAS, ntfy propio (fila siguiente). |
 | ntfy autoalojado en el NAS, por el tailnet | Gratuito, sin terceros; en Android, prioridad 5 insistente salta el «No molestar». |
-| **Un solo motor a la vez** (30/11/2026) | El suelo entre consultas se cuenta en la base de cada motor y el HP y el NAS salen por la misma IP: con los dos activos, ICP recibe el doble de peticiones. Antes de vigilar en el NAS se para el HP (`herramientas/vigilar.sh parar`); el crawler del catálogo, igual. |
+| **Un solo motor a la vez** (30/11/2026) | El suelo entre consultas se cuenta en la base de cada motor y el HP y el NAS salen por la misma IP: con los dos activos, ICP recibe el doble de peticiones. Antes de vigilar en el NAS se para el HP (`herramientas/vigilar.sh parar`); el crawler del catálogo, igual. Desde la 0032 (etapa 4), varios motores en la misma base, uno por IP: lo comprueba el motor (ver «Motores»). |
 | **Avisos de estado deduplicados** (30/11/2026, migración 0009) | Un aviso al aparecer un problema (salida, WAF, página inesperada, racha de errores), otro al resolverse y un recordatorio al día si sigue (`aviso_problema`, `problemas.py`). Sin ruido en el móvil cuando el breaker escala. |
 | **Registro de avisos ntfy** (05/12/2026, migración 0021) | Cada intento de aviso de `vigilar` y `probar` queda en la tabla `aviso` (canal, prioridad, título, entregado y tipo de error; nunca el cuerpo; si el título lleva datos personales, «(retenido)»). Se escribe en un savepoint y un fallo no para nada. El CMS lo enseña en Actividad y un aviso no entregado en 24 h pide atención. |
 | **Logs del motor en JSON** (07/12/2026, migración 0022) | Además de stderr, un fichero por día de Madrid en `logs/` (`CITA_LOGS_DIR`), sin datos personales, que el CMS lee en solo lectura (pestaña Logs, en directo por SSE). Retención `logs.retencion_dias` = 30 (decisión del usuario, 04/12/2026); la aplica `vigilar`. Los logs del CMS no se guardan ahí. |
@@ -329,6 +329,19 @@ Visto desde ICP no cambia nada: las mismas consultas, una a una.
   consultas a la vez, la que acaba bien no borra el breaker que acaba de abrir la otra.
 - El coordinador manda órdenes mientras haya plaza, una por vuelta; el suelo de
   `intervalo.minimo_s` y `sesion.nueva_min_s` siguen separando los inicios.
+
+**Motores** (etapa 4, fase 4a, 19/12/2026, migración 0032): cada motor es un sitio con su IP
+de salida, con su nombre en `CITA_MOTOR` (obligatorio) y dado de alta en la tabla `motor`
+(`motor alta`; el del NAS es `NAS`).
+
+- Cada búsqueda y cada reconocimiento son de un motor (`NAS` por defecto); solo los
+  atiende su `vigilar`. Una búsqueda cambia de motor a mano (`busqueda motor`), nunca sola.
+- El suelo, la sesión nueva, la concurrencia, el breaker (y su escalada) y los problemas
+  de salida y WAF se cuentan por motor: un rechazo de F5 en un sitio no para a los demás.
+- Dos motores con la misma IP y latido reciente (3 min): no se toca ICP («Salida no
+  verificada»). Con más de un motor, los avisos de salida y WAF llevan su nombre.
+- `vigilar` registra arranque y versión y late en cada vuelta del coordinador
+  (`motor listar`).
 - **Sin verificar contra ICP real** con más de 1: cómo responde F5 a dos navegadores a la
   vez desde la misma IP. Con 1, nada cambia.
 

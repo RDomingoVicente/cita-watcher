@@ -25,6 +25,10 @@
    recordatorio al día si sigue. Sin datos personales; un fallo no para nada.
 
 Una consulta por llamada y sin reintentos: quien llama decide cuándo es la siguiente.
+
+Motores (0032, fase 4a): turno, breaker y los problemas de salida y WAF son los del motor
+(`motor`; sin él, CITA_MOTOR). La salida se comprueba con su ASN y, si otro motor vivo sale
+por la misma IP, PREVIA_FALLIDA (motores.comprobar_salida).
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from cita_watcher import avisos, breaker, config, problemas
+from cita_watcher import avisos, breaker, config, motores, problemas
 from cita_watcher.datos import busquedas, citas, consultas, titulares
 from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos.horarios import Horario
@@ -113,8 +117,9 @@ class Consulta:
 
 
 def objetivos(
-    conn: psycopg.Connection, nombre: str | None = None, solo_activas: bool = True
+    conn: psycopg.Connection, nombre: str | None = None, solo_activas: bool = True, *, motor: str | None = None
 ) -> list[Objetivo]:
+    """Búsquedas (activas, por defecto); con `motor` (0032), solo las asignadas a él."""
     filas = conn.execute(
         """
         SELECT b.id, b.nombre, b.perfil, t.alias,
@@ -123,9 +128,10 @@ def objetivos(
         LEFT JOIN titular t ON t.id = b.titular_id
         LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
         WHERE (NOT %(solo)s OR b.activa) AND (%(nombre)s::text IS NULL OR b.nombre = %(nombre)s)
+          AND (%(motor)s::text IS NULL OR b.motor = %(motor)s)
         ORDER BY b.nombre
         """,
-        {"solo": solo_activas, "nombre": nombre},
+        {"solo": solo_activas, "nombre": nombre, "motor": motor},
     ).fetchall()
     return [
         Objetivo(
@@ -238,6 +244,7 @@ def ejecutar(
     reloj: Callable[[], float] = time.monotonic,
     notificar: Notificar | None = None,
     en_segundo_plano: EnSegundoPlano | None = None,
+    motor: str | None = None,
 ) -> Consulta:
     """Una consulta. `dir_html` (probar): guarda todas las páginas ahí. `notificar`: por
     defecto avisos.enviar (sin NTFY_TEMA no envía nada).
@@ -247,6 +254,7 @@ def ejecutar(
     aquí ya no se toca."""
     azar = azar or random.Random()
     notificar = notificar or avisos.enviar
+    motor = motor if motor is not None else config.motor()
     inicio = datetime.now(UTC)
 
     # 1. Comprobación de salida (al abrir sesión y cada salida.revalidar_s).
@@ -258,7 +266,8 @@ def ejecutar(
         or reloj() - estado.salida_desde >= params.salida_revalidar_s
     ):
         try:
-            estado.salida, estado.salida_desde = comprobar(params.asn_esperado), reloj()
+            estado.salida = motores.comprobar_salida(conn, motor, comprobar, params.asn_esperado)
+            estado.salida_desde = reloj()
         except PreviaFallida as exc:
             cerrar(estado)
             cid = consultas.registrar(
@@ -269,12 +278,12 @@ def ejecutar(
             log.warning("%s: comprobación previa fallida (%s); no se toca ICP", objetivo.nombre, exc)
             _problema(
                 conn, notificar, estado, params, cid, problemas.SALIDA, "Salida no verificada",
-                f"{exc}. No se consulta ICP hasta verificarla.", 4, {"motivo": str(exc)},
+                f"{exc}. No se consulta ICP hasta verificarla.", 4, {"motivo": str(exc)}, motor=motor,
             )
             return Consulta(cl.PREVIA_FALLIDA, cid, None)
         verificada = estado.salida
         _resueltos(
-            conn, notificar, estado, problemas.SALIDA,
+            conn, notificar, estado, problemas.SALIDA, motor=motor,
             cuerpo=lambda desde: f"IP {verificada.ip}, AS{verificada.asn} (fallaba desde {local(desde)}).",
         )
 
@@ -307,7 +316,7 @@ def ejecutar(
     # 3. Turno (suelo global y, si se abre navegador, mínimo entre sesiones nuevas, 0015).
     # Si no toca, sube IntervaloNoCumplido sin tocar ICP.
     nueva = not getattr(estado.sesion, "abierta", False)
-    permiso = intervalo.reservar(conn, origen, objetivo.busqueda_id, sesion_nueva=nueva)
+    permiso = intervalo.reservar(conn, origen, objetivo.busqueda_id, sesion_nueva=nueva, motor=motor)
 
     # 4. Consulta. Al acabar (bien o mal) deja libre su plaza (0031), antes de la reserva.
     try:
@@ -326,7 +335,7 @@ def ejecutar(
             estado=cl.DESCONOCIDO, inicio=inicio, fin=datetime.now(UTC),
             detalle={"motivo": "error inesperado", "error": type(exc).__name__, "mensaje_error": texto},
         )
-        hasta_b = breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s)
+        hasta_b = breaker.abrir(conn, cl.DESCONOCIDO, params.breaker_desconocido_s, motor=motor)
         estado.u = azar.random()
         log.error("%s: error inesperado en la consulta (%s: %s)", objetivo.nombre, type(exc).__name__, texto)
         _problema(
@@ -369,7 +378,7 @@ def ejecutar(
     if r.estado in (cl.SIN_CITA, cl.HAY_CITA):
         # Solo un breaker anterior a esta consulta: con consultas solapadas (0031), otra
         # pudo abrirlo mientras esta seguía en curso.
-        breaker.cerrar(conn, antes_de=permiso.inicio)
+        breaker.cerrar(conn, antes_de=permiso.inicio, motor=motor)
         if version is not None:  # llegó a acCitar con esta versión del perfil
             datos_perfiles.subir_verificacion(conn, version, "accitar")
     diferida = False
@@ -394,16 +403,16 @@ def ejecutar(
         if r.estado == cl.WAF_RECHAZO:
             hasta_b = breaker.abrir(
                 conn, cl.WAF_RECHAZO, params.breaker_espera_s, params.breaker_factor, params.breaker_max_s,
-                memoria_s=params.breaker_memoria_s,
+                memoria_s=params.breaker_memoria_s, motor=motor,
             )
             # Una reapertura escalada del breaker no vuelve a avisar (decisión del 30/11/2026).
             _problema(
                 conn, notificar, estado, params, cid, problemas.WAF, "ICP bloqueado",
                 f"WAF_RECHAZO en {objetivo.nombre}. Sin consultas hasta {local(hasta_b)}.", 4,
-                {"busqueda": objetivo.nombre, "support_id": r.support_id},
+                {"busqueda": objetivo.nombre, "support_id": r.support_id}, motor=motor,
             )
         elif r.estado in (cl.CAPTCHA, cl.DESCONOCIDO):
-            hasta_b = breaker.abrir(conn, r.estado, params.breaker_desconocido_s)
+            hasta_b = breaker.abrir(conn, r.estado, params.breaker_desconocido_s, motor=motor)
             _problema(
                 conn, notificar, estado, params, cid, problemas.pagina(objetivo.busqueda_id),
                 f"Página inesperada · {objetivo.nombre}",
@@ -426,7 +435,7 @@ def ejecutar(
         if r.estado in (cl.SIN_CITA, cl.HAY_CITA):  # después de la reserva: no la retrasa
             _resueltos(
                 c, n, estado, problemas.WAF, problemas.pagina(objetivo.busqueda_id),
-                problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre, antes_de=permiso.inicio,
+                problemas.racha(objetivo.busqueda_id), nombre=objetivo.nombre, antes_de=permiso.inicio, motor=motor,
                 cuerpo=lambda desde: f"{objetivo.nombre}: {r.estado} (problema desde {local(desde)}).",
             )
 
@@ -740,16 +749,21 @@ def _problema(
     cuerpo: str,
     prioridad: int,
     detalle: dict[str, Any],
+    *,
+    motor: str | None = None,
 ) -> bool:
     """Problema activo (deduplicado, problemas.py): avisa si es nuevo o toca recordarlo.
-    True si se envió un aviso. Un envío fallido queda en `consulta.detalle`."""
+    True si se envió un aviso. Un envío fallido queda en `consulta.detalle`. Los de salida
+    y WAF son del motor (0032) y, con más de un motor, el título lleva su nombre."""
     try:
-        activo = problemas.activar(conn, clave, params.avisos_recordatorio_s, detalle)
+        activo = problemas.activar(conn, clave, params.avisos_recordatorio_s, detalle, motor=motor)
     except psycopg.Error as exc:  # la deduplicación no puede parar la vigilancia
         log.error("no se pudo registrar el problema %s: %s", clave, type(exc).__name__)
         return False
     if activo.accion == problemas.NADA:
         return False
+    if clave in problemas.POR_MOTOR:
+        titulo += motores.etiqueta(conn, motor if motor is not None else config.motor())
     if activo.accion == problemas.RECORDAR:
         titulo = f"{titulo} (sigue)"
     if _notificar(notificar, estado, titulo, cuerpo, prioridad, avisos.ESTADO):
@@ -770,11 +784,12 @@ def _resueltos(
     cuerpo: Callable[[datetime], str],
     nombre: str | None = None,
     antes_de: datetime | None = None,
+    motor: str | None = None,
 ) -> None:
-    """Cierra los problemas de esas claves (abiertos antes de `antes_de`, si se da) y avisa
-    de los que se habían avisado."""
+    """Cierra los problemas de esas claves (abiertos antes de `antes_de`, si se da; los de
+    salida y WAF, solo los del motor) y avisa de los que se habían avisado."""
     try:
-        resueltos = problemas.resolver(conn, *claves, antes_de=antes_de)
+        resueltos = problemas.resolver(conn, *claves, antes_de=antes_de, motor=motor)
     except psycopg.Error as exc:
         log.error("no se pudieron cerrar los problemas %s: %s", claves, type(exc).__name__)
         return
@@ -784,4 +799,6 @@ def _resueltos(
             titulo = TITULO_RESUELTO[p.clave.split(":")[0]]
             if ":" in p.clave and nombre:
                 titulo = f"{titulo} · {nombre}"
+            elif p.clave in problemas.POR_MOTOR:
+                titulo += motores.etiqueta(conn, motor if motor is not None else config.motor())
             _notificar(notificar, estado, titulo, cuerpo(p.desde), 2, avisos.ESTADO)

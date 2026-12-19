@@ -5,6 +5,9 @@ un perfil con versión vigente que no esté «sin reconocer» (0025). Cada activ
 
 Cada búsqueda tiene su acción ante un HAY_CITA (0029, fase 3d): `reservar` (por defecto) o
 `detectar` (solo avisa; nunca reserva ni deja la sesión a la persona). Cada cambio, también.
+
+Cada búsqueda la vigila un solo motor (0032, fase 4a): `busqueda.motor`, NAS por defecto.
+Solo la cambia una persona (`cambiar_motor`), nunca el motor por un rechazo de F5.
 """
 
 from __future__ import annotations
@@ -50,13 +53,27 @@ class FilaBusqueda:
     ultima_consulta: datetime | None
     anulada: datetime | None = None  # su cita se anuló (0019): no se activa hasta «pasar a pausada»
     accion: str = RESERVAR  # ante un HAY_CITA (0029)
+    motor: str = "NAS"  # quién la vigila (0032)
 
 
-def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str) -> None:
-    conn.execute(
-        "INSERT INTO busqueda_evento (busqueda_id, evento, origen) VALUES (%s, %s, %s)",
-        (busqueda_id, evento, origen),
-    )
+def _evento(conn: psycopg.Connection, busqueda_id: int, evento: str, origen: str, motor: str | None = None) -> None:
+    if motor is None:
+        conn.execute(
+            "INSERT INTO busqueda_evento (busqueda_id, evento, origen) VALUES (%s, %s, %s)",
+            (busqueda_id, evento, origen),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO busqueda_evento (busqueda_id, evento, origen, motor) VALUES (%s, %s, %s, %s)",
+            (busqueda_id, evento, origen, motor),
+        )
+
+
+def _motor_existente(conn: psycopg.Connection, motor: str) -> str:
+    valor = motor.strip().upper()
+    if not conn.execute("SELECT 1 FROM motor WHERE nombre = %s", (valor,)).fetchone():
+        raise ErrorUsuario(f"no existe el motor {valor} (motor listar)")
+    return valor
 
 
 def _validar_accion(accion: str) -> None:
@@ -65,8 +82,15 @@ def _validar_accion(accion: str) -> None:
 
 
 def alta(
-    conn: psycopg.Connection, nombre: str, perfil: str, alias: str, origen: str = "cli", accion: str = RESERVAR
+    conn: psycopg.Connection,
+    nombre: str,
+    perfil: str,
+    alias: str,
+    origen: str = "cli",
+    accion: str = RESERVAR,
+    motor: str | None = None,
 ) -> None:
+    """Da de alta una búsqueda inactiva. `motor`: quién la vigilará (por defecto NAS)."""
     if not PATRON_NOMBRE.match(nombre):
         raise ErrorUsuario("nombre de búsqueda no válido: minúsculas, cifras y guiones, hasta 40 caracteres")
     _validar_accion(accion)
@@ -82,9 +106,11 @@ def alta(
             raise ErrorUsuario("no se puede crear la búsqueda: " + "; ".join(faltan))
         if conn.execute("SELECT 1 FROM busqueda WHERE nombre = %s", (nombre,)).fetchone():
             raise ErrorUsuario(f"ya existe la búsqueda {nombre}")
+        elegido = _motor_existente(conn, motor) if motor is not None else None
         nueva = conn.execute(
-            "INSERT INTO busqueda (nombre, perfil, titular_id, accion) VALUES (%s, %s, %s, %s) RETURNING id",
-            (nombre, perfil, fila[0], accion),
+            "INSERT INTO busqueda (nombre, perfil, titular_id, accion, motor)"
+            " VALUES (%s, %s, %s, %s, coalesce(%s, 'NAS')) RETURNING id",
+            (nombre, perfil, fila[0], accion, elegido),
         ).fetchone()
         assert nueva is not None
         _evento(conn, nueva[0], "alta", origen)
@@ -108,6 +134,26 @@ def cambiar_accion(conn: psycopg.Connection, nombre: str, accion: str, origen: s
         _evento(conn, fila[0], f"modo_{accion}", origen)
         notificar_cambio(conn)
     log.info("búsqueda %s: ante una cita, %s", nombre, accion)
+    return True
+
+
+def cambiar_motor(conn: psycopg.Connection, nombre: str, motor: str, origen: str = "cli") -> bool:
+    """Asigna la búsqueda a otro motor (0032). Devuelve False si ya era suyo. El motor que la
+    pierde cierra su trabajador como con una pausa; el que la gana lo abre (aviso por
+    cita_busquedas). Una reserva en curso sigue en el motor que la empezó."""
+    with conn.transaction():
+        valor = _motor_existente(conn, motor)
+        fila = conn.execute(
+            "SELECT id, motor FROM busqueda WHERE nombre = %s AND archivada IS NULL FOR UPDATE", (nombre,)
+        ).fetchone()
+        if not fila:
+            raise ErrorUsuario(f"no existe la búsqueda {nombre}")
+        if fila[1] == valor:
+            return False
+        conn.execute("UPDATE busqueda SET motor = %s WHERE id = %s", (valor, fila[0]))
+        _evento(conn, fila[0], "motor", origen, valor)
+        notificar_cambio(conn)
+    log.info("búsqueda %s: pasa del motor %s al %s", nombre, fila[1], valor)
     return True
 
 
@@ -229,7 +275,7 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
                h.dias, h.desde, h.hasta, h.intervalo_min, h.jitter_min,
                (SELECT lower(p.vigencia) FROM busqueda_horario p
                 WHERE p.busqueda_id = b.id AND lower(p.vigencia) > now()),
-               b.ultima_consulta, b.anulada, b.accion
+               b.ultima_consulta, b.anulada, b.accion, b.motor
         FROM busqueda b
         LEFT JOIN titular t ON t.id = b.titular_id
         LEFT JOIN busqueda_horario h ON h.busqueda_id = b.id AND h.vigencia @> now()
@@ -241,7 +287,7 @@ def listar(conn: psycopg.Connection, alias: str | None = None) -> list[FilaBusqu
     resultado = []
     for f in filas:
         vigente = Horario(tuple(f[4]), f[5], f[6], f[7], f[8]) if f[4] is not None else None
-        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10], f[11], f[12]))
+        resultado.append(FilaBusqueda(f[0], f[1], f[2], f[3], vigente, f[9], f[10], f[11], f[12], f[13]))
     return resultado
 
 

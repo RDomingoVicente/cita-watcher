@@ -91,6 +91,12 @@ Antes de cualquier cambio, leer:
   en verde; sin verificar en real. **3c** (consultas solapadas, `motor.concurrencia_max`
   = 1; `icp_recorrido.fin`, breaker en `reservar`; migración 0031) hecha el 18/12/2026,
   tests en verde; la prueba real con 2 la hace el usuario.
+- **Etapa 4, motores distribuidos** (docs/tareas/etapa-4-motores-distribuidos.md; diseño
+  aprobado el 19/12/2026): varios motores (el NAS, `NAS`, y uno en el local,
+  `TPV-BAR-RESTAURANTE`, con Podman), una base y un CMS; cada búsqueda la vigila un solo
+  motor. **4a** (identidad y límites por motor: tabla `motor`, `CITA_MOTOR` obligatorio,
+  `busqueda.motor`, breaker y turnos por motor, IP duplicada; migración 0032) escrita el
+  19/12/2026, tests en verde.
 
 ## Estructura
 
@@ -178,10 +184,13 @@ bloquea la IP de casa durante horas o días.
   clasifica y se registra. **Nunca reintentar en bucle un error** ni buscar un camino
   alternativo; el breaker (parámetros `breaker.*`) frena solo ante `WAF_RECHAZO`.
 - **Prohibido** automatizar Cl@ve o el certificado digital.
-- **Un solo motor a la vez:** el suelo entre consultas se cuenta en la base de cada motor
-  y el HP y el NAS salen por la misma IP. Nunca `vigilar`, `probar` ni el crawler del
+- **Un motor por IP de salida:** los límites frente a F5 (suelo, sesión nueva, breaker,
+  concurrencia) se cuentan en la base, por motor (0032, etapa 4). Dos motores de la misma
+  base con la misma IP: el segundo no toca ICP (lo comprueba el motor). El HP tiene otra
+  base y sale por la IP de casa, como el NAS: nunca `vigilar`, `probar` ni el crawler del
   catálogo en el HP mientras vigile el NAS (`herramientas/vigilar.sh parar` antes de
-  arrancarlo allí), ni al revés.
+  arrancarlo allí), ni al revés. Una búsqueda solo cambia de motor a mano, nunca por un
+  rechazo de F5.
 - Comprobación previa de salida (ASN de `parametro`, `.env` como respaldo) al abrir cada
   sesión y cada `salida.revalidar_s`. Si falla o no se puede verificar, no se toca ICP.
 - Los tests nunca contactan con ICP: se sirven las fixtures con `page.route`.

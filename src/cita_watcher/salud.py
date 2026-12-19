@@ -9,6 +9,7 @@
 - Avisos que no hacen fallar el healthcheck: breaker abierto, problemas de los avisos de
   estado aún abiertos (`aviso_problema`, 0009) y caducidad próxima del certificado
   intermedio de RapidSSL (docs/contexto.md, «Certificado de ICP»).
+- Desde la 0032 (fase 4a), solo lo de este motor (CITA_MOTOR): su breaker y sus búsquedas.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import psycopg
 
-from cita_watcher import breaker, db, planificador, problemas, recorrido
+from cita_watcher import breaker, config, db, planificador, problemas, recorrido
 from cita_watcher.datos import consultas, parametros
 from cita_watcher.errores import ErrorConfiguracion, ErrorMigracion
 from cita_watcher.tiempo import local
@@ -33,13 +34,14 @@ CERTIFICADO_POR_DEFECTO = "/app/certs/RapidSSL_TLS_RSA_CA_G1.pem"
 def _vigilancia(conn: psycopg.Connection, ahora: datetime) -> tuple[list[str], list[str]]:
     """(problemas que hacen fallar el healthcheck, avisos)."""
     params = parametros.cargar(conn)
-    hasta = breaker.abierto_hasta(conn)
+    motor = config.motor()
+    hasta = breaker.abierto_hasta(conn, motor)
     if hasta is not None:
         return [], [f"breaker abierto hasta {local(hasta)}"]
     problemas: list[str] = []
     franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
     limite = timedelta(seconds=2 * franja.max_s + MARGEN_S)
-    for obj in recorrido.objetivos(conn):
+    for obj in recorrido.objetivos(conn, motor=motor):
         if not planificador.en_ventana(obj.horario, ahora):
             continue
         ultima = consultas.ultima(conn, obj.busqueda_id)
@@ -86,7 +88,7 @@ def comprobar() -> tuple[bool, str]:
     except ErrorMigracion as exc:
         return False, str(exc)
     except ErrorConfiguracion as exc:
-        return False, f"parámetros no válidos: {exc}"
+        return False, f"configuración no válida: {exc}"
     if fallos:
         return False, "; ".join(fallos)
     if abiertos:

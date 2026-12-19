@@ -71,6 +71,7 @@ def entorno(nombre_bd: str, migraciones_aplicadas: list[str], monkeypatch: pytes
     monkeypatch.setenv("PGDATABASE", nombre_bd)
     monkeypatch.setenv("MIGRATIONS_DIR", str(MIGRACIONES))
     monkeypatch.setenv("CITA_CLAVE_DATOS", CLAVE)
+    monkeypatch.setenv("CITA_MOTOR", "NAS")  # 0032: el motor de la migración
     return nombre_bd
 
 
@@ -78,6 +79,12 @@ def entorno(nombre_bd: str, migraciones_aplicadas: list[str], monkeypatch: pytes
 def conn(entorno: str) -> Iterator[psycopg.Connection]:
     with psycopg.connect(dbname=entorno, autocommit=True) as c:
         c.execute(f"TRUNCATE {', '.join(TABLAS_DATOS)} RESTART IDENTITY CASCADE")
+        # Motores (0032): solo el NAS de la migración, sin latido ni salida vistos.
+        c.execute("DELETE FROM motor WHERE nombre <> 'NAS'")
+        c.execute(
+            "UPDATE motor SET sitio = 'NAS', asn_esperado = NULL, arranque = NULL, latido = NULL, version = NULL,"
+            " ip_salida = NULL, asn = NULL, salida_vista = NULL"
+        )
         yield c
 
 

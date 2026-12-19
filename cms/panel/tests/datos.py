@@ -119,8 +119,8 @@ def crear_actividad(conn: psycopg.Connection) -> bool:
             (hace, canal, prioridad, titulo, error is None, error),
         )
     conn.execute(
-        "INSERT INTO aviso_problema (clave, desde, notificado, ultimo_aviso, avisos, resuelto) VALUES "
-        "('waf', now() - interval '1 day 1 hour', now() - interval '1 day 1 hour', "
+        "INSERT INTO aviso_problema (clave, motor, desde, notificado, ultimo_aviso, avisos, resuelto) VALUES "
+        "('waf', 'NAS', now() - interval '1 day 1 hour', now() - interval '1 day 1 hour', "
         "now() - interval '1 day 1 hour', 1, now() - interval '1 day 50 minutes')"
     )
     return True

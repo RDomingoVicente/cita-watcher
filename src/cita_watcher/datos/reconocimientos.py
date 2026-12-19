@@ -8,6 +8,9 @@ nada y compara el formulario con el perfil. Ciclo de una petición:
     pendiente → cancelado (a mano, o porque el perfil cambió de versión)
 
 Como mucho una abierta (pendiente o en curso) por perfil. Sin datos personales.
+
+Cada petición es de un motor (0032, fase 4a): se elige al pedirla (por defecto NAS) y solo
+la atiende el `vigilar` de ese motor.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ MAX_MENSAJE = 1000
 
 _COLUMNAS = """
     r.id, r.perfil_id, r.perfil_version_id, r.origen, r.pedido, r.estado, r.empezado, r.terminado,
-    r.paso, r.estado_icp, r.diferencias, r.mensaje, r.html_ref
+    r.paso, r.estado_icp, r.diferencias, r.mensaje, r.html_ref, r.motor
 """
 
 
@@ -53,6 +56,7 @@ class Reconocimiento:
     diferencias: tuple[str, ...]
     mensaje: str | None
     html_ref: str | None
+    motor: str = "NAS"  # 0032
 
     @property
     def abierto(self) -> bool:
@@ -60,7 +64,7 @@ class Reconocimiento:
 
 
 def _fila(f: tuple) -> Reconocimiento:
-    return Reconocimiento(*f[:10], tuple(f[10] or ()), f[11], f[12])  # type: ignore[arg-type]
+    return Reconocimiento(*f[:10], tuple(f[10] or ()), f[11], f[12], f[13])  # type: ignore[arg-type]
 
 
 def _recortar(texto: str | None) -> str | None:
@@ -90,28 +94,48 @@ def _comprobar_perfil(conn: psycopg.Connection, perfil_id: str) -> int:
 _TEXTO_ABIERTO = {PENDIENTE: "en cola", EN_CURSO: "en curso"}
 
 
-def _insertar(conn: psycopg.Connection, perfil_id: str, origen: str) -> int:
+def _motor(conn: psycopg.Connection, motor: str | None) -> str | None:
+    """El motor elegido, que tiene que existir; None: el de por defecto de la tabla (NAS)."""
+    if motor is None:
+        return None
+    valor = motor.strip().upper()
+    if not conn.execute("SELECT 1 FROM motor WHERE nombre = %s", (valor,)).fetchone():
+        raise ErrorUsuario(f"no existe el motor {valor} (motor listar)")
+    return valor
+
+
+def _insertar(conn: psycopg.Connection, perfil_id: str, origen: str, motor: str | None = None) -> int:
     version = _comprobar_perfil(conn, perfil_id)
     try:
         with conn.transaction():
-            fila = conn.execute(
-                "INSERT INTO reconocimiento (perfil_id, perfil_version_id, origen) VALUES (%s, %s, %s) RETURNING id",
-                (perfil_id, version, origen),
-            ).fetchone()
+            # Sin motor elegido, la columna no se nombra (el CMS solo puede escribir
+            # perfil_id, perfil_version_id y origen hasta la 4b): vale el de la tabla, NAS.
+            if motor is None:
+                fila = conn.execute(
+                    "INSERT INTO reconocimiento (perfil_id, perfil_version_id, origen) VALUES (%s, %s, %s) RETURNING id",
+                    (perfil_id, version, origen),
+                ).fetchone()
+            else:
+                fila = conn.execute(
+                    "INSERT INTO reconocimiento (perfil_id, perfil_version_id, origen, motor)"
+                    " VALUES (%s, %s, %s, %s) RETURNING id",
+                    (perfil_id, version, origen, motor),
+                ).fetchone()
     except psycopg.errors.UniqueViolation:  # otra petición a la vez
         raise ErrorUsuario(f"el perfil {perfil_id} ya tiene un reconocimiento en cola") from None
     assert fila is not None
     return int(fila[0])
 
 
-def pedir(conn: psycopg.Connection, perfil_id: str, origen: str = "cli") -> int:
-    """Pone en cola el reconocimiento de un perfil «sin_reconocer». Devuelve su id."""
+def pedir(conn: psycopg.Connection, perfil_id: str, origen: str = "cli", motor: str | None = None) -> int:
+    """Pone en cola el reconocimiento de un perfil «sin_reconocer» en el motor elegido
+    (por defecto NAS). Devuelve su id."""
     if origen not in ORIGENES:
         raise ValueError(f"origen no válido: {origen}")
     with conn.transaction():
-        rid = _insertar(conn, perfil_id, origen)
+        rid = _insertar(conn, perfil_id, origen, _motor(conn, motor))
         notificar_cambio(conn)  # vigilar se despierta y lo planifica
-    log.info("perfil %s: reconocimiento en cola (%s, petición %s)", perfil_id, origen, rid)
+    log.info("perfil %s: reconocimiento en cola (%s, petición %s, motor %s)", perfil_id, origen, rid, motor or "NAS")
     return rid
 
 
@@ -134,16 +158,20 @@ def por_pedir(conn: psycopg.Connection, provincia: str) -> list[str]:
     return [f[0] for f in filas]
 
 
-def pedir_provincia(conn: psycopg.Connection, provincia: str, origen: str = "cli") -> list[str]:
-    """Pone en cola todos los de `por_pedir` (todos o ninguno). Devuelve sus ids."""
+def pedir_provincia(
+    conn: psycopg.Connection, provincia: str, origen: str = "cli", motor: str | None = None
+) -> list[str]:
+    """Pone en cola todos los de `por_pedir` (todos o ninguno) en el motor elegido.
+    Devuelve sus ids."""
     if origen not in ORIGENES:
         raise ValueError(f"origen no válido: {origen}")
     with conn.transaction():
+        elegido = _motor(conn, motor)
         ids = por_pedir(conn, provincia)
         if not ids:
             raise ErrorUsuario(f"{provincia} no tiene perfiles sin reconocer por poner en cola")
         for perfil_id in ids:
-            _insertar(conn, perfil_id, origen)
+            _insertar(conn, perfil_id, origen, elegido)
         notificar_cambio(conn)
     log.info("%s: %d reconocimientos en cola (%s)", provincia, len(ids), origen)
     return ids
@@ -175,10 +203,12 @@ def cancelar(conn: psycopg.Connection, perfil_id: str, origen: str = "cli") -> N
 
 # --- Lo que usa el motor (vigilar) ---------------------------------------------------------
 
-def siguiente(conn: psycopg.Connection) -> Reconocimiento | None:
-    """La petición pendiente más antigua."""
+def siguiente(conn: psycopg.Connection, motor: str | None = None) -> Reconocimiento | None:
+    """La petición pendiente más antigua (con `motor`, de ese motor)."""
     fila = conn.execute(
-        f"SELECT {_COLUMNAS} FROM reconocimiento r WHERE r.estado = 'pendiente' ORDER BY r.pedido, r.id LIMIT 1"
+        f"SELECT {_COLUMNAS} FROM reconocimiento r WHERE r.estado = 'pendiente'"
+        " AND (%(m)s::text IS NULL OR r.motor = %(m)s) ORDER BY r.pedido, r.id LIMIT 1",
+        {"m": motor},
     ).fetchone()
     return _fila(fila) if fila else None
 
@@ -221,15 +251,16 @@ def terminar(
     return fila is not None
 
 
-def abandonar(conn: psycopg.Connection) -> int:
+def abandonar(conn: psycopg.Connection, motor: str | None = None) -> int:
     """Al arrancar vigilar: la que estaba en curso no terminó (reinicio a mitad). Queda
-    como fallo y se puede volver a pedir. Devuelve cuántas."""
+    como fallo y se puede volver a pedir. Con `motor`, solo las de ese motor. Devuelve cuántas."""
     filas = conn.execute(
         """
         UPDATE reconocimiento SET estado = 'fallo', terminado = clock_timestamp(),
                mensaje = 'vigilar se reinició a mitad del reconocimiento; vuelve a pedirlo'
-        WHERE estado = 'en_curso' RETURNING perfil_id
-        """
+        WHERE estado = 'en_curso' AND (%(m)s::text IS NULL OR motor = %(m)s) RETURNING perfil_id
+        """,
+        {"m": motor},
     ).fetchall()
     for (perfil_id,) in filas:
         log.warning("perfil %s: reconocimiento a medias al arrancar vigilar; queda como fallo", perfil_id)
@@ -265,6 +296,9 @@ def ultimos(conn: psycopg.Connection) -> dict[str, Reconocimiento]:
     return {f[1]: _fila(f) for f in filas}
 
 
-def en_cola(conn: psycopg.Connection) -> int:
-    """Peticiones pendientes (para el plan de vigilar)."""
-    return int(conn.execute("SELECT count(*) FROM reconocimiento WHERE estado = 'pendiente'").fetchone()[0])  # type: ignore[index]
+def en_cola(conn: psycopg.Connection, motor: str | None = None) -> int:
+    """Peticiones pendientes (para el plan de vigilar; con `motor`, de ese motor)."""
+    return int(conn.execute(  # type: ignore[index]
+        "SELECT count(*) FROM reconocimiento WHERE estado = 'pendiente' AND (%(m)s::text IS NULL OR motor = %(m)s)",
+        {"m": motor},
+    ).fetchone()[0])

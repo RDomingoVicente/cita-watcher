@@ -34,6 +34,7 @@ TEXTO_EVENTO_BUSQUEDA = {
     "alta": "alta", "activada": "activada", "desactivada": "pausada", "titular_baja": "baja del cliente",
     "cita_anulada": "cita anulada: búsqueda ANULADA", "reabierta": "pasada a pausada", "archivada": "borrada (archivada)",
     "modo_reservar": "ante una cita: reservar", "modo_detectar": "ante una cita: solo avisar",  # 0029
+    "motor": "cambio de motor",  # 0032
 }
 TEXTO_PROBLEMA = {"salida": "salida no verificada", "waf": "ICP bloqueado (WAF)",
                   "pagina": "página inesperada", "racha": "racha de errores de ICP",

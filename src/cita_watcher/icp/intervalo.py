@@ -20,6 +20,11 @@ recorridos en curso (`icp_recorrido.fin` NULL) que `motor.concurrencia_max`
 consulta (antes de la reserva, que no ocupa plaza). Un recorrido sin fin de hace más de
 `motor.consulta_max_s` (motor caído, trabajador colgado) no cuenta.
 
+Desde la 0032 (fase 4a, motores distribuidos) todo esto se cuenta **por motor** (cada uno
+es una IP de salida): `icp_recorrido.motor` y `breaker_evento.motor`. Sin `motor`, el de
+este proceso (`CITA_MOTOR`, config.motor). El lock sigue siendo uno solo: dura
+milisegundos y así los turnos no cambian.
+
 `PermisoRecorrido` solo se obtiene con `reservar` y vale para **una** consulta; el
 cliente de ICP lo exige para abrir la sesión y para cada consulta que repite dentro de
 ella. Un test comprueba que ningún otro módulo de src/ lo construye.
@@ -34,6 +39,7 @@ from datetime import datetime, timedelta
 
 import psycopg
 
+from cita_watcher import config
 from cita_watcher.errores import ErrorUsuario
 
 # Si la tabla `parametro` no tiene `intervalo.minimo_s` vigente, y también suelo duro: un
@@ -106,6 +112,7 @@ class PermisoRecorrido:
     id: int
     inicio: datetime
     origen: str
+    motor: str = ""
 
 
 def minimo(conn: psycopg.Connection) -> timedelta:
@@ -142,22 +149,27 @@ def consulta_max(conn: psycopg.Connection) -> timedelta:
     return timedelta(seconds=v) if v is not None else CONSULTA_MAX_POR_DEFECTO
 
 
-def en_curso(conn: psycopg.Connection) -> int:
-    """Recorridos en curso: sin fin y más recientes que `motor.consulta_max_s`."""
+def _motor(motor: str | None) -> str:
+    return motor if motor is not None else config.motor()
+
+
+def en_curso(conn: psycopg.Connection, motor: str | None = None) -> int:
+    """Recorridos en curso del motor: sin fin y más recientes que `motor.consulta_max_s`."""
     fila = conn.execute(
-        "SELECT count(*) FROM icp_recorrido WHERE fin IS NULL AND inicio > clock_timestamp() - %s",
-        (consulta_max(conn),),
+        "SELECT count(*) FROM icp_recorrido WHERE motor = %s AND fin IS NULL AND inicio > clock_timestamp() - %s",
+        (_motor(motor), consulta_max(conn)),
     ).fetchone()
     return int(fila[0]) if fila else 0
 
 
-def _breaker_restante(conn: psycopg.Connection) -> timedelta:
+def _breaker_restante(conn: psycopg.Connection, motor: str) -> timedelta:
     # Como breaker.abierto_hasta (sin importarlo: icp/ no depende del resto del motor).
     fila = conn.execute(
         """
         SELECT max(abierto + espera) - clock_timestamp() FROM breaker_evento
-        WHERE cerrado IS NULL AND abierto + espera > clock_timestamp()
-        """
+        WHERE motor = %s AND cerrado IS NULL AND abierto + espera > clock_timestamp()
+        """,
+        (motor,),
     ).fetchone()
     falta = fila[0] if fila else None
     return falta if falta is not None and falta > timedelta(0) else timedelta(0)
@@ -176,32 +188,46 @@ def minimo_sesion_nueva(conn: psycopg.Connection) -> timedelta:
     return timedelta(seconds=fila[0])
 
 
-def ultima_sesion_nueva(conn: psycopg.Connection) -> datetime | None:
-    fila = conn.execute("SELECT max(inicio) FROM icp_recorrido WHERE sesion_nueva").fetchone()
+def ultima_sesion_nueva(conn: psycopg.Connection, motor: str | None = None) -> datetime | None:
+    fila = conn.execute(
+        "SELECT max(inicio) FROM icp_recorrido WHERE motor = %s AND sesion_nueva", (_motor(motor),)
+    ).fetchone()
     return fila[0] if fila else None
 
 
-def restante_sesion_nueva(conn: psycopg.Connection) -> timedelta:
-    """Tiempo que falta para poder abrir otro navegador (cero si ya se puede)."""
+def ultimo_inicio(conn: psycopg.Connection, motor: str | None = None) -> datetime | None:
+    """Inicio del último recorrido del motor (para el suelo entre consultas)."""
+    fila = conn.execute("SELECT max(inicio) FROM icp_recorrido WHERE motor = %s", (_motor(motor),)).fetchone()
+    return fila[0] if fila else None
+
+
+def restante_sesion_nueva(conn: psycopg.Connection, motor: str | None = None) -> timedelta:
+    """Tiempo que falta para poder abrir otro navegador en el motor (cero si ya se puede)."""
     fila = conn.execute(
-        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido WHERE sesion_nueva",
-        (minimo_sesion_nueva(conn),),
+        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido WHERE motor = %s AND sesion_nueva",
+        (minimo_sesion_nueva(conn), _motor(motor)),
     ).fetchone()
     falta = fila[0] if fila else None
     return falta if falta is not None and falta > timedelta(0) else timedelta(0)
 
 
-def restante(conn: psycopg.Connection) -> timedelta:
-    """Tiempo que falta para poder hacer otra consulta (cero si ya se puede)."""
+def restante(conn: psycopg.Connection, motor: str | None = None) -> timedelta:
+    """Tiempo que falta para poder hacer otra consulta en el motor (cero si ya se puede)."""
     fila = conn.execute(
-        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido", (minimo(conn),)
+        "SELECT max(inicio) + %s - clock_timestamp() FROM icp_recorrido WHERE motor = %s",
+        (minimo(conn), _motor(motor)),
     ).fetchone()
     falta = fila[0] if fila else None
     return falta if falta is not None and falta > timedelta(0) else timedelta(0)
 
 
 def reservar(
-    conn: psycopg.Connection, origen: str, busqueda_id: int | None = None, *, sesion_nueva: bool = False
+    conn: psycopg.Connection,
+    origen: str,
+    busqueda_id: int | None = None,
+    *,
+    sesion_nueva: bool = False,
+    motor: str | None = None,
 ) -> PermisoRecorrido:
     """Registra un recorrido nuevo o lanza IntervaloNoCumplido sin registrar nada.
 
@@ -212,31 +238,35 @@ def reservar(
 
     Un registro con fecha futura (reloj de la base cambiado) también bloquea: cuenta
     desde su inicio, sea el que sea.
+
+    Todo se cuenta con los recorridos y el breaker de `motor` (0032); sin él, el de este
+    proceso (CITA_MOTOR).
     """
     if origen not in ORIGENES:
         raise ValueError(f"origen no válido: {origen}")
+    motor = _motor(motor)
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_RECORRIDO,))
-        falta = _breaker_restante(conn)
+        falta = _breaker_restante(conn, motor)
         if falta > timedelta(0):
             raise BreakerAbierto(falta)
-        falta = restante(conn)
+        falta = restante(conn, motor)
         if falta > timedelta(0):
             raise IntervaloNoCumplido(falta)
         if sesion_nueva:
-            falta = restante_sesion_nueva(conn)
+            falta = restante_sesion_nueva(conn, motor)
             if falta > timedelta(0):
                 raise SesionNuevaNoCumplida(falta)
-        n = en_curso(conn)
+        n = en_curso(conn, motor)
         if n >= concurrencia_max(conn):
             raise ConcurrenciaNoCumplida(minimo(conn), n)
         fila = conn.execute(
-            "INSERT INTO icp_recorrido (origen, busqueda_id, sesion_nueva, fin) VALUES (%s, %s, %s, NULL)"
-            " RETURNING id, inicio",
-            (origen, busqueda_id, sesion_nueva),
+            "INSERT INTO icp_recorrido (origen, busqueda_id, sesion_nueva, fin, motor)"
+            " VALUES (%s, %s, %s, NULL, %s) RETURNING id, inicio",
+            (origen, busqueda_id, sesion_nueva, motor),
         ).fetchone()
     assert fila is not None
-    return PermisoRecorrido(id=fila[0], inicio=fila[1], origen=origen)
+    return PermisoRecorrido(id=fila[0], inicio=fila[1], origen=origen, motor=motor)
 
 
 def terminar(conn: psycopg.Connection, permiso: PermisoRecorrido) -> None:
@@ -250,9 +280,11 @@ def terminar(conn: psycopg.Connection, permiso: PermisoRecorrido) -> None:
         log.error("no se pudo marcar el fin del recorrido %s: %s", permiso.id, type(exc).__name__)
 
 
-def abandonar(conn: psycopg.Connection) -> int:
-    """Al arrancar vigilar (un solo motor): los recorridos de vigilar y reconocer que quedaron
-    en curso al pararse se dan por terminados. Devuelve cuántos."""
+def abandonar(conn: psycopg.Connection, motor: str | None = None) -> int:
+    """Al arrancar vigilar: los recorridos de vigilar y reconocer de su motor que quedaron
+    en curso al pararse se dan por terminados (los de otros motores siguen). Devuelve cuántos."""
     return conn.execute(
-        "UPDATE icp_recorrido SET fin = clock_timestamp() WHERE fin IS NULL AND origen IN ('vigilar', 'reconocer')"
+        "UPDATE icp_recorrido SET fin = clock_timestamp()"
+        " WHERE motor = %s AND fin IS NULL AND origen IN ('vigilar', 'reconocer')",
+        (_motor(motor),),
     ).rowcount

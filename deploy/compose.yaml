@@ -59,6 +59,8 @@ services:
       PGUSER: ${POSTGRES_USER:-cita}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       CITA_CLAVE_DATOS: ${CITA_CLAVE_DATOS:?definir CITA_CLAVE_DATOS en .env}
+      # Nombre de este motor (0032, etapa 4): NAS. Sin él, vigilar no arranca.
+      CITA_MOTOR: ${CITA_MOTOR:-}
       # Solo las usa `migrar` para dar login a los roles cita_ro y cita_cms (0013).
       CITA_RO_PASSWORD: ${CITA_RO_PASSWORD:-}
       CITA_CMS_PASSWORD: ${CITA_CMS_PASSWORD:-}
