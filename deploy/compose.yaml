@@ -67,8 +67,10 @@ services:
       # Rutas absolutas: /app es de root y el contenedor corre como 10001.
       CITA_CITAS_DIR: /citas
       CITA_CAPTURAS_DIR: /capturas
-      # Logs JSON por líneas, uno por día (fase 2d-3b); el CMS los lee en solo lectura.
+      # Logs JSON por líneas, uno por día (fase 2d-3b): respaldo local del motor.
       CITA_LOGS_DIR: /logs
+      # Logs también en la tabla log_motor (fase 4c, 0034): de ahí los lee el CMS.
+      CITA_LOGS_BASE: "1"
       CITA_PANTALLA: ${CITA_PANTALLA:-1920x1080}
       ASN_ESPERADO: ${ASN_ESPERADO:-3352}
       NTFY_URL: ${NTFY_URL:-}
@@ -128,15 +130,13 @@ services:
       CMS_HOSTS: ${CMS_HOSTS:-rdv-nas.tail1aac93.ts.net,${NOVNC_BIND}}
       # Justificantes (2d-1): el CMS los enseña y genera el PDF; solo lectura.
       CITA_CITAS_DIR: /citas
-      # Logs del motor (2d-3b): pestaña Logs de Actividad; solo lectura.
-      CITA_LOGS_DIR: /logs
       TZ: Europe/Madrid
     volumes:
       # El mismo certificado de Tailscale que noVNC (server.crt y server.key).
       - ./certs:/certs:ro
       # Datos personales (justificantes): solo lectura; el CMS corre con el mismo UID 10001.
       - ./citas:/citas:ro
-      - ./logs:/logs:ro
+      # Sin ./logs desde la 4c: la pestaña Logs lee la tabla log_motor.
     ports:
       # Solo en la IP del NAS en el tailnet (nunca 0.0.0.0), como ntfy y noVNC.
       - "${CMS_BIND:-${NOVNC_BIND}}:${CMS_PUERTO:-8424}:8000"

@@ -70,7 +70,9 @@ def test_flujo_completo_sin_datos_personales(
     tmp_path: Path,
 ) -> None:
     # Logs JSON (fase 2d-3b): cada orden de la CLI los escribe aquí; se comprueban al final.
+    # Y en log_motor (4c): la tabla entra en la comprobación de todo el esquema del final.
     monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("CITA_LOGS_BASE", "1")
     monkeypatch.setattr(
         "builtins.input",
         respuestas("tf", "", NIE_FICTICIO, NOMBRE_FICTICIO, NACIONALIDAD_FICTICIA, "", "", MOVIL_FICTICIO, EMAIL_FICTICIO, "", "si"),
@@ -145,7 +147,10 @@ def test_flujo_completo_sin_datos_personales(
     assert "plan inicial" in json_logs
     comprobar_limpio(json_logs, "logs JSON")
     monkeypatch.delenv("CITA_LOGS_DIR")
-    logs.configurar()  # suelta el fichero antes de que se borre tmp_path
+    monkeypatch.delenv("CITA_LOGS_BASE")
+    logs.configurar()  # suelta el fichero antes de que se borre tmp_path y vacía la cola de log_motor
+    en_base = [f[0] for f in conn.execute("SELECT mensaje FROM log_motor WHERE motor = 'NAS'")]
+    assert any("plan inicial" in m for m in en_base), "no se escribieron logs en log_motor"
 
     # Ninguna columna de ninguna tabla contiene los datos en claro (titular ya borrado,
     # pero se comprueba igual todo el esquema).

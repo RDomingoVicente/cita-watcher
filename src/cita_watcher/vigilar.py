@@ -75,6 +75,7 @@ log = logging.getLogger(__name__)
 
 # Espera máxima sin hacer nada (y latido de la conexión mientras no llegan avisos).
 LATIDO_S = 60.0
+PURGA_LOGS_S = 3600.0  # el vigía purga log_motor como mucho cada hora (4c, 0034)
 # Tras una consulta se vuelve a planificar enseguida.
 TRAS_CONSULTA_S = 1.0
 # La espera se trocea: la parada y los resultados de los trabajadores se ven en ≤ 1 s.
@@ -190,6 +191,7 @@ class Coordinador:
         self._ultima_nueva_envio: datetime | None = None
         # Motor parado (4b): última revisión de los otros motores (monotónico).
         self._revision_motores: float | None = None
+        self._purga_logs: float | None = None
 
     # --- resultados ------------------------------------------------------------------
 
@@ -344,12 +346,17 @@ class Coordinador:
 
     def revisar_motores(self, params: Parametros) -> None:
         """Motor parado (fase 4b, 0033): solo si este es el vigía (el primer motor que late),
-        avisa de los motores con búsquedas activas que no laten desde
+        purga log_motor (4c) y avisa de los motores con búsquedas activas que no laten desde
         `motor.parado_aviso_s` y de los que vuelven. Sus búsquedas no se mueven. Un fallo
         se registra y no para la vigilancia."""
         try:
             if motores.vigia(self.conn) != self.motor:
                 return
+        except psycopg.Error as exc:
+            log.error("no se pudo revisar los otros motores: %s", type(exc).__name__)
+            return
+        self.purgar_logs(params)
+        try:
             parados = motores.parados(self.conn, params.motor_parado_aviso_s)
             con_aviso = motores.con_aviso_de_parado(self.conn)
         except psycopg.Error as exc:
@@ -396,6 +403,20 @@ class Coordinador:
                     titulo, cuerpo = (f"Motor parado sin búsquedas · {nombre}",
                                       "Sigue sin latir, pero ya no tiene búsquedas activas.")
                 recorrido._notificar(notificar, sin_sesion, titulo, cuerpo, 2, avisos.ESTADO)
+
+    def purgar_logs(self, params: Parametros) -> None:
+        """Fase 4c (0034): el vigía borra de `log_motor` lo de más de `logs.retencion_dias`
+        días, como mucho cada `PURGA_LOGS_S`. Un fallo se registra y no para nada."""
+        if self._purga_logs is not None and time.monotonic() - self._purga_logs < PURGA_LOGS_S:
+            return
+        self._purga_logs = time.monotonic()
+        try:
+            borradas = logs.purgar_base(self.conn, params.logs_retencion_dias)
+        except psycopg.Error as exc:
+            log.error("no se pudo purgar log_motor: %s", type(exc).__name__)
+            return
+        if borradas:
+            log.info("log_motor: %d línea(s) de más de %d días borradas", borradas, params.logs_retencion_dias)
 
     def _navegadores(self, reservando: int | None) -> tuple[int, list[Trabajador]]:
         """(navegadores abiertos, los que se pueden cerrar del más viejo sin usar al más

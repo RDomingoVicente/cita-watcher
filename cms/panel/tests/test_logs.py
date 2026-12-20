@@ -1,39 +1,37 @@
-"""Pestaña Logs de Actividad (fase 2d-3b): lectura de los logs JSON del motor, filtros sin
-JavaScript, directo por SSE con Last-Event-ID y descargas. Sin base de datos: cada test
-escribe los logs ficticios (logs_ejemplo.py) en una carpeta temporal."""
+"""Pestaña Logs de Actividad (fase 2d-3b; desde la 4c, de la tabla `log_motor`): filtros sin
+JavaScript (también por motor), directo por SSE con Last-Event-ID (por id de fila) y
+descargas. Cada test escribe los logs ficticios (logs_ejemplo.py) en la base de test."""
 
 from __future__ import annotations
 
 import gzip
 import json
-import os
-import tempfile
 from datetime import datetime, timedelta
-from pathlib import Path
 from unittest import mock
 
 from panel import lecturas_logs as ll
 from panel import vistas_logs
 from panel.tests import datos, logs_ejemplo as ej
-from panel.tests.base import ConSesion
+from panel.tests.base import ConSesion, admin
 
 
 class ConLogs(ConSesion):
     def setUp(self) -> None:
         super().setUp()
-        self._tmp = tempfile.TemporaryDirectory()
-        self.base = Path(self._tmp.name)
         self.ahora = datetime.now(ll.MADRID)
-        ej.escribir(self.base, self.ahora)
+        with admin() as c:
+            self.por_dia = ej.escribir(c, self.ahora)
         self.hoy = self.ahora.date()
         self.ayer = self.hoy - timedelta(days=1)
-        entorno = mock.patch.dict(os.environ, {"CITA_LOGS_DIR": str(self.base)})
-        entorno.start()
-        self.addCleanup(entorno.stop)
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(self._limpiar)
 
-    def lineas_fichero(self, dia) -> list[str]:
-        return (self.base / f"{dia.isoformat()}.jsonl").read_text(encoding="utf-8").splitlines()
+    @staticmethod
+    def _limpiar() -> None:
+        with admin() as c:
+            c.execute("DELETE FROM log_motor")
+
+    def total(self, dia) -> int:
+        return len(self.por_dia[dia])
 
 
 class Pantalla(ConLogs):
@@ -49,7 +47,11 @@ class Pantalla(ConLogs):
         self.assertIsNotNone(r.context["url_directo"])
         self.assertContains(r, "/estatico/logs.js")
         self.assertContains(r, 'data-url="/actividad/logs/directo?')
-        self.assertEqual(r.context["total_dia"], len(self.lineas_fichero(self.hoy)))
+        self.assertEqual(r.context["total_dia"], self.total(self.hoy))
+        # Con un solo motor, ni columna ni filtro de motor.
+        self.assertFalse(r.context["varios_motores"])
+        self.assertNotContains(r, 'name="motor"')
+        self.assertNotContains(r, "data-motor")
 
     def test_dia_cerrado_sin_directo(self) -> None:
         r = self.client.get(f"/actividad/logs?dia={self.ayer.isoformat()}")
@@ -57,7 +59,7 @@ class Pantalla(ConLogs):
         self.assertIsNone(r.context["url_directo"])
         self.assertNotContains(r, "logs.js")
         self.assertContains(r, "día cerrado")
-        self.assertEqual(r.context["paginacion"]["pagina"].total, len(self.lineas_fichero(self.ayer)))
+        self.assertEqual(r.context["paginacion"]["pagina"].total, self.total(self.ayer))
 
     def test_dia_que_no_vale_es_hoy(self) -> None:
         for dia in ("2026-13-01", "nada", (self.hoy - timedelta(days=40)).isoformat()):
@@ -85,10 +87,30 @@ class Pantalla(ConLogs):
         self.assertFalse(r.context["descartado"])
         self.assertContains(r, "Quitar filtros")
 
+    def test_el_texto_es_literal(self) -> None:
+        """% y _ no son comodines: buscar «%» no devuelve todo."""
+        r = self.client.get(f"/actividad/logs?dia={self.ayer.isoformat()}&q=%25")
+        self.assertEqual(r.context["lineas"], [])
+        r = self.client.get(f"/actividad/logs?dia={self.ayer.isoformat()}&q=SIN_CITA&l_tam=100")
+        self.assertEqual(len(r.context["lineas"]), 32)
+
+    def test_el_sql_filtra_como_el_filtro(self) -> None:
+        """Las mismas líneas que el filtro en Python, para varias combinaciones."""
+        filtros = [ll.Filtro(nivel="WARNING"), ll.Filtro(busqueda=ej.BUSQUEDA, texto="acCitar"),
+                   ll.Filtro(componente="recorrido", nivel="ERROR"), ll.Filtro(texto="breaker")]
+        with admin() as c:
+            todas = ll.del_dia(c, self.ayer, ll.Filtro(), 0, 1000).lineas
+            for f in filtros:
+                leidas = ll.del_dia(c, self.ayer, f, 0, 1000)
+                self.assertEqual([ln.id for ln in leidas.lineas], [ln.id for ln in todas if f.acepta(ln)], f)
+                self.assertEqual(leidas.total, len(leidas.lineas), f)
+
     def test_componente_y_busqueda_que_no_salen_ese_dia_se_ignoran(self) -> None:
-        r = self.client.get("/actividad/logs?componente=otro&busqueda=nadie")
-        self.assertEqual((r.context["filtro"].componente, r.context["filtro"].busqueda), ("", ""))
+        r = self.client.get("/actividad/logs?componente=otro&busqueda=nadie&motor=NADIE")
+        f = r.context["filtro"]
+        self.assertEqual((f.componente, f.busqueda, f.motor), ("", "", ""))
         self.assertNotContains(r, "nadie")
+        self.assertNotContains(r, "NADIE")
 
     def test_texto_que_parece_dato_personal_no_se_busca(self) -> None:
         for q in (datos.NIE, datos.MOVIL, datos.EMAIL):
@@ -104,34 +126,45 @@ class Pantalla(ConLogs):
         self.assertEqual(r.context["paginacion"]["pagina"].numero, 2)
         self.assertIn(f"dia={self.ayer.isoformat()}", r.context["paginacion"]["anterior"])
 
-    def test_sin_directorio(self) -> None:
-        with mock.patch.dict(os.environ, {"CITA_LOGS_DIR": str(self.base / "no-existe")}):
-            r = self.client.get("/actividad/logs")
+    def test_sin_lineas(self) -> None:
+        self._limpiar()
+        r = self.client.get("/actividad/logs")
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "no ve el directorio de logs")
         self.assertContains(r, "Ninguna línea este día")
+        self.assertEqual(r.context["dias"], [self.hoy])
 
     def test_resumen_enlaza_a_logs(self) -> None:
         self.assertContains(self.client.get("/actividad"), 'href="/actividad/logs"')
 
 
-class Lectura(ConLogs):
-    def test_linea_a_medio_escribir_se_deja_para_luego(self) -> None:
-        f = self.base / f"{self.hoy.isoformat()}.jsonl"
-        tam = f.stat().st_size
-        with f.open("a", encoding="utf-8") as fh:
-            fh.write('{"t": "2026-12-07T10:00:00.000Z", "nivel": "INFO", "mens')
-        lectura = ll.leer(self.base, self.hoy)
-        self.assertEqual(lectura.fin, tam)
-        with f.open("a", encoding="utf-8") as fh:
-            fh.write('aje": "completa"}\nno es json\n')
-        resto = ll.leer(self.base, self.hoy, lectura.fin)
-        self.assertEqual([ln.mensaje for ln in resto.lineas], ["completa"])  # la que no es JSON, fuera
-        self.assertEqual(resto.fin, f.stat().st_size)
+class VariosMotores(ConLogs):
+    """Con líneas de dos motores, columna y filtro de motor (como en Búsquedas, 4b)."""
 
-    def test_posicion_mas_alla_del_final_vuelve_al_principio(self) -> None:
-        lectura = ll.leer(self.base, self.hoy, 10**9)
-        self.assertEqual(len(lectura.lineas), len(self.lineas_fichero(self.hoy)))
+    def setUp(self) -> None:
+        super().setUp()
+        with admin() as c:
+            ej.insertar(c, [ej.linea(self.ahora - timedelta(minutes=5), "WARNING", "vigilar",
+                                     "línea del otro motor", motor="LOCAL")])
+
+    def test_columna_y_filtro(self) -> None:
+        r = self.client.get("/actividad/logs?l_tam=100")
+        self.assertTrue(r.context["varios_motores"])
+        self.assertEqual(r.context["motores_dia"], ["LOCAL", "NAS"])
+        self.assertContains(r, 'name="motor"')
+        self.assertContains(r, 'data-etiqueta="Motor">LOCAL<', html=False)
+        self.assertContains(r, 'data-motor="1"')
+        r = self.client.get("/actividad/logs?motor=LOCAL")
+        self.assertEqual([ln.mensaje for ln in r.context["lineas"]], ["línea del otro motor"])
+        self.assertIn("motor=LOCAL", r.context["url_directo"])
+        r = self.client.get("/actividad/logs?motor=NAS&l_tam=100")
+        self.assertEqual({ln.motor for ln in r.context["lineas"]}, {"NAS"})
+
+    def test_descarga_con_motor(self) -> None:
+        r = self.client.get("/actividad/logs/descargar?rango=dia&formato=log&motor=LOCAL")
+        self.assertIn(" LOCAL WARNING vigilar", r.content.decode())
+        r = self.client.get("/actividad/logs/descargar?rango=dia&formato=jsonl.gz&motor=LOCAL")
+        (fila,) = [json.loads(x) for x in gzip.decompress(r.content).decode().splitlines()]
+        self.assertEqual((fila["motor"], fila["mensaje"]), ("LOCAL", "línea del otro motor"))
 
 
 class Directo(ConLogs):
@@ -156,26 +189,40 @@ class Directo(ConLogs):
                 salida.append(ev)
         return salida
 
+    def ultimo(self) -> int:
+        with admin() as c:
+            return ll.ultimo_id(c)
+
     def test_solo_lo_nuevo_desde_last_event_id(self) -> None:
-        f = self.base / f"{self.hoy.isoformat()}.jsonl"
-        tam = f.stat().st_size
-        ej.anadir(self.base, "INFO", "nueva línea en directo")
-        ej.anadir(self.base, "ERROR", "nuevo error en directo")
+        desde = self.ultimo()
+        with admin() as c:
+            ej.anadir(c, "INFO", "nueva línea en directo")
+            ultima = ej.anadir(c, "ERROR", "nuevo error en directo")
         evs = self.eventos(self.leer_flujo(f"/actividad/logs/directo?dia={self.hoy.isoformat()}&desde=0",
-                                           HTTP_LAST_EVENT_ID=str(tam)))
+                                           HTTP_LAST_EVENT_ID=str(desde)))
         con_datos = [e for e in evs if "data" in e]
         self.assertEqual([e["data"]["mensaje"] for e in con_datos], ["nueva línea en directo", "nuevo error en directo"])
         self.assertTrue(con_datos[1]["data"]["grave"])
-        self.assertEqual(int(evs[-1]["id"]), f.stat().st_size)
+        self.assertEqual(con_datos[0]["data"]["motor"], ej.MOTOR)
+        self.assertEqual(int(evs[-1]["id"]), ultima)
+
+    def test_lo_recien_recibido_espera_al_margen(self) -> None:
+        """Una fila recibida hace menos de MARGEN_DIRECTO aún no sale (ni avanza el id)."""
+        desde = self.ultimo()
+        with admin() as c:
+            ej.anadir(c, "INFO", "todavía no", recibida=False)
+        evs = self.eventos(self.leer_flujo(f"/actividad/logs/directo?dia={self.hoy.isoformat()}&desde={desde}"))
+        self.assertFalse([e for e in evs if "data" in e])
+        self.assertFalse([e for e in evs if "id" in e and int(e["id"]) > desde])
 
     def test_filtro_y_id_sin_datos(self) -> None:
-        f = self.base / f"{self.hoy.isoformat()}.jsonl"
-        tam = f.stat().st_size
-        ej.anadir(self.base, "INFO", "no pasa el filtro")
-        evs = self.eventos(self.leer_flujo(f"/actividad/logs/directo?dia={self.hoy.isoformat()}&nivel=ERROR&desde={tam}"))
+        desde = self.ultimo()
+        with admin() as c:
+            ultima = ej.anadir(c, "INFO", "no pasa el filtro")
+        evs = self.eventos(self.leer_flujo(f"/actividad/logs/directo?dia={self.hoy.isoformat()}&nivel=ERROR&desde={desde}"))
         self.assertFalse([e for e in evs if "data" in e])
         # El id avanza igual: al reconectar no se vuelve a leer lo descartado.
-        self.assertEqual(int(evs[-1]["id"]), f.stat().st_size)
+        self.assertEqual(int(evs[-1]["id"]), ultima)
 
     def test_otro_dia_avisa_y_cierra(self) -> None:
         evs = self.eventos(self.leer_flujo(f"/actividad/logs/directo?dia={self.ayer.isoformat()}"))
@@ -191,18 +238,20 @@ class Descargas(ConLogs):
         self.assertEqual(r.status_code, 200)
         self.assertIn(f'filename="motor-{self.ayer.isoformat()}.log"', r["Content-Disposition"])
         texto = r.content.decode()
-        self.assertEqual(texto.count("\n") - texto.count("\n    "), len(self.lineas_fichero(self.ayer)))
+        self.assertEqual(texto.count("\n") - texto.count("\n    "), self.total(self.ayer))
         self.assertIn(f"[{ej.BUSQUEDA}]", texto)
         self.assertIn("    TimeoutError: página lenta", texto)  # la traza, sangrada
         self.assertIn("cli (probar)", texto)
+        self.assertNotIn(" NAS ", texto)  # con un solo motor, sin columna de motor
 
     def test_jsonl_gz_filtrado(self) -> None:
         r = self.client.get(f"/actividad/logs/descargar?dia={self.ayer.isoformat()}&rango=dia&formato=jsonl.gz&nivel=ERROR")
         self.assertEqual(r["Content-Type"], "application/gzip")
         self.assertIn("-filtrado.jsonl.gz", r["Content-Disposition"])
-        lineas = gzip.decompress(r.content).decode().splitlines()
-        originales = [x for x in self.lineas_fichero(self.ayer) if json.loads(x)["nivel"] == "ERROR"]
-        self.assertEqual(lineas, originales)  # tal cual las escribió el motor
+        (fila,) = [json.loads(x) for x in gzip.decompress(r.content).decode().splitlines()]
+        self.assertEqual((fila["nivel"], fila["motor"], fila["busqueda"]), ("ERROR", ej.MOTOR, ej.OTRA))
+        self.assertIn("TimeoutError", fila["traza"])
+        self.assertTrue(fila["t"].endswith("Z"))
 
     def test_ultima_hora_y_siete_dias(self) -> None:
         if self.ahora.hour == 0 and self.ahora.minute < 15:

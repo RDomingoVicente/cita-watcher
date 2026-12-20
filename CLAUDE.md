@@ -99,6 +99,10 @@ Antes de cualquier cambio, leer:
   19/12/2026, tests en verde. **4b** (CMS de motores: pantalla Motores, columna y cambio
   de motor, alta y reconocer con motor, cabecera y Actividad por motor; aviso «Motor
   parado», motor 0033 y CMS 0012) escrita el 19/12/2026, tests en verde el 20/12, en `main`; sin desplegar.
+  **4c** (logs de los motores en la tabla `log_motor` con `CITA_LOGS_BASE=1`; la pestaña
+  Logs lee de la base; motor 0034 y CMS 0013) escrita el 20/12/2026, tests en verde el 20/12, en
+  `main`; sin desplegar. **Despliegue único con la etapa 4 completa** (decisión del usuario, 20/12/2026:
+  parar `vigilar` una sola vez); hasta entonces, sin tags.
 
 ## Estructura
 

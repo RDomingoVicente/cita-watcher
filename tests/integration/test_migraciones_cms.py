@@ -321,3 +321,17 @@ def test_permisos_de_la_4b_motores(base_limpia: psycopg.Connection) -> None:
     assert "motor" in _columnas(c, "busqueda", "UPDATE")
     assert "motor" in _columnas(c, "reconocimiento", "INSERT")
     assert c.execute("SELECT has_table_privilege('cita_cms', 'busqueda', 'INSERT')").fetchone() == (True,)
+
+
+def test_permisos_de_la_4c_logs(base_limpia: psycopg.Connection) -> None:
+    """0013_log_motor (4c): el CMS lee log_motor (motor 0034) y no escribe en ella; cita_ro
+    también la lee (no lleva datos personales)."""
+    c = base_limpia
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'log_motor', 'SELECT')").fetchone() == (False,)
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'log_motor', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'log_motor', 'INSERT, UPDATE, DELETE, TRUNCATE'), "
+        "has_table_privilege('cita_ro', 'log_motor', 'SELECT'), "
+        "has_table_privilege('cita_ro', 'log_motor', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+    ).fetchone() == (True, False, True, False)

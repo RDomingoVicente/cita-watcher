@@ -2,7 +2,8 @@
 
 **Estado: diseño aprobado el 19/12/2026 (preguntas respondidas: ver «Respuestas»). 4a
 implementada el 19/12/2026 (tests en verde el 19/12). 4b implementada el 19/12/2026
-(tests en verde el 20/12).**
+(tests en verde el 20/12). 4c implementada el 20/12/2026 (tests en verde el 20/12, en `main`).
+Despliegue: una sola versión con la etapa 4 completa (decisión del usuario, 20/12/2026).**
 
 ## Objetivo
 
@@ -293,6 +294,18 @@ Todo en `deploy/podman/`, con la misma imagen `watcher` de Harbor y versión fij
     motores); CMS (pantalla, permisos de `cita_cms`, columna y selector solo con dos
     motores, cambio de motor con evento, reconocer con motor, chips y actividad con motor).
 - **4c. Logs en la base.** Handler, `log_motor`, purga, pestaña Logs desde la base.
+  **Plan aprobado el 20/12/2026 e implementado** (motor 0034, CMS 0013):
+  - Activación con `CITA_LOGS_BASE=1` (en `deploy/compose.yaml`); sin ella, como antes
+    (los tests de la CLI no abren hilos ni conexiones). `migrar` no escribe en la base.
+  - `logs.BaseDatos`: cola de 10 000, lotes de 200 o cada segundo con `COPY`, conexión
+    propia; base caída: descarta y no reconecta hasta 30 s; descartes por stderr (uno
+    cada 30 s como mucho); ignora su propio hilo; al cerrar, 2 s para vaciar la cola.
+  - Purga: el vigía, cada hora, por trozos de 10 000 (`logs.purgar_base`). En la 4e,
+    `cita_motor` necesitará DELETE en `log_motor` o la purga solo en el NAS.
+  - CMS: filtros y paginación en SQL; motor (filtro y columna) solo con más de un motor;
+    directo por `id` con 2 s de margen (`recibido`); descarga con `motor` en el JSON.
+  - Sin importar los ficheros antiguos (decisión del usuario, 20/12/2026).
+  - `herramientas/cms.sh ejemplos|linea` escriben en `log_motor` de la base local.
 - **4d. Justificantes en la base.** Tabla sin cifrar con permisos justos, inserción con copia local hasta
   confirmar, CMS desde la base.
 - **4e. Motor remoto.** Rol `cita_motor`, Postgres con TLS en el tailnet, `pg_hba`,

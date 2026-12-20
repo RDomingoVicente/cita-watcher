@@ -1,15 +1,14 @@
 """Pestaña Logs de Actividad (fase 2d-3b, docs/cms-maquetas.md §6.10; decisiones del usuario,
-04/12/2026: solo los logs del motor, retención de 30 días en el motor).
+04/12/2026: solo los logs del motor, retención de 30 días). Desde la 4c de la etapa 4, de
+la tabla `log_motor` (todos los motores), en solo lectura.
 
-- /actividad/logs: el día elegido, con filtros sin JavaScript (nivel mínimo, componente,
-  búsqueda y texto), lo más reciente arriba y paginado.
+- /actividad/logs: el día elegido, con filtros sin JavaScript (motor si hay más de uno,
+  nivel mínimo, componente, búsqueda y texto), lo más reciente arriba y paginado.
 - /actividad/logs/directo: SSE con las líneas nuevas del día de hoy. El id de cada evento
-  es la posición en el fichero: al reconectar, el navegador manda `Last-Event-ID` y se
-  sigue desde ahí. Cada conexión dura DURACION_S; el navegador vuelve a conectar solo.
+  es el de la fila: al reconectar, el navegador manda `Last-Event-ID` y se sigue desde
+  ahí. Cada conexión dura DURACION_S; el navegador vuelve a conectar solo.
 - /actividad/logs/descargar: lo filtrado de la última hora, del día elegido o de 7 días,
-  en `.log` (texto) o `.jsonl.gz` (las líneas tal cual las escribe el motor).
-
-Solo lectura del directorio de logs del motor (montado en solo lectura); sin base de datos.
+  en `.log` (texto) o `.jsonl.gz` (las claves del JSON del motor, con `motor`).
 """
 
 from __future__ import annotations
@@ -27,6 +26,8 @@ from django.views.decorators.http import require_GET
 
 from panel import lecturas
 from panel import lecturas_logs as ll
+from panel import lecturas_motores
+from panel.bd import conectar
 from panel.filtros import controles_pagina, enlace, leer_pagina
 
 PREFIJO = "l"
@@ -50,6 +51,8 @@ def _parametros(filtro: ll.Filtro, dia: date | None, hoy: date) -> dict[str, str
     p = {}
     if dia is not None and dia != hoy:
         p["dia"] = dia.isoformat()
+    if filtro.motor:
+        p["motor"] = filtro.motor
     if filtro.nivel != "todos":
         p["nivel"] = filtro.nivel
     if filtro.componente:
@@ -64,46 +67,46 @@ def _parametros(filtro: ll.Filtro, dia: date | None, hoy: date) -> dict[str, str
 @require_GET
 def logs(request: HttpRequest) -> HttpResponse:
     request.seccion = "actividad"  # type: ignore[attr-defined]
-    base = ll.directorio()
     hoy = ll.hoy()
-    disponibles = ll.dias(base)
-    dia = _dia(request.GET, disponibles, hoy)
     filtro, descartado = ll.leer_filtro(request.GET)
-    lectura = ll.leer(base, dia)
-    componentes, busquedas = ll.opciones(lectura.lineas)
-    # Componente y búsqueda, solo si salen ese día: nada de la petición vuelve tal cual.
-    if filtro.componente not in componentes or filtro.busqueda not in busquedas:
+    get_tam = {k: request.GET[k] for k in (f"{PREFIJO}_tam", f"{PREFIJO}_pag")
+               if k in request.GET and request.GET[k].isdigit()}
+    with conectar() as conn:
+        disponibles = ll.dias(conn, hoy)
+        dia = _dia(request.GET, disponibles, hoy)
+        motores = lecturas_motores.nombres(conn)
+        # Primero las opciones del día (sin filtro), para validar el filtro con ellas.
+        opciones = ll.del_dia(conn, dia, ll.Filtro(), 0, 0)
+        # Motor, componente y búsqueda, solo si salen ese día: nada de la petición vuelve tal cual.
         filtro = dataclasses.replace(
-            filtro, componente=filtro.componente if filtro.componente in componentes else "",
-            busqueda=filtro.busqueda if filtro.busqueda in busquedas else "")
-    filtradas = [ln for ln in lectura.lineas if filtro.acepta(ln)]
-    filtradas.reverse()  # lo más reciente arriba
-
-    get = _parametros(filtro, dia, hoy)
-    for clave in (f"{PREFIJO}_tam", f"{PREFIJO}_pag"):
-        if clave in request.GET and request.GET[clave].isdigit():
-            get[clave] = request.GET[clave]
-    pagina = leer_pagina(get, PREFIJO, len(filtradas))
-    lineas = filtradas[pagina.offset: pagina.offset + pagina.tam]
+            filtro, motor=filtro.motor if filtro.motor in opciones.motores else "",
+            componente=filtro.componente if filtro.componente in opciones.componentes else "",
+            busqueda=filtro.busqueda if filtro.busqueda in opciones.busquedas else "")
+        get = {**_parametros(filtro, dia, hoy), **get_tam}
+        total = ll.del_dia(conn, dia, filtro, 0, 0).total if filtro != ll.Filtro() else opciones.total_dia
+        pagina = leer_pagina(get, PREFIJO, total)
+        leido = ll.del_dia(conn, dia, filtro, pagina.offset, pagina.tam)
+        desde = ll.ultimo_id(conn)
     directo = dia == hoy and pagina.numero == 1
     url_directo = None
     if directo:
-        url_directo = enlace({**_parametros(filtro, None, hoy), "dia": hoy.isoformat(), "desde": str(lectura.fin)})
+        url_directo = enlace({**_parametros(filtro, None, hoy), "dia": hoy.isoformat(), "desde": str(desde)})
     dias_opciones = sorted({*disponibles, hoy}, reverse=True)
     contexto = {
         "ruta": "actividad del sistema / logs",
-        "lineas": lineas,
+        "lineas": leido.lineas,
         "filtro": filtro,
         "descartado": descartado,
         "dia": dia,
         "hoy": hoy,
         "dias": dias_opciones,
         "niveles": ll.NIVELES,
-        "componentes": componentes,
-        "busquedas": busquedas,
-        "hay_directorio": base.is_dir(),
-        "recortado": lectura.recortado,
-        "total_dia": len(lectura.lineas),
+        # El motor se ve y se filtra solo con más de uno (como en Búsquedas, 4b).
+        "varios_motores": len(motores) > 1 or len(opciones.motores) > 1,
+        "motores_dia": opciones.motores,
+        "componentes": opciones.componentes,
+        "busquedas": opciones.busquedas,
+        "total_dia": opciones.total_dia,
         "url_directo": url_directo,
         "descargas": [
             {"etiqueta": etiqueta, "enlaces": [
@@ -130,8 +133,6 @@ def _evento(datos: dict[str, object] | None, id_: int, tipo: str | None = None) 
 
 @require_GET
 async def directo(request: HttpRequest) -> StreamingHttpResponse:
-    base = ll.directorio()
-    hoy = ll.hoy()
     filtro, _ = ll.leer_filtro(request.GET)
     try:
         dia = date.fromisoformat(request.GET.get("dia", ""))
@@ -145,27 +146,33 @@ async def directo(request: HttpRequest) -> StreamingHttpResponse:
         yield f"retry: {REINTENTO_MS}\n\n"
         fin = time.monotonic() + DURACION_S
         latido = time.monotonic()
-        while True:
-            if dia != ll.hoy():
-                yield _evento({}, pos, "dia")  # otro día: la página se recarga
-                return
-            lectura = await asyncio.to_thread(ll.leer, base, dia, pos)
-            ultimo = pos
-            for ln in lectura.lineas:
-                if filtro.acepta(ln):
-                    yield _evento(ln.para_directo(), ln.fin)
-                    ultimo = ln.fin
-            if lectura.fin != pos:
-                if ultimo != lectura.fin:
-                    yield _evento(None, lectura.fin)  # solo el id: al reconectar, desde aquí
-                pos = lectura.fin
-                latido = time.monotonic()
-            elif time.monotonic() - latido >= LATIDO_S:
-                yield ": latido\n\n"
-                latido = time.monotonic()
-            if time.monotonic() >= fin:
-                return
-            await asyncio.sleep(SONDEO_S)
+        conn = None
+        try:
+            while True:
+                if dia != ll.hoy():
+                    yield _evento({}, pos, "dia")  # otro día: la página se recarga
+                    return
+                if conn is None:
+                    conn = await asyncio.to_thread(conectar)
+                leidas = await asyncio.to_thread(ll.nuevas, conn, dia, pos, filtro)
+                ultimo = pos
+                for ln in leidas.lineas:
+                    yield _evento(ln.para_directo(), ln.id)
+                    ultimo = ln.id
+                if leidas.hasta != pos:
+                    if ultimo != leidas.hasta:
+                        yield _evento(None, leidas.hasta)  # solo el id: al reconectar, desde aquí
+                    pos = leidas.hasta
+                    latido = time.monotonic()
+                elif time.monotonic() - latido >= LATIDO_S:
+                    yield ": latido\n\n"
+                    latido = time.monotonic()
+                if time.monotonic() >= fin:
+                    return
+                await asyncio.sleep(SONDEO_S)
+        finally:
+            if conn is not None:
+                await asyncio.to_thread(conn.close)
 
     respuesta = StreamingHttpResponse(flujo(), content_type="text/event-stream; charset=utf-8")
     respuesta["X-Accel-Buffering"] = "no"
@@ -174,9 +181,7 @@ async def directo(request: HttpRequest) -> StreamingHttpResponse:
 
 @require_GET
 def descargar(request: HttpRequest) -> HttpResponse:
-    base = ll.directorio()
     hoy = ll.hoy()
-    dia = _dia(request.GET, ll.dias(base), hoy)
     filtro, _ = ll.leer_filtro(request.GET)
     rango = request.GET.get("rango", "dia")
     if rango not in {r for r, _ in ll.RANGOS}:
@@ -185,14 +190,18 @@ def descargar(request: HttpRequest) -> HttpResponse:
     if formato not in ll.FORMATOS:
         formato = "log"
     ahora = lecturas.ahora_madrid()
-    lineas = ll.para_descarga(base, rango, dia, filtro, ahora)
+    with conectar() as conn:
+        dia = _dia(request.GET, ll.dias(conn, hoy), hoy)
+        lineas = ll.para_descarga(conn, rango, dia, filtro, ahora)
+        varios = (len(lecturas_motores.nombres(conn)) > 1 or bool(filtro.motor)
+                  or len({ln.motor for ln in lineas}) > 1)
     nombre = {
         "hora": f"motor-{ahora:%Y-%m-%d-%H%M}-ultima-hora",
         "dia": f"motor-{dia.isoformat()}",
         "7d": f"motor-{ahora:%Y-%m-%d}-7-dias",
     }[rango] + ("-filtrado" if filtro != ll.Filtro() else "")
     if formato == "log":
-        respuesta = HttpResponse(ll.como_log(lineas), content_type="text/plain; charset=utf-8")
+        respuesta = HttpResponse(ll.como_log(lineas, varios), content_type="text/plain; charset=utf-8")
     else:
         respuesta = HttpResponse(ll.como_jsonl_gz(lineas), content_type="application/gzip")
     respuesta["Content-Disposition"] = f'attachment; filename="{nombre}.{formato}"'

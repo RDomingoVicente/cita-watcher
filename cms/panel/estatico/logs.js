@@ -1,4 +1,4 @@
-// Logs del motor en directo (fase 2d-3b). Sin dependencias y sin HTML desde el servidor:
+// Logs de los motores en directo (fase 2d-3b; desde la 4c, de la tabla log_motor). Sin dependencias y sin HTML desde el servidor:
 // cada línea llega como JSON por SSE y se pinta con textContent. Sin JavaScript, la página
 // funciona igual; solo hay que recargar para ver las líneas nuevas.
 (function () {
@@ -9,6 +9,7 @@
   var estado = document.getElementById("estado-directo");
   var boton = document.getElementById("pausar-directo");
   var MAX_FILAS = 1000;
+  var conMotor = caja.getAttribute("data-motor") === "1"; // columna Motor (4c, más de un motor)
   var pausado = false;
   var pendientes = [];
   caja.hidden = false;
@@ -25,6 +26,7 @@
     var tr = document.createElement("tr");
     tr.className = "nivel-" + String(d.nivel).toLowerCase() + (d.grave ? " grave" : "") + " nueva";
     tr.appendChild(celda(d.hora, "m fecha", "Hora"));
+    if (conMotor) { tr.appendChild(celda(d.motor, "m", "Motor")); }
     tr.appendChild(celda(d.nivel, "m nivel", "Nivel"));
     tr.appendChild(celda(d.componente, "m", "Componente"));
     tr.appendChild(celda(d.busqueda || "—", "m", "Búsqueda"));

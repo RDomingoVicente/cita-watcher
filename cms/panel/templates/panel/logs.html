@@ -1,27 +1,21 @@
 {% extends "panel/base.html" %}
 {% load cita %}
-{% block titulo %}Logs del motor{% endblock %}
+{% block titulo %}Logs de los motores{% endblock %}
 {% block contenido %}
 <nav class="pestanas" aria-label="Actividad del sistema">
   <a href="{% url 'panel:actividad' %}">Resumen</a>
   <a class="on" aria-current="page" href="{% url 'panel:actividad_logs' %}">Logs</a>
 </nav>
 
-{% if not hay_directorio %}
-<div class="banner aviso">{% icono "aviso" 16 %}<p>El CMS no ve el directorio de logs del motor (<span class="m">CITA_LOGS_DIR</span>). En el NAS es <span class="m">logs/</span> del stack, montado en solo lectura.</p></div>
-{% endif %}
 {% if descartado %}
 <div class="banner info">{% icono "info" 16 %}<p>El texto buscado parece un dato personal y no se ha buscado: los logs del motor nunca los llevan.</p></div>
-{% endif %}
-{% if recortado %}
-<div class="banner aviso">{% icono "aviso" 16 %}<p>El fichero de este día es muy grande: solo se ven sus últimas líneas. Descárgalo para verlo entero.</p></div>
 {% endif %}
 
 <section class="pn" aria-labelledby="titulo-logs">
   <div class="ph">
-    <h2 id="titulo-logs" class="pt">Logs del motor <span class="m tenue">· {{ dia|date:"D d/m/Y"|lower }} · {{ total_dia|miles }} línea{{ total_dia|pluralize:"s" }}</span></h2>
+    <h2 id="titulo-logs" class="pt">Logs {% if varios_motores %}de los motores{% else %}del motor{% endif %} <span class="m tenue">· {{ dia|date:"D d/m/Y"|lower }} · {{ total_dia|miles }} línea{{ total_dia|pluralize:"s" }}</span></h2>
     {% if url_directo %}
-    <div class="directo" id="directo" data-url="{% url 'panel:actividad_logs_directo' %}{{ url_directo }}" hidden>
+    <div class="directo" id="directo" data-url="{% url 'panel:actividad_logs_directo' %}{{ url_directo }}"{% if varios_motores %} data-motor="1"{% endif %} hidden>
       <span class="m estado-directo" id="estado-directo" aria-live="polite">En directo</span>
       <button type="button" class="mod" id="pausar-directo">Pausar</button>
     </div>
@@ -36,6 +30,13 @@
         <select id="f-dia" name="dia" class="inp">
           {% for d in dias %}<option value="{{ d|date:'Y-m-d' }}"{% if d == dia %} selected{% endif %}>{{ d|date:"D d/m"|lower }}{% if d == hoy %} · hoy{% endif %}</option>{% endfor %}
         </select></div>
+      {% if varios_motores %}
+      <div class="campo"><label for="f-motor" class="k">Motor</label>
+        <select id="f-motor" name="motor" class="inp">
+          <option value="">Todos</option>
+          {% for m in motores_dia %}<option value="{{ m }}"{% if m == filtro.motor %} selected{% endif %}>{{ m }}</option>{% endfor %}
+        </select></div>
+      {% endif %}
       <div class="campo"><label for="f-nivel" class="k">Nivel mínimo</label>
         <select id="f-nivel" name="nivel" class="inp">
           {% for n, e in niveles %}<option value="{{ n }}"{% if n == filtro.nivel %} selected{% endif %}>{{ e }}</option>{% endfor %}
@@ -60,18 +61,19 @@
 
     <div class="tabla-desplazable">
     <table class="logs tarjetas">
-      <thead><tr><th scope="col">Hora</th><th scope="col">Nivel</th><th scope="col">Componente</th><th scope="col">Búsqueda</th><th scope="col">Mensaje</th></tr></thead>
+      <thead><tr><th scope="col">Hora</th>{% if varios_motores %}<th scope="col">Motor</th>{% endif %}<th scope="col">Nivel</th><th scope="col">Componente</th><th scope="col">Búsqueda</th><th scope="col">Mensaje</th></tr></thead>
       <tbody id="lineas-logs">
         {% for ln in lineas %}
         <tr class="nivel-{{ ln.nivel|lower }}{% if ln.grave %} grave{% endif %}">
           <td class="m fecha" data-etiqueta="Hora">{{ ln.instante|date:"H:i:s" }}</td>
+          {% if varios_motores %}<td class="m" data-etiqueta="Motor">{{ ln.motor }}</td>{% endif %}
           <td class="m nivel" data-etiqueta="Nivel">{{ ln.nivel }}</td>
           <td class="m" data-etiqueta="Componente">{{ ln.componente }}{% if ln.orden and ln.orden != "vigilar" %} <span class="tenue">({{ ln.orden }})</span>{% endif %}</td>
           <td class="m" data-etiqueta="Búsqueda">{{ ln.busqueda|default:"—" }}</td>
           <td class="m mensaje" data-etiqueta="Mensaje">{{ ln.mensaje }}{% if ln.traza %}<details><summary>traza</summary><pre>{{ ln.traza }}</pre></details>{% endif %}</td>
         </tr>
         {% empty %}
-        <tr class="sin-lineas"><td colspan="5" class="vacio">{% if con_filtros %}Ninguna línea con estos filtros.{% else %}Ninguna línea este día.{% endif %}</td></tr>
+        <tr class="sin-lineas"><td colspan="{% if varios_motores %}6{% else %}5{% endif %}" class="vacio">{% if con_filtros %}Ninguna línea con estos filtros.{% else %}Ninguna línea este día.{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

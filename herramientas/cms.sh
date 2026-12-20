@@ -6,7 +6,7 @@
 #   herramientas/cms.sh ejemplos    añade a cita_cms_dev citas ficticias en cada estado (fase 2d-1) y el
 #                                   catálogo de ejemplo (2e-3), si la base es de antes
 #                                   y avisos de ntfy y un problema resuelto (fase 2d-3); logs
-#                                   ficticios del motor de ayer y hoy en $CMS_LOGS (fase 2d-3b)
+#                                   ficticios del motor de ayer y hoy en log_motor (2d-3b; 4c)
 #   herramientas/cms.sh test        tests del CMS (base temporal test_cita_cms_dev)
 #   herramientas/cms.sh arrancar    CMS en http://127.0.0.1:8424/ (pide la contraseña)
 #   herramientas/cms.sh arrancar --tailscale
@@ -21,10 +21,8 @@
 #                                   solo para él, con ACL: setfacl -m u:534288:x en ~, <dir> y
 #                                   la carpeta; setfacl -m u:534288:r en el PNG (0600).
 #   herramientas/cms.sh linea [NIVEL] [texto]
-#                                   añade una línea de log ahora (para ver el directo en Logs)
-#   CMS_LOGS=<dir>                  carpeta de logs del motor que monta el CMS (solo lectura);
-#                                   por defecto /tmp/cita-cms-logs, legible para el 10001 del
-#                                   contenedor sin tocar permisos de ~ (Docker sin root)
+#                                   añade una línea de log ahora a log_motor (para ver el
+#                                   directo en Logs; sale a los 2 s, el margen del directo)
 #   herramientas/cms.sh parar       para el CMS local (y cualquier contenedor que ocupe el 8424)
 #   herramientas/cms.sh borrar      borra la base cita_cms_dev (pide confirmación)
 #
@@ -51,7 +49,6 @@ PUERTO=8424
 PASSWORD_ROL=cms-local-no-secreta
 NOMBRE_CONTENEDOR=cita-cms-local
 CLAVE_DEV=clave-ficticia-tests-cms-0123456789  # = panel/tests/datos.CLAVE
-LOGS="${CMS_LOGS:-/tmp/cita-cms-logs}"
 
 # Contenedores que publican el puerto del CMS (también los de antes del nombre fijo).
 en_el_puerto() {
@@ -123,11 +120,11 @@ with psycopg.connect(autocommit=True) as c:
     datos.crear_catalogo(c)  # 2e-3/2f-2: idempotente; las bases de antes de la 2e-3 no lo tenían
     print('catálogo de ejemplo: Burgos, Badajoz y Santa Cruz de Tenerife')
 "
-    echo "logs de ejemplo (ayer y hoy, se sobrescriben):"
-    python3 "$REPO/cms/panel/tests/logs_ejemplo.py" "$LOGS" ;;
+    echo "logs de ejemplo en log_motor (ayer y hoy, se sustituyen):"
+    contenedor cita-cms:test python -m panel.tests.logs_ejemplo ;;
   linea)
-    [ -d "$LOGS" ] || { echo "error: no existe $LOGS (herramientas/cms.sh ejemplos)" >&2; exit 1; }
-    python3 "$REPO/cms/panel/tests/logs_ejemplo.py" "$LOGS" linea "${2:-INFO}" "${3:-línea de prueba}" ;;
+    servidor
+    contenedor cita-cms:test python -m panel.tests.logs_ejemplo linea "${2:-INFO}" "${3:-línea de prueba}" ;;
   test)
     servidor
     contenedor cita-cms:test python manage.py test panel -v 2 ;;
@@ -173,12 +170,6 @@ with psycopg.connect(autocommit=True) as c:
       [ -d "$CMS_CITAS" ] || { echo "error: CMS_CITAS=$CMS_CITAS no es un directorio" >&2; exit 1; }
       ENTORNO+=(-e CITA_CITAS_DIR=/citas -v "$(cd "$CMS_CITAS" && pwd):/citas:ro")
       echo "justificantes desde $CMS_CITAS (solo lectura)"
-    fi
-    if [ -d "$LOGS" ]; then
-      ENTORNO+=(-e CITA_LOGS_DIR=/logs -v "$(cd "$LOGS" && pwd):/logs:ro")
-      echo "logs del motor desde $LOGS (solo lectura)"
-    else
-      echo "sin logs de ejemplo ($LOGS): herramientas/cms.sh ejemplos los crea"
     fi
     PUBLICAR=(--name "$NOMBRE_CONTENEDOR" -p "$IP:$PUERTO:8000")
     echo "CMS local en http://$IP:$PUERTO/   (usuario admin; Ctrl-C para parar)"

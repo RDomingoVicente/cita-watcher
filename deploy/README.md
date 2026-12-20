@@ -343,10 +343,16 @@ Tras migrar, se relanza `vigilar` sin reiniciar el contenedor:
 `migrar` también da login al rol de solo lectura `cita_ro` con `CITA_RO_PASSWORD`. Si está
 vacía, `cita_ro` queda sin login.
 
-### Desplegar la etapa 4 (motores, 4a y 4b): pasos extra
+### Desplegar la etapa 4 (motores, 4a a 4e): pasos extra
 
-La primera versión con las migraciones 0032 y 0033 (motor) y 0012 (CMS) pide, además de
-lo de siempre:
+Decisión del usuario (20/12/2026): una sola versión con la etapa 4 completa, para parar
+`vigilar` una sola vez. La primera versión con las migraciones 0032 a 0034 (motor) y 0012
+y 0013 (CMS) pide, además de lo de siempre (y de lo que añada la 4e):
+
+0. **Copiar al NAS el `compose.yaml` nuevo** (no va en las imágenes). Desde la 4c el motor
+   lleva `CITA_LOGS_BASE: "1"` (logs también en la tabla `log_motor`) y el CMS ya no monta
+   `./logs`: la pestaña Logs lee de la base. `logs/` sigue en el NAS como respaldo del
+   motor. Lo anterior al despliegue no se ve en el CMS (solo en esos ficheros).
 
 1. **Antes de `./actualizar`**, añadir al `.env` del NAS:
    ```sh
@@ -360,7 +366,8 @@ lo de siempre:
    ./cita motor ver NAS     # IP y ASN de salida tras la primera consulta
    ```
    En el CMS aparece la sección «Motores». Con un solo motor, Búsquedas y la cabecera se
-   ven como antes.
+   ven como antes. En Actividad › Logs salen las líneas del motor desde el arranque; si no
+   sale ninguna, `docker compose logs watcher | grep "sin guardar en la base"`.
 4. Si se va a admitir cualquier proveedor (ver «Cambio de proveedor»), fijar
    `asn.esperado` a 0 **después** de desplegar: las versiones anteriores rechazan el 0.
 
@@ -463,7 +470,9 @@ docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WH
 - `logs/` (v0.4.0): logs del motor en JSON por líneas, un fichero por día de Madrid
   (`AAAA-MM-DD.jsonl`), sin datos personales. `vigilar` borra los de más de
   `logs.retencion_dias` días (30). Si el directorio no existe o no es del 10001, el motor
-  sigue (solo por stderr) y lo dice una vez en `docker compose logs watcher`.
+  sigue (solo por stderr) y lo dice una vez en `docker compose logs watcher`. Desde la 4c
+  es el respaldo local: el CMS lee la tabla `log_motor` (misma retención, la purga el
+  vigía).
 - `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados**. La clave
   (`CITA_CLAVE_DATOS`) no debe viajar con ellos.
 
