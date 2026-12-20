@@ -2,9 +2,11 @@
 justificante, y lo que se registra a mano (anulación, asistencia, cerrar una reserva
 parada, y pasar a pausada o archivar la búsqueda de una cita anulada).
 
-El justificante (PNG de citas/ y el PDF que se genera de él) es la única excepción de
-datos personales en claro del CMS (principio 4): se sirve con no-store y nunca se escribe
-en disco ni en logs. El resto de pantallas, como siempre: alias y datos sin personas.
+El justificante (PNG y el PDF que se genera de él) es la única excepción de datos
+personales en claro del CMS (principio 4): se sirve con no-store y nunca se escribe en
+disco ni en logs. Desde la 4d (0035) sale de la tabla `justificante` si la reserva lo
+tiene `en_base`; si no (los anteriores a la 4d, o uno aún pendiente), de citas/.
+El resto de pantallas, como siempre: alias y datos sin personas.
 """
 
 from __future__ import annotations
@@ -127,7 +129,27 @@ def _cita_o_404(consulta_id: int) -> lecturas.FilaCita:
     return fila
 
 
-def _justificante(fila: lecturas.FilaCita) -> Path | None:
+def _justificante(fila: lecturas.FilaCita) -> bool:
+    """Si hay PNG del justificante, en la base (4d) o en citas/."""
+    if fila.justificante == "en_base":
+        with conectar() as conn:
+            if lecturas.hay_png_en_base(conn, fila.consulta_id):
+                return True
+    return _png_en_citas(fila) is not None
+
+
+def _png(fila: lecturas.FilaCita) -> bytes | None:
+    """Los bytes del PNG (en memoria): de la base si está, si no de citas/."""
+    if fila.justificante == "en_base":
+        with conectar() as conn:
+            datos = lecturas.png_en_base(conn, fila.consulta_id)
+        if datos is not None:
+            return datos
+    png = _png_en_citas(fila)
+    return png.read_bytes() if png is not None else None
+
+
+def _png_en_citas(fila: lecturas.FilaCita) -> Path | None:
     """El PNG del justificante en citas/, si existe. Solo el nombre de la carpeta sale de la
     base (y con su patrón): nunca se sigue una ruta arbitraria."""
     if not fila.dir_capturas:
@@ -163,7 +185,7 @@ def cita(request: HttpRequest, consulta_id: int) -> HttpResponse:
     contexto = {
         "ruta": f"citas / {fila.busqueda}",
         "f": fila,
-        "justificante": _justificante(fila) is not None,
+        "justificante": _justificante(fila),
         "motivos": list(datos_citas.MOTIVOS_ANULACION.items()),
         "motivo_texto": datos_citas.MOTIVOS_ANULACION.get(fila.motivo_anulacion or "", ""),
         "asistencias": list(datos_citas.ASISTENCIAS.items()),
@@ -181,15 +203,15 @@ def justificante(request: HttpRequest, consulta_id: int, formato: str) -> HttpRe
     """PNG tal cual o PDF generado al pedirlo (en memoria). Datos personales: no-store."""
     if formato not in ("png", "pdf"):
         raise Http404("formato no disponible")
-    png = _justificante(_cita_o_404(consulta_id))
+    png = _png(_cita_o_404(consulta_id))
     if png is None:
         raise Http404("esta cita no tiene justificante")
     if formato == "png":
-        return FileResponse(png.open("rb"), content_type="image/png")
+        return HttpResponse(png, content_type="image/png")
     from PIL import Image  # solo en la imagen del CMS
 
     salida = io.BytesIO()
-    with Image.open(png) as imagen:
+    with Image.open(io.BytesIO(png)) as imagen:
         imagen.convert("RGB").save(salida, "PDF", resolution=96.0)
     salida.seek(0)
     return FileResponse(salida, content_type="application/pdf", as_attachment=True,

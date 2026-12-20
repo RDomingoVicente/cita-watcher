@@ -64,7 +64,7 @@ from typing import Any
 import psycopg
 
 from cita_watcher import __version__, avisos, breaker, config, db, logs, motores, planificador, problemas, reconocer, recorrido
-from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, parametros, reconocimientos
+from cita_watcher.datos import CANAL_BUSQUEDAS, busquedas, consultas, justificantes, parametros, reconocimientos
 from cita_watcher.datos.parametros import Parametros
 from cita_watcher.icp import intervalo
 from cita_watcher.icp import sesion as sesion_icp
@@ -192,6 +192,11 @@ class Coordinador:
         # Motor parado (4b): última revisión de los otros motores (monotónico).
         self._revision_motores: float | None = None
         self._purga_logs: float | None = None
+        # Justificantes (4d, 0035): qué hacer con la copia local tras subirlo (falla al
+        # arrancar si CITA_JUSTIFICANTE_LOCAL no es válida) y los que no tienen carpeta (no
+        # se reintentan hasta reiniciar: solo se avisa).
+        self.copia_justificantes = justificantes.copia_local()
+        self._sin_carpeta: set[int] = set()
 
     # --- resultados ------------------------------------------------------------------
 
@@ -418,6 +423,78 @@ class Coordinador:
         if borradas:
             log.info("log_motor: %d línea(s) de más de %d días borradas", borradas, params.logs_retencion_dias)
 
+    def subir_justificantes(self, params: Parametros) -> None:
+        """Fase 4d (0035): reintenta subir a la base los justificantes de este motor que se
+        quedaron `pendiente` (la base falló al terminar la reserva). Cada `LATIDO_S`. Si
+        alguno no se puede subir, aviso «Justificante sin subir» (deduplicado, por motor);
+        cuando ya no queda ninguno, se resuelve. Un fallo se registra y no para nada."""
+        try:
+            pendientes = justificantes.pendientes(self.conn, self.motor)
+        except psycopg.Error as exc:
+            log.error("no se pudo mirar los justificantes pendientes: %s", type(exc).__name__)
+            return
+        sin_subir: list[int] = []
+        base_caida = False
+        for p in pendientes:
+            if p.consulta_id in self._sin_carpeta or base_caida:
+                sin_subir.append(p.consulta_id)
+                continue
+            try:
+                justificantes.subir(
+                    self.conn, p.consulta_id, p.carpeta, self.motor, recorrido.directorio_citas(),
+                    self.copia_justificantes,
+                )
+            except justificantes.SinJustificante as exc:
+                if self._ya_en_base(p.consulta_id):  # lo subió a la vez su trabajador
+                    continue
+                self._sin_carpeta.add(p.consulta_id)
+                sin_subir.append(p.consulta_id)
+                log.error("justificante de la consulta %d sin subir: %s", p.consulta_id, exc)
+            except psycopg.Error as exc:
+                base_caida = True
+                sin_subir.append(p.consulta_id)
+                log.warning("justificante de la consulta %d sin subir (%s)", p.consulta_id, type(exc).__name__)
+        notificar = self.notificar_de(self.conn)
+        sin_sesion = recorrido.EstadoBusqueda()
+        try:
+            if not sin_subir:
+                for r in problemas.resolver(self.conn, problemas.JUSTIFICANTE, motor=self.motor):
+                    log.info("justificantes de %s: todos en la base", self.motor)
+                    if r.notificado:
+                        recorrido._notificar(
+                            notificar, sin_sesion, f"Justificantes en la base · {self.motor}",
+                            "Ya no queda ningún justificante de este motor sin subir.", 2, avisos.ESTADO,
+                        )
+                return
+            perdidos = sum(1 for c in sin_subir if c in self._sin_carpeta)
+            activo = problemas.activar(
+                self.conn, problemas.JUSTIFICANTE, params.avisos_recordatorio_s,
+                {"consultas": sin_subir, "sin_carpeta": perdidos}, motor=self.motor,
+            )
+        except psycopg.Error as exc:
+            log.error("no se pudo registrar los justificantes sin subir: %s", type(exc).__name__)
+            return
+        if activo.accion == problemas.NADA:
+            return
+        titulo = f"Justificante sin subir · {self.motor}" + (" (sigue)" if activo.accion == problemas.RECORDAR else "")
+        cuerpo = (f"{len(sin_subir)} justificante(s) de reservas de este motor sin guardar en la base "
+                  f"(consultas {', '.join(map(str, sin_subir[:10]))}). Siguen en su carpeta citas/.")
+        if perdidos:
+            cuerpo += f" De ellos, {perdidos} sin carpeta o sin ficheros: no se reintentan; revisa citas/."
+        else:
+            cuerpo += " Se reintenta cada minuto."
+        if recorrido._notificar(notificar, sin_sesion, titulo, cuerpo, 4, avisos.ESTADO):
+            problemas.avisado(self.conn, activo.id)
+
+    def _ya_en_base(self, consulta_id: int) -> bool:
+        try:
+            fila = self.conn.execute(
+                "SELECT justificante FROM sesion_reserva WHERE consulta_id = %s", (consulta_id,)
+            ).fetchone()
+        except psycopg.Error:
+            return False
+        return fila is not None and fila[0] == "en_base"
+
     def _navegadores(self, reservando: int | None) -> tuple[int, list[Trabajador]]:
         """(navegadores abiertos, los que se pueden cerrar del más viejo sin usar al más
         reciente: libres, ni de la persona ni reservando)."""
@@ -451,6 +528,7 @@ class Coordinador:
         self._avisar(params)
         if self._revision_motores is None or time.monotonic() - self._revision_motores >= LATIDO_S:
             self._revision_motores = time.monotonic()
+            self.subir_justificantes(params)
             self.revisar_motores(params)
         if reservando is not None:  # el plazo de la persona cuenta desde el HAY_CITA
             self.en_manos_desde.setdefault(reservando, self._despachado.get(reservando, ahora))

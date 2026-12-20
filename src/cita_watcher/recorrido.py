@@ -48,11 +48,11 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from cita_watcher import avisos, breaker, config, motores, problemas
-from cita_watcher.datos import busquedas, citas, consultas, titulares
+from cita_watcher.datos import busquedas, citas, consultas, justificantes, titulares
 from cita_watcher.datos import perfiles as datos_perfiles
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.datos.parametros import Parametros
-from cita_watcher.errores import ErrorUsuario
+from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.icp import clasificador as cl
 from cita_watcher.icp import intervalo
 from cita_watcher.icp import reserva as reserva_icp
@@ -609,6 +609,7 @@ def _reservar(
             citas.cerrar_sesion(
                 conn, consulta_id, resultado="confirmada", paso=rr.paso, detalle=detalle, dir_capturas=rr.justificante
             )
+            subir_justificante(conn, consulta_id, rr.justificante)
             if rr.fecha is not None:
                 citas.registrar_cita(
                     conn, consulta_id, fecha=rr.fecha, hora=rr.hora, oficina=rr.oficina, localizador=rr.localizador
@@ -625,6 +626,7 @@ def _reservar(
                 conn, consulta_id, resultado="sin_confirmacion", paso=rr.paso, detalle=detalle,
                 dir_capturas=rr.justificante, cerrar=False,
             )
+            subir_justificante(conn, consulta_id, rr.justificante)
             busquedas.desactivar(conn, alias=objetivo.titular, origen="reserva")
             aviso = (
                 f"REVISAR {objetivo.nombre}: se confirmó la cita pero la página final no se reconoce "
@@ -651,6 +653,24 @@ def _reservar(
         if cerrar_sesion:
             cerrar(estado)
         return aviso, rr
+
+
+def subir_justificante(conn: psycopg.Connection, consulta_id: int, carpeta: str | None) -> bool:
+    """Fase 4d (0035): sube el justificante recién guardado a la base. Si no se puede, queda
+    `pendiente` y `vigilar` lo reintenta (con aviso); la reserva ya está hecha y no se toca."""
+    if carpeta is None:
+        return False
+    try:
+        justificantes.subir(
+            conn, consulta_id, carpeta, config.motor(), directorio_citas(), justificantes.copia_local()
+        )
+    except (psycopg.Error, justificantes.SinJustificante, ErrorConfiguracion) as exc:
+        log.warning(
+            "justificante de la consulta %d sin subir a la base (%s); queda pendiente", consulta_id,
+            type(exc).__name__,
+        )
+        return False
+    return True
 
 
 ZONA_CAPTCHA = "zona.json"

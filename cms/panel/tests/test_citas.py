@@ -33,6 +33,7 @@ class Citas(ConSesion):
         with admin() as c:
             ids = "(SELECT c.id FROM consulta c JOIN busqueda b ON b.id = c.busqueda_id WHERE b.nombre = %s)"
             c.execute(f"DELETE FROM cita_reservada WHERE consulta_id IN {ids}", (NOMBRE,))
+            c.execute(f"DELETE FROM justificante WHERE consulta_id IN {ids}", (NOMBRE,))  # 0035
             c.execute(f"DELETE FROM sesion_reserva WHERE consulta_id IN {ids}", (NOMBRE,))
             c.execute(f"DELETE FROM consulta WHERE id IN {ids}", (NOMBRE,))
             c.execute("DELETE FROM busqueda_evento WHERE busqueda_id = (SELECT id FROM busqueda WHERE nombre = %s)",
@@ -211,6 +212,79 @@ class Citas(ConSesion):
             with admin() as c:
                 c.execute("UPDATE sesion_reserva SET dir_capturas = '/etc/../etc' WHERE consulta_id = %s",
                           (self.consulta,))
+            self.assertEqual(self.client.get(f"/citas/{self.consulta}/justificante.png").status_code, 404)
+
+    # --- justificante en la base (4d, 0035) ----------------------------------------------
+
+    def en_base(self, *, png: bytes | None, estado: str = "en_base") -> None:
+        with admin() as c:
+            c.execute("UPDATE sesion_reserva SET motor = 'NAS', justificante = %s WHERE consulta_id = %s",
+                      (estado, self.consulta))
+            c.execute("INSERT INTO justificante (consulta_id, motor, png, html) VALUES (%s, 'NAS', %s, %s)",
+                      (self.consulta, png, b"<html>justificante</html>"))
+
+    @staticmethod
+    def png(color: str = "white") -> bytes:
+        import io
+
+        from PIL import Image
+
+        salida = io.BytesIO()
+        Image.new("RGB", (40, 80), color).save(salida, "PNG")
+        return salida.getvalue()
+
+    def test_justificante_desde_la_base(self) -> None:
+        """Motor remoto: la carpeta no está en citas/ del NAS; el PNG sale de la tabla."""
+        png = self.png()
+        with tempfile.TemporaryDirectory() as base, mock.patch.dict(os.environ, {"CITA_CITAS_DIR": base}):
+            self.sesion(carpeta=CARPETA)
+            self.en_base(png=png)
+            self.cita()
+            r = self.client.get(f"/citas/{self.consulta}")
+            self.assertContains(r, "Descargar PDF")
+            r = self.client.get(f"/citas/{self.consulta}/justificante.png")
+            self.assertEqual((r.status_code, r["Content-Type"], r.content), (200, "image/png", png))
+            self.assertIn("no-store", r["Cache-Control"])
+            r = self.client.get(f"/citas/{self.consulta}/justificante.pdf")
+            self.assertEqual((r.status_code, r["Content-Type"]), (200, "application/pdf"))
+            self.assertTrue(b"".join(r.streaming_content).startswith(b"%PDF"))
+            self.assertIn("no-store", r["Cache-Control"])
+
+    def test_la_base_manda_sobre_citas(self) -> None:
+        """Con el justificante en la base y también en citas/ (el NAS conserva la copia), se
+        sirve el de la base."""
+        de_la_base, del_fichero = self.png("white"), self.png("black")
+        with tempfile.TemporaryDirectory() as base, mock.patch.dict(os.environ, {"CITA_CITAS_DIR": base}):
+            (Path(base) / CARPETA).mkdir()
+            (Path(base) / CARPETA / "justificante.png").write_bytes(del_fichero)
+            self.sesion(carpeta=CARPETA)
+            self.en_base(png=de_la_base)
+            self.assertEqual(self.client.get(f"/citas/{self.consulta}/justificante.png").content, de_la_base)
+
+    def test_pendiente_sale_de_citas(self) -> None:
+        """Aún sin subir (o anterior a la 4d): de citas/, como antes. Una fila sin PNG en la
+        base (solo HTML) tampoco tapa el fichero."""
+        del_fichero = self.png("black")
+        with tempfile.TemporaryDirectory() as base, mock.patch.dict(os.environ, {"CITA_CITAS_DIR": base}):
+            (Path(base) / CARPETA).mkdir()
+            (Path(base) / CARPETA / "justificante.png").write_bytes(del_fichero)
+            self.sesion(carpeta=CARPETA)
+            with admin() as c:
+                c.execute("UPDATE sesion_reserva SET motor = 'NAS', justificante = 'pendiente' "
+                          "WHERE consulta_id = %s", (self.consulta,))
+            self.assertEqual(self.client.get(f"/citas/{self.consulta}/justificante.png").content, del_fichero)
+            with admin() as c:
+                c.execute("DELETE FROM sesion_reserva WHERE consulta_id = %s", (self.consulta,))
+            self.sesion(carpeta=CARPETA)
+            self.en_base(png=None)
+            self.assertEqual(self.client.get(f"/citas/{self.consulta}/justificante.png").content, del_fichero)
+
+    def test_en_base_sin_png_ni_fichero_es_404(self) -> None:
+        with tempfile.TemporaryDirectory() as base, mock.patch.dict(os.environ, {"CITA_CITAS_DIR": base}):
+            self.sesion(carpeta=CARPETA)
+            self.en_base(png=None)
+            self.cita()
+            self.assertNotContains(self.client.get(f"/citas/{self.consulta}"), "Descargar PDF")
             self.assertEqual(self.client.get(f"/citas/{self.consulta}/justificante.png").status_code, 404)
 
     # --- anular, pausar y borrar ---------------------------------------------------------

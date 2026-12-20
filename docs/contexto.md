@@ -361,6 +361,13 @@ de salida, con su nombre en `CITA_MOTOR` (obligatorio) y dado de alta en la tabl
   Logs del CMS lee solo de ahí (filtro y columna de motor con más de uno; directo por
   `id`, con 2 s de margen porque dos motores confirman fuera de orden). Lo anterior al
   despliegue queda solo en los ficheros (decisión del usuario, 20/12/2026).
+- Justificantes en la base (4d, 0035 y CMS 0014): el motor que reserva sube el PNG y el
+  HTML a la tabla `justificante`, **en claro** (decisión del usuario, 19/12/2026), y marca
+  `sesion_reserva.justificante = 'en_base'`. Si la base falla queda `pendiente`: `vigilar`
+  lo reintenta cada minuto con aviso «Justificante sin subir». `cita_ro` no lee la tabla;
+  el CMS sí (solo `SELECT`) y la usa antes que `citas/`. El NAS conserva su copia en
+  `citas/`; el remoto la borra tras confirmar (`CITA_JUSTIFICANTE_LOCAL=borrar`). Los
+  anteriores a la 4d siguen solo en `citas/`.
 - **Sin verificar contra ICP real** con más de 1: cómo responde F5 a dos navegadores a la
   vez desde la misma IP. Con 1, nada cambia.
 

@@ -85,7 +85,8 @@ def test_cita_ro_lee_todo_menos_titular_y_no_escribe(conn: psycopg.Connection) -
             {"oid": oid},
         ).fetchone()
         assert fila is not None
-        assert fila[0] is (nombre != "titular"), f"SELECT de cita_ro sobre {nombre}"
+        # titular: cifrado; justificante (0035, 4d): datos personales en claro.
+        assert fila[0] is (nombre not in ("titular", "justificante")), f"SELECT de cita_ro sobre {nombre}"
         assert fila[1] is False, f"cita_ro puede escribir en {nombre}"
 
 

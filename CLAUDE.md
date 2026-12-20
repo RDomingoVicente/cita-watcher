@@ -101,7 +101,10 @@ Antes de cualquier cambio, leer:
   parado», motor 0033 y CMS 0012) escrita el 19/12/2026, tests en verde el 20/12, en `main`; sin desplegar.
   **4c** (logs de los motores en la tabla `log_motor` con `CITA_LOGS_BASE=1`; la pestaña
   Logs lee de la base; motor 0034 y CMS 0013) escrita el 20/12/2026, tests en verde el 20/12, en
-  `main`; sin desplegar. **Despliegue único con la etapa 4 completa** (decisión del usuario, 20/12/2026:
+  `main`; sin desplegar. **4d** (justificantes en la tabla `justificante`, en claro; subida
+  al reservar y reintento con aviso en `vigilar`; el CMS los sirve desde la base o, si no,
+  desde `citas/`; motor 0035 y CMS 0014) escrita el 20/12/2026, tests en verde el 20/12, en `main`.
+  **Despliegue único con la etapa 4 completa** (decisión del usuario, 20/12/2026:
   parar `vigilar` una sola vez); hasta entonces, sin tags.
 
 ## Estructura
@@ -210,10 +213,16 @@ bloquea la IP de casa durante horas o días.
 
 - NIE y nombre de los titulares solo en la tabla `titular`, cifrados con pgcrypto
   (`CITA_CLAVE_DATOS`). Nunca en logs, notificaciones, nombres de fichero, fixtures ni
-  mensajes de error.
+  mensajes de error. **Única excepción en la base** (decisión del usuario, 19/12/2026;
+  4d, 0035): la tabla `justificante`, **en claro**, como los ficheros de `citas/`; la
+  protegen los permisos (`cita_ro` sin acceso, `cita_cms` solo `SELECT`, el rol del motor
+  remoto solo `INSERT`). Tests de permisos y de datos personales.
 - Todo HTML que se guarde fuera de una sesión de reserva se ofusca antes de escribirlo.
 - Los justificantes de reserva (directorio `citas/`) son los únicos ficheros con datos
   personales: dueño 10001, permisos 0700/0600, fuera de cualquier copia que salga del NAS.
+  Desde la 4d también van en las copias de la base (`copias/`, `pg_dump`), que tampoco
+  salen del NAS. El motor remoto borra su copia local cuando la base confirma la subida
+  (`CITA_JUSTIFICANTE_LOCAL=borrar`).
 - Hay un test que recorre el flujo con un titular ficticio y comprueba que su NIE y su
   nombre no aparecen en los logs ni en los ficheros ofuscados.
 

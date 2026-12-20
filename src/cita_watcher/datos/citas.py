@@ -5,7 +5,9 @@
 - `tiene_cita`: el titular ya tiene una cita reservada de hoy en adelante; no se reserva
   otra.
 - `abrir_sesion` / `cerrar_sesion`: fila de `sesion_reserva` (modo, paso, resultado,
-  detalle ya ofuscado y directorio del justificante).
+  detalle ya ofuscado y directorio del justificante). Desde la 0035 (fase 4d), con el
+  motor que reserva y, si hay justificante, `justificante = 'pendiente'` hasta que
+  `datos.justificantes.subir` lo deja en la base.
 - `registrar_cita`: fila de `cita_reservada` (localizador, fecha, hora y oficina, sin
   datos personales).
 - `anular`, `marcar_asistencia` y `cerrar_a_mano` (fase 2d-1, 0019): lo que se registra a
@@ -23,6 +25,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from cita_watcher import config
 from cita_watcher.datos import notificar_cambio
 from cita_watcher.errores import ErrorUsuario
 
@@ -69,8 +72,8 @@ def tiene_cita(conn: psycopg.Connection, id_titular: int) -> bool:
 def abrir_sesion(conn: psycopg.Connection, consulta_id: int, modo: str = "automatica") -> None:
     with conn.transaction():
         conn.execute(
-            "INSERT INTO sesion_reserva (consulta_id, abierta, modo) VALUES (%s, clock_timestamp(), %s)",
-            (consulta_id, modo),
+            "INSERT INTO sesion_reserva (consulta_id, abierta, modo, motor) VALUES (%s, clock_timestamp(), %s, %s)",
+            (consulta_id, modo, config.motor()),
         )
 
 
@@ -110,12 +113,16 @@ def cerrar_sesion(
             UPDATE sesion_reserva
             SET resultado = %(resultado)s, paso = %(paso)s, detalle = %(detalle)s,
                 dir_capturas = coalesce(%(dir)s, dir_capturas),
+                justificante = CASE WHEN %(dir)s::text IS NOT NULL AND justificante IS NULL
+                                    THEN 'pendiente' ELSE justificante END,
+                motor = CASE WHEN %(dir)s::text IS NOT NULL THEN coalesce(motor, %(motor)s) ELSE motor END,
                 cerrada = CASE WHEN %(cerrar)s THEN clock_timestamp() ELSE cerrada END
             WHERE consulta_id = %(id)s
             """,
             {
                 "resultado": resultado, "paso": paso, "detalle": Jsonb(detalle) if detalle else None,
                 "dir": dir_capturas, "cerrar": cerrar, "id": consulta_id,
+                "motor": config.motor() if dir_capturas is not None else None,
             },
         )
 

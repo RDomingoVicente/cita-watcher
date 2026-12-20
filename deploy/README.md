@@ -346,8 +346,8 @@ vacía, `cita_ro` queda sin login.
 ### Desplegar la etapa 4 (motores, 4a a 4e): pasos extra
 
 Decisión del usuario (20/12/2026): una sola versión con la etapa 4 completa, para parar
-`vigilar` una sola vez. La primera versión con las migraciones 0032 a 0034 (motor) y 0012
-y 0013 (CMS) pide, además de lo de siempre (y de lo que añada la 4e):
+`vigilar` una sola vez. La primera versión con las migraciones 0032 a 0035 (motor) y 0012
+a 0014 (CMS) pide, además de lo de siempre (y de lo que añada la 4e):
 
 0. **Copiar al NAS el `compose.yaml` nuevo** (no va en las imágenes). Desde la 4c el motor
    lleva `CITA_LOGS_BASE: "1"` (logs también en la tabla `log_motor`) y el CMS ya no monta
@@ -368,6 +368,9 @@ y 0013 (CMS) pide, además de lo de siempre (y de lo que añada la 4e):
    En el CMS aparece la sección «Motores». Con un solo motor, Búsquedas y la cabecera se
    ven como antes. En Actividad › Logs salen las líneas del motor desde el arranque; si no
    sale ninguna, `docker compose logs watcher | grep "sin guardar en la base"`.
+   Justificantes (4d): nada que hacer en el NAS (`CITA_JUSTIFICANTE_LOCAL` sin poner =
+   `conservar`; el CMS sigue montando `citas/` para los antiguos). Desde esta versión la
+   tabla `justificante` lleva datos personales en claro y va en las copias de `copias/`.
 4. Si se va a admitir cualquier proveedor (ver «Cambio de proveedor»), fijar
    `asn.esperado` a 0 **después** de desplegar: las versiones anteriores rechazan el 0.
 

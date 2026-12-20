@@ -867,6 +867,7 @@ class FilaCita:
     busqueda_archivada: bool
     estado: str = ""
     sin_cerrar: bool = False  # PARADA porque pasó el plazo sin que el motor la cerrara
+    justificante: str | None = None  # 0035 (4d): 'pendiente', 'en_base' o None (solo en citas/)
 
     @property
     def clase(self) -> str:
@@ -930,7 +931,8 @@ def _estado_cita(f: FilaCita, ahora: datetime, plazo_s: float) -> None:
 SQL_CITAS = """
 SELECT c.id, b.nombre, b.perfil, t.alias, c.inicio, s.abierta, s.cerrada, s.resultado, s.modo, s.paso,
        s.detalle, s.dir_capturas, r.id, r.fecha_cita, r.hora_cita, r.oficina, r.localizador, r.origen,
-       r.anulada, r.motivo_anulacion, r.asistencia, b.anulada IS NOT NULL, b.archivada IS NOT NULL
+       r.anulada, r.motivo_anulacion, r.asistencia, b.anulada IS NOT NULL, b.archivada IS NOT NULL,
+       s.justificante
 FROM consulta c
 JOIN busqueda b ON b.id = c.busqueda_id
 LEFT JOIN titular t ON t.id = b.titular_id
@@ -941,6 +943,20 @@ ORDER BY coalesce(s.abierta, r.reservada) DESC
 """
 
 
+def hay_png_en_base(conn: psycopg.Connection, consulta_id: int) -> bool:
+    """Fase 4d (0035): si la tabla `justificante` tiene el PNG de esa reserva (sin leerlo)."""
+    fila = conn.execute(
+        "SELECT png IS NOT NULL FROM justificante WHERE consulta_id = %s", (consulta_id,)
+    ).fetchone()
+    return bool(fila and fila[0])
+
+
+def png_en_base(conn: psycopg.Connection, consulta_id: int) -> bytes | None:
+    """El PNG del justificante desde la base (datos personales en claro: solo en memoria)."""
+    fila = conn.execute("SELECT png FROM justificante WHERE consulta_id = %s", (consulta_id,)).fetchone()
+    return bytes(fila[0]) if fila and fila[0] is not None else None
+
+
 def _filas_citas(conn: psycopg.Connection, filtro: str = "", args: tuple = ()) -> list[FilaCita]:
     catalogo = tramites(conn)
     ahora = datetime.now(MADRID)
@@ -948,11 +964,11 @@ def _filas_citas(conn: psycopg.Connection, filtro: str = "", args: tuple = ()) -
     filas = []
     for (cid, nombre, perfil, alias, inicio, abierta, cerrada, resultado, modo, paso, detalle, dir_capturas,
          rid, fecha, hora, oficina, localizador, origen, anulada, motivo, asistencia, b_anulada,
-         b_archivada) in conn.execute(SQL_CITAS.format(filtro=filtro), args):
+         b_archivada, justificante) in conn.execute(SQL_CITAS.format(filtro=filtro), args):
         f = FilaCita(
             cid, nombre, perfil, catalogo.get(perfil), alias, inicio, abierta, cerrada, resultado, modo, paso,
             detalle, dir_capturas, rid, Cita(fecha, hora, oficina, localizador) if fecha else None, origen,
-            anulada, motivo, asistencia, b_anulada, b_archivada,
+            anulada, motivo, asistencia, b_anulada, b_archivada, justificante=justificante,
         )
         _estado_cita(f, ahora, plazo)
         filas.append(f)

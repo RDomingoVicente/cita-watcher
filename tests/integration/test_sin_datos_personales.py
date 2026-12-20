@@ -154,15 +154,67 @@ def test_flujo_completo_sin_datos_personales(
 
     # Ninguna columna de ninguna tabla contiene los datos en claro (titular ya borrado,
     # pero se comprueba igual todo el esquema).
+    comprobar_tablas(conn)
+
+
+# Única tabla con datos personales en claro (0035, fase 4d; decisión del usuario,
+# 19/12/2026): el justificante, como los ficheros de citas/.
+CON_DATOS_EN_CLARO = {"justificante"}
+
+
+def comprobar_tablas(conn: psycopg.Connection) -> None:
+    """Ninguna fila de ninguna tabla de public lleva el NIE, el nombre, el móvil ni el
+    correo en claro, salvo CON_DATOS_EN_CLARO."""
     tablas = [
         f[0]
         for f in conn.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
         )
     ]
+    assert "justificante" in tablas
     for tabla in tablas:
+        if tabla in CON_DATOS_EN_CLARO:
+            continue
         for (fila,) in conn.execute(f'SELECT t::text FROM "{tabla}" t'):
             comprobar_limpio(fila, f"tabla {tabla}")
+
+
+def test_justificante_solo_en_su_tabla(
+    conn: psycopg.Connection, entorno: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Fase 4d: el justificante (con el NIE y el nombre en claro) se sube a la tabla
+    `justificante` y a ninguna otra parte: ni a otras tablas, ni a log_motor, ni a los
+    logs, ni a los avisos. Con la copia local borrada tras subirlo (motor remoto)."""
+    monkeypatch.setenv("CITA_LOGS_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("CITA_LOGS_BASE", "1")
+    monkeypatch.setenv("CITA_CAPTURAS_DIR", str(tmp_path / "capturas"))
+    monkeypatch.setenv("CITA_CITAS_DIR", str(tmp_path / "citas"))
+    monkeypatch.setenv("CITA_JUSTIFICANTE_LOCAL", "borrar")
+    logs.configurar()
+    logging.getLogger("cita_watcher").setLevel(logging.INFO)
+    carpeta = tmp_path / "citas" / "20261220-101500-b1"
+    carpeta.mkdir(parents=True)
+    html = f"<p>Justificante de cita</p><p>{NIE_FICTICIO} {NOMBRE_FICTICIO} {MOVIL_FICTICIO}</p>"
+    (carpeta / "justificante.html").write_text(html, encoding="utf-8")
+    (carpeta / "justificante.png").write_bytes(b"\x89PNG\r\n\x1a\n" + NIE_FICTICIO.encode())
+    b = Banco(conn, resultado_reserva(reserva.RESERVADA, justificante=str(carpeta)))
+    b.consulta()
+    assert not carpeta.exists()
+    [(en_html,)] = conn.execute("SELECT convert_from(html, 'UTF8') FROM justificante").fetchall()
+    assert NIE_FICTICIO in en_html  # en claro, a propósito: solo aquí
+    salida = capsys.readouterr()
+    comprobar_limpio(salida.out + salida.err, "stdout/stderr")
+    comprobar_limpio(repr(b.avisos), "avisos")
+    monkeypatch.delenv("CITA_LOGS_DIR")
+    monkeypatch.delenv("CITA_LOGS_BASE")
+    logs.configurar()
+    json_logs = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "logs").glob("*.jsonl"))
+    assert "guardado en la base" in json_logs
+    comprobar_limpio(json_logs, "logs JSON")
+    en_base = "".join(f[0] for f in conn.execute("SELECT mensaje FROM log_motor"))
+    assert "guardado en la base" in en_base
+    comprobar_tablas(conn)
 
 
 def test_titular_cifrado_en_la_base(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -3,6 +3,7 @@
 **Estado: diseño aprobado el 19/12/2026 (preguntas respondidas: ver «Respuestas»). 4a
 implementada el 19/12/2026 (tests en verde el 19/12). 4b implementada el 19/12/2026
 (tests en verde el 20/12). 4c implementada el 20/12/2026 (tests en verde el 20/12, en `main`).
+4d implementada el 20/12/2026 (tests en verde el 20/12, en `main`).
 Despliegue: una sola versión con la etapa 4 completa (decisión del usuario, 20/12/2026).**
 
 ## Objetivo
@@ -300,14 +301,32 @@ Todo en `deploy/podman/`, con la misma imagen `watcher` de Harbor y versión fij
   - `logs.BaseDatos`: cola de 10 000, lotes de 200 o cada segundo con `COPY`, conexión
     propia; base caída: descarta y no reconecta hasta 30 s; descartes por stderr (uno
     cada 30 s como mucho); ignora su propio hilo; al cerrar, 2 s para vaciar la cola.
-  - Purga: el vigía, cada hora, por trozos de 10 000 (`logs.purgar_base`). En la 4e,
-    `cita_motor` necesitará DELETE en `log_motor` o la purga solo en el NAS.
+  - Purga: el vigía, cada hora, por trozos de 10 000 (`logs.purgar_base`). Decisión del
+    usuario (20/12/2026): en la 4e la purga la hace **siempre el motor del NAS**, sea o no
+    el vigía; `cita_motor` no tiene DELETE en `log_motor`.
   - CMS: filtros y paginación en SQL; motor (filtro y columna) solo con más de un motor;
     directo por `id` con 2 s de margen (`recibido`); descarga con `motor` en el JSON.
   - Sin importar los ficheros antiguos (decisión del usuario, 20/12/2026).
   - `herramientas/cms.sh ejemplos|linea` escriben en `log_motor` de la base local.
 - **4d. Justificantes en la base.** Tabla sin cifrar con permisos justos, inserción con copia local hasta
-  confirmar, CMS desde la base.
+  confirmar, CMS desde la base. Implementada el 20/12/2026 (plan aprobado con las tres
+  decisiones: los antiguos no se suben; `CITA_JUSTIFICANTE_LOCAL` = `conservar` por
+  defecto o `borrar`; cada motor solo reintenta lo suyo):
+  - 0035: tabla `justificante` (`consulta_id` → `sesion_reserva`, `motor`, `png` y `html`
+    en `bytea` de hasta 32 MB, al menos uno; `guardado`), sin GRANT a `cita_ro`.
+    `sesion_reserva.motor` (quién reservó: solo él tiene la carpeta) y
+    `sesion_reserva.justificante` (`pendiente` / `en_base` / NULL en las antiguas). Clave
+    de aviso `justificante`, por motor. CMS 0014: `SELECT` para `cita_cms`.
+  - `datos/justificantes.py`: `subir` lee la carpeta solo por su nombre dentro de
+    `citas/`, inserta con `ON CONFLICT DO NOTHING` (no necesita leer la tabla) y marca
+    `en_base` en la misma transacción; con `borrar`, borra la copia después.
+  - `recorrido.py` sube al cerrar la sesión (RESERVADA y SIN_CONFIRMACION); si falla,
+    queda `pendiente` y la reserva no se toca. `vigilar` reintenta cada minuto los de
+    su motor y avisa «Justificante sin subir · MOTOR» (deduplicado); al subirlos,
+    «Justificantes en la base». Sin carpeta: aviso y sin reintentos hasta reiniciar.
+  - CMS: `en_base` → PNG de la tabla (en memoria, `no-store`); si no, de `citas/`.
+  - En la 4e, `cita_motor` necesita `INSERT` en `justificante`, `SELECT` y `UPDATE
+    (justificante)` en `sesion_reserva`.
 - **4e. Motor remoto.** Rol `cita_motor`, Postgres con TLS en el tailnet, `pg_hba`,
   `deploy/podman/`. Primera prueba real (la hace el usuario).
 

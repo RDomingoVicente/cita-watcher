@@ -37,6 +37,7 @@ TABLAS_DATOS = [
     "aviso", "provincia", "catalogo_rechazo",  # 0023 (provincia_tramite, por CASCADE)
     "reconocimiento",  # 0027
     "log_motor",  # 0034
+    "justificante",  # 0035
 ]
 
 

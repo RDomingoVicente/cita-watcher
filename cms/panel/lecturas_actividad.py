@@ -38,7 +38,8 @@ TEXTO_EVENTO_BUSQUEDA = {
 }
 TEXTO_PROBLEMA = {"salida": "salida no verificada", "waf": "ICP bloqueado (WAF)",
                   "pagina": "página inesperada", "racha": "racha de errores de ICP",
-                  "trabajador": "fallo interno del motor", "parado": "motor parado"}  # parado: 0033
+                  "trabajador": "fallo interno del motor", "parado": "motor parado",  # parado: 0033
+                  "justificante": "justificante sin subir a la base"}  # 0035 (4d)
 
 
 # --- Indicadores ---------------------------------------------------------------------------
@@ -193,13 +194,15 @@ ev AS (
     FROM parametro p
     UNION ALL
     SELECT a.desde, CASE WHEN a.clave = 'salida' THEN 'salida' ELSE 'problemas' END,
-           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave = 'parado' THEN a.motor END, ''),
+           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave IN ('parado', 'justificante')
+                              THEN a.motor END, ''),
            split_part(a.clave, ':', 1), 'abierto', 'motor', true
     FROM aviso_problema a LEFT JOIN busqueda b
         ON b.id = CASE WHEN a.clave ~ ':' THEN split_part(a.clave, ':', 2)::int END
     UNION ALL
     SELECT a.resuelto, CASE WHEN a.clave = 'salida' THEN 'salida' ELSE 'problemas' END,
-           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave = 'parado' THEN a.motor END, ''),
+           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave IN ('parado', 'justificante')
+                              THEN a.motor END, ''),
            split_part(a.clave, ':', 1), 'resuelto', 'motor', false
     FROM aviso_problema a LEFT JOIN busqueda b
         ON b.id = CASE WHEN a.clave ~ ':' THEN split_part(a.clave, ':', 2)::int END

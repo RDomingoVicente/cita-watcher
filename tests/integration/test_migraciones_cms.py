@@ -335,3 +335,18 @@ def test_permisos_de_la_4c_logs(base_limpia: psycopg.Connection) -> None:
         "has_table_privilege('cita_ro', 'log_motor', 'SELECT'), "
         "has_table_privilege('cita_ro', 'log_motor', 'INSERT, UPDATE, DELETE, TRUNCATE')"
     ).fetchone() == (True, False, True, False)
+
+
+def test_permisos_de_la_4d_justificante(base_limpia: psycopg.Connection) -> None:
+    """0014_justificante (4d): el CMS lee los justificantes (datos personales en claro) y no
+    escribe; cita_ro no los ve. La columna de estado de sesion_reserva sí la lee cita_ro."""
+    c = base_limpia
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'justificante', 'SELECT')").fetchone() == (False,)
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'justificante', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'justificante', 'INSERT, UPDATE, DELETE, TRUNCATE'), "
+        "has_table_privilege('cita_ro', 'justificante', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE'), "
+        "has_column_privilege('cita_ro', 'sesion_reserva', 'justificante', 'SELECT'), "
+        "has_column_privilege('cita_cms', 'sesion_reserva', 'justificante', 'SELECT')"
+    ).fetchone() == (True, False, False, True, True)
