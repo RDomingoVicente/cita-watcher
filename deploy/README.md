@@ -470,8 +470,8 @@ Qué cambia con el `compose.yaml` nuevo:
    ./cita motor alta TPV-BAR-RESTAURANTE --sitio local --asn 3352 --remoto
    ```
    Apunta `PGUSER` y `PGPASSWORD`: se enseñan una sola vez. Después sigue
-   `deploy/podman/README.md` en el ordenador del local. En la ACL de Tailscale, abre el
-   5432 del NAS **solo** a ese ordenador (sección «Acceso»).
+   `deploy/podman/README.md` en el ordenador del local. Con la política por defecto de
+   Tailscale no hay que tocar la ACL (sección «Acceso»).
 
 **Si la base no arranca** tras el paso 2 (`docker compose logs db`):
 - `can't open /cita/ssl.sh`: falta `postgres/` (paso 0). Cópiala y lanza
@@ -682,19 +682,28 @@ tailnet (5432): sin esta espera tampoco arrancaría.
 
 ## Acceso: solo por el tailnet
 
-Nada se publica en `0.0.0.0`: compose exige `NOVNC_BIND` y `NTFY_BIND`. En la ACL de
-Tailscale conviene limitar los puertos 8422, 8423 y 8424 a tus dispositivos (el PC y el
-Pixel), como el 8421 de energia-monitor; ver su `deploy/README.md`, «Limitar el puerto…
-(ACL de Tailscale)». Comprobación de aceptación: desde fuera del tailnet, los puertos
-cerrados.
+Nada se publica en `0.0.0.0`: compose exige `NOVNC_BIND` y `NTFY_BIND`. Comprobación de
+aceptación: desde fuera del tailnet, los puertos cerrados.
 
-**Base de datos (5432, etapa 4e):** abrirla **solo a los ordenadores de los motores
-remotos**, por ejemplo con una etiqueta `tag:cita-motor` en esos ordenadores. Los motores
-remotos necesitan además llegar al 8422 (ntfy, sus avisos). Ni el PC ni el Pixel necesitan
-el 5432. Al revés, el Pixel y el PC sí tienen que llegar al **8423 de cada ordenador con
-motor remoto**: el botón «Abrir» de sus avisos va a su noVNC, no al del NAS (tabla de ACL
-en `deploy/podman/README.md`). Comprobación: desde el PC, `nc -zv rdv-nas.tail1aac93.ts.net 5432` tiene que
-fallar, y desde el ordenador del motor remoto, conectar.
+**ACL de Tailscale** (comprobado el 20/12/2026): el tailnet usa la **política por defecto**,
+con la regla general `"src": ["*"], "dst": ["*"], "ip": ["*"]`, y la comparten otros
+proyectos (etiquetas `tag:pinariasoft-staging` y `tag:odoowatch*`). En Tailscale las reglas
+solo permiten: mientras exista la regla general, añadir otras no cierra nada, y quitarla
+obliga a permitir uno a uno todo lo que se usa (Gitea, Harbor, SSH, energia-monitor, los
+puertos de este stack, el TPV de `odoo-preprod`…). Decisión del usuario: **dejarla como
+está**. El acceso a lo de este stack lo protegen:
+- noVNC (8423): la contraseña de VNC;
+- el CMS (8424): su usuario y contraseña;
+- ntfy (8422): sus tokens;
+- la base (5432): `pg_hba`, que desde el tailnet solo deja entrar a los usuarios
+  `cita_motor_*`, con TLS y su contraseña (sección «PostgreSQL y los logs»).
+
+Lo que necesita cada motor remoto, que hoy ya permite la regla general: llegar al 5432 y
+al 8422 del NAS, y que el Pixel y el PC lleguen a **su** 8423 (el botón «Abrir» de sus avisos
+va a su noVNC, no al del NAS). Tabla en `deploy/podman/README.md`, paso 2.1. Si algún día se
+restringe la política, esa tabla es lo mínimo para los motores; para limitar puertos del
+NAS, ver «Limitar el puerto… (ACL de Tailscale)» en el `deploy/README.md` de
+energia-monitor.
 
 ## Desarrollo en local (HP, Fedora)
 
