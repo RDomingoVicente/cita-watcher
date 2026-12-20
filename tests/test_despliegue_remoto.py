@@ -45,8 +45,8 @@ def test_pg_hba_los_motores_solo_con_tls() -> None:
     # Por el puerto publicado (la puerta de enlace) solo los motores; dentro de la red,
     # watcher y cms; nada más.
     assert reglas[-3:] == [
-        ["host", "all", "all", "172.30.70.1/32", "reject"],
-        ["host", "all", "all", "172.30.70.0/24", "scram-sha-256"],
+        ["host", "all", "all", "10.203.70.1/32", "reject"],
+        ["host", "all", "all", "10.203.70.0/24", "scram-sha-256"],
         ["host", "all", "all", "all", "reject"],
     ]
 
@@ -54,7 +54,7 @@ def test_pg_hba_los_motores_solo_con_tls() -> None:
 def test_la_subred_del_compose_es_la_del_pg_hba() -> None:
     compose = (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
     red = compose.split("\nnetworks:\n", 1)[1]
-    assert "subnet: 172.30.70.0/24" in red and "gateway: 172.30.70.1" in red
+    assert "subnet: 10.203.70.0/24" in red and "gateway: 10.203.70.1" in red
 
 
 def test_compose_publica_la_base_solo_en_el_tailnet() -> None:

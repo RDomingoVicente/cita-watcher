@@ -429,11 +429,11 @@ Qué cambia con el `compose.yaml` nuevo:
    openssl s_client -starttls postgres -connect rdv-nas.tail1aac93.ts.net:5432 </dev/null 2>/dev/null | grep -E "subject=|Verify return code"
    #   subject=CN = rdv-nas.tail1aac93.ts.net   y   Verify return code: 0 (ok)
    psql "host=rdv-nas.tail1aac93.ts.net dbname=cita user=cita sslmode=require"
-   #   psql: … pg_hba.conf rejects connection for host "172.30.70.1", user "cita" …
+   #   psql: … pg_hba.conf rejects connection for host "10.203.70.1", user "cita" …
    ```
    El `psql` como `cita` tiene que fallar **sin pedir contraseña**. Docker en el NAS no
    conserva la IP de origen: todo lo que llega al puerto publicado entra desde la puerta
-   de enlace de la red del stack (`172.30.70.1`, subred fija en `compose.yaml`), y
+   de enlace de la red del stack (`10.203.70.1`, subred fija en `compose.yaml`), y
    `pg_hba.conf` solo deja pasar por ahí a los usuarios `cita_motor_*` con TLS. Si pide
    contraseña, no la escribas (Ctrl+C): el `compose.yaml` o el `pg_hba.conf` del NAS no son
    los del repo. Lo comprobado el 20/12/2026, antes de este cambio, fue justo eso: pedía
@@ -443,11 +443,15 @@ Qué cambia con el `compose.yaml` nuevo:
    `compose.yaml` y `postgres/pg_hba.conf` nuevos (paso 0) y recrear la red, que corta
    `vigilar` medio minuto (sin reserva en curso):
    ```sh
-   docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' | grep 172.30.70 \
-     && echo "172.30.70.0/24 ocupada: elegir otra subred"      # no debe salir nada
+   docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'
+   ip -4 route | awk '{print $1}'
+   #   10.203.70.0/24 no puede caer dentro de ninguna de las dos listas (ojo con las /16 o
+   #   /8 que la contengan: un grep del texto no basta). Se eligió fuera de los rangos que
+   #   Docker reparte (172.17–31 y 192.168) y de la LAN (10.11.12.0/24, 192.168.1.0/24).
+   #   La primera elección, 172.30.70.0/24, chocaba con una /16 de otro stack (20/12/2026).
    docker compose down && docker compose up -d
    docker network inspect cita-watcher_default --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}}'
-   #   172.30.70.0/24 172.30.70.1
+   #   10.203.70.0/24 10.203.70.1
    ```
    No hace falta imagen nueva ni `./actualizar`: son ficheros que no van en las imágenes.
 
@@ -601,10 +605,10 @@ Accesos (desde el 20/12/2026):
   -d cita`). Las copias de `./actualizar` y `./cita` ya iban así. El `127.0.0.1:5435` de
   antes se quitó: por un puerto publicado, Docker en el NAS no conserva la IP de origen y
   `pg_hba` no podría distinguir el NAS de un equipo del tailnet.
-- **`watcher` y `cms`:** por la red interna del stack (`172.30.70.0/24`, fija en
+- **`watcher` y `cms`:** por la red interna del stack (`10.203.70.0/24`, fija en
   `compose.yaml`).
 - **Motores remotos:** el 5432 de la IP del tailnet, solo con TLS y solo los usuarios
-  `cita_motor_*`. Llegan desde la puerta de enlace (`172.30.70.1`), y por ahí `pg_hba`
+  `cita_motor_*`. Llegan desde la puerta de enlace (`10.203.70.1`), y por ahí `pg_hba`
   rechaza a todos los demás (`cita`, `cita_cms`, `cita_ro`) sin pedir contraseña.
 
 La subred de `compose.yaml` y las dos direcciones de `postgres/pg_hba.conf` van juntas: si

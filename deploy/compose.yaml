@@ -165,9 +165,9 @@ services:
 networks:
   default:
     # Subred fija (20/12/2026): Docker en el NAS no conserva la IP de origen de los puertos
-    # publicados; las conexiones de fuera llegan desde la puerta de enlace, 172.30.70.1.
+    # publicados; las conexiones de fuera llegan desde la puerta de enlace, 10.203.70.1.
     # deploy/postgres/pg_hba.conf se apoya en estas dos direcciones: cambiarlas a la vez.
     ipam:
       config:
-        - subnet: 172.30.70.0/24
-          gateway: 172.30.70.1
+        - subnet: 10.203.70.0/24
+          gateway: 10.203.70.1
