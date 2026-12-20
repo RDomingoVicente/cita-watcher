@@ -13,6 +13,9 @@ services:
   db:
     volumes:
       - pgdata-local:/var/lib/postgresql/data
+    # SELinux: sin esto, el contenedor no puede leer ./postgres ni ./certs (4e).
+    security_opt:
+      - label=disable
 
   watcher:
     image: localhost/cita/watcher:dev

@@ -42,15 +42,26 @@ def test_pg_hba_los_motores_solo_con_tls() -> None:
     primera_general = next(i for i, r in enumerate(reglas) if r[0] == "host" and r[2] == "all" and r[-1] != "reject")
     assert reglas.index(de_motor[1]) < primera_general
     assert not any(r[-1] in ("trust", "password", "md5") for r in reglas if r[0] != "local")
-    # El rango del tailnet no entra con los usuarios del NAS.
-    assert ["host", "all", "all", "100.64.0.0/10", "reject"] in reglas
+    # Por el puerto publicado (la puerta de enlace) solo los motores; dentro de la red,
+    # watcher y cms; nada más.
+    assert reglas[-3:] == [
+        ["host", "all", "all", "172.30.70.1/32", "reject"],
+        ["host", "all", "all", "172.30.70.0/24", "scram-sha-256"],
+        ["host", "all", "all", "all", "reject"],
+    ]
+
+
+def test_la_subred_del_compose_es_la_del_pg_hba() -> None:
+    compose = (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
+    red = compose.split("\nnetworks:\n", 1)[1]
+    assert "subnet: 172.30.70.0/24" in red and "gateway: 172.30.70.1" in red
 
 
 def test_compose_publica_la_base_solo_en_el_tailnet() -> None:
     compose = (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
     db = compose.split("\n  db:\n", 1)[1].split("\n  watcher:\n", 1)[0]
     puertos = re.findall(r'- "([^"]*):5432"', db)
-    assert puertos == ["127.0.0.1:${PG_PORT:-5435}", "${NOVNC_BIND}:${PG_PUERTO_REMOTO:-5432}"]
+    assert puertos == ["${NOVNC_BIND}:${PG_PUERTO_REMOTO:-5432}"]  # sin el 127.0.0.1:5435
     assert 'entrypoint: ["sh", "/cita/ssl.sh"]' in db and 'command: ["postgres"]' in db
     assert "./postgres:/cita:ro" in db and "./certs:/certs:ro" in db
     assert "0.0.0.0" not in compose.replace("nunca 0.0.0.0", "").replace("nunca en 0.0.0.0", "")

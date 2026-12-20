@@ -33,10 +33,11 @@ services:
       # El mismo certificado de Tailscale que noVNC y el CMS (server.crt y server.key).
       - ./certs:/certs:ro
     ports:
-      # Solo para acceso desde el propio NAS (psql, copias).
-      - "127.0.0.1:${PG_PORT:-5435}:5432"
-      # Motores remotos (4e): solo en la IP del NAS en el tailnet (nunca 0.0.0.0), con TLS
-      # y solo los usuarios cita_motor_* (deploy/postgres/pg_hba.conf).
+      # Solo los motores remotos (4e): en la IP del NAS en el tailnet (nunca 0.0.0.0), con
+      # TLS y solo los usuarios cita_motor_* (deploy/postgres/pg_hba.conf). Sin el
+      # 127.0.0.1:5435 de antes (20/12/2026): todo lo que entra por un puerto publicado llega
+      # desde la puerta de enlace de la red y pg_hba solo deja pasar a los motores. A mano,
+      # desde el NAS: docker exec -it cita-db psql -U cita -d cita.
       - "${NOVNC_BIND}:${PG_PUERTO_REMOTO:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -160,3 +161,13 @@ services:
       timeout: 15s
       retries: 3
       start_period: 30s
+
+networks:
+  default:
+    # Subred fija (20/12/2026): Docker en el NAS no conserva la IP de origen de los puertos
+    # publicados; las conexiones de fuera llegan desde la puerta de enlace, 172.30.70.1.
+    # deploy/postgres/pg_hba.conf se apoya en estas dos direcciones: cambiarlas a la vez.
+    ipam:
+      config:
+        - subnet: 172.30.70.0/24
+          gateway: 172.30.70.1

@@ -5,7 +5,7 @@ Dos stacks hermanos en el NAS (docs/tareas/etapa-1-nas.md):
 | Stack | Directorio | Contenedores | Puerto (solo IP del tailnet) |
 |---|---|---|---|
 | ntfy (avisos) | `/volume1/docker/ntfy` (de `deploy/ntfy/`) | `cita-ntfy` | 8422 (HTTPS) |
-| motor | `/volume1/docker/cita-watcher` (de `deploy/`) | `cita-db`, `cita-watcher`, `cita-cms` | 8423 (noVNC y `captcha.html`, HTTPS); 8424 (CMS); PostgreSQL en `127.0.0.1:5435` y, desde la etapa 4, en 5432 de la IP del tailnet, solo con TLS y solo para los motores remotos |
+| motor | `/volume1/docker/cita-watcher` (de `deploy/`) | `cita-db`, `cita-watcher`, `cita-cms` | 8423 (noVNC y `captcha.html`, HTTPS); 8424 (CMS); PostgreSQL solo en el 5432 de la IP del tailnet, con TLS y solo para los motores remotos (el `127.0.0.1:5435` se quitó el 20/12/2026; a mano, `docker exec -it cita-db psql -U cita -d cita`) |
 
 El watcher lleva bajo supervisord la pantalla virtual (Xvfb), x11vnc, noVNC (websockify)
 y `vigilar`. Cuando hay cita, la reserva se para en el CAPTCHA: llega un aviso con un botón
@@ -429,11 +429,27 @@ Qué cambia con el `compose.yaml` nuevo:
    openssl s_client -starttls postgres -connect rdv-nas.tail1aac93.ts.net:5432 </dev/null 2>/dev/null | grep -E "subject=|Verify return code"
    #   subject=CN = rdv-nas.tail1aac93.ts.net   y   Verify return code: 0 (ok)
    psql "host=rdv-nas.tail1aac93.ts.net dbname=cita user=cita sslmode=require"
-   #   debe fallar: el dueño de la base no entra desde el tailnet (pg_hba)
+   #   psql: … pg_hba.conf rejects connection for host "172.30.70.1", user "cita" …
    ```
-   Si la última orden **conecta**, Docker no conserva la IP de origen al publicar el
-   puerto. No es grave, porque `cita` sigue pidiendo su contraseña, pero apúntalo: en ese
-   caso el límite es la ACL de Tailscale (sección «Acceso»).
+   El `psql` como `cita` tiene que fallar **sin pedir contraseña**. Docker en el NAS no
+   conserva la IP de origen: todo lo que llega al puerto publicado entra desde la puerta
+   de enlace de la red del stack (`172.30.70.1`, subred fija en `compose.yaml`), y
+   `pg_hba.conf` solo deja pasar por ahí a los usuarios `cita_motor_*` con TLS. Si pide
+   contraseña, no la escribas (Ctrl+C): el `compose.yaml` o el `pg_hba.conf` del NAS no son
+   los del repo. Lo comprobado el 20/12/2026, antes de este cambio, fue justo eso: pedía
+   contraseña.
+
+   **Ya desplegado con el `compose.yaml` anterior** (con el 5435 y sin subred fija): copiar
+   `compose.yaml` y `postgres/pg_hba.conf` nuevos (paso 0) y recrear la red, que corta
+   `vigilar` medio minuto (sin reserva en curso):
+   ```sh
+   docker network inspect $(docker network ls -q) --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}}{{end}}' | grep 172.30.70 \
+     && echo "172.30.70.0/24 ocupada: elegir otra subred"      # no debe salir nada
+   docker compose down && docker compose up -d
+   docker network inspect cita-watcher_default --format '{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}}{{end}}'
+   #   172.30.70.0/24 172.30.70.1
+   ```
+   No hace falta imagen nueva ni `./actualizar`: son ficheros que no van en las imágenes.
 
 **5. Renovación del certificado de la base.** En `renew-ts-cert.sh` (repo
    `homelab/nas-scripts`), junto al reinicio de `cita-cms`, se añade: si ha cambiado la
@@ -578,10 +594,21 @@ docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WH
 
 La base usa la configuración de logs por defecto. **No activar `log_statement`**, ni
 `log_min_duration_statement`, ni `auto_explain` con parámetros: los parámetros de las
-consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo escucha en
-`127.0.0.1` del NAS (psql, copias). Desde la 4e también escucha en el 5432 de la IP del
-tailnet, para los motores remotos: solo con TLS y solo los usuarios `cita_motor_*`
-(`postgres/pg_hba.conf`). El resto de usuarios no entra desde el rango del tailnet.
+consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro.
+
+Accesos (desde el 20/12/2026):
+- **Desde el propio NAS:** solo con `docker exec` (`docker exec -it cita-db psql -U cita
+  -d cita`). Las copias de `./actualizar` y `./cita` ya iban así. El `127.0.0.1:5435` de
+  antes se quitó: por un puerto publicado, Docker en el NAS no conserva la IP de origen y
+  `pg_hba` no podría distinguir el NAS de un equipo del tailnet.
+- **`watcher` y `cms`:** por la red interna del stack (`172.30.70.0/24`, fija en
+  `compose.yaml`).
+- **Motores remotos:** el 5432 de la IP del tailnet, solo con TLS y solo los usuarios
+  `cita_motor_*`. Llegan desde la puerta de enlace (`172.30.70.1`), y por ahí `pg_hba`
+  rechaza a todos los demás (`cita`, `cita_cms`, `cita_ro`) sin pedir contraseña.
+
+La subred de `compose.yaml` y las dos direcciones de `postgres/pg_hba.conf` van juntas: si
+se cambia una, la otra (hay un test).
 
 ## CMS (etapa 2, servicio `cms`)
 
@@ -676,7 +703,8 @@ fallar, y desde el ordenador del motor remoto, conectar.
   el contenedor no puede ni escribir ni hacer `chown` en `citas/`, `capturas/` y `certs/`.
 
 Con un `.env.local` aparte, para no tocar el `.env` de la PoC: `HARBOR_REGISTRY=localhost`,
-claves nuevas, `NOVNC_BIND` con la IP de Tailscale del HP y `PG_PORT=5436`.
+claves nuevas y `NOVNC_BIND` con la IP de Tailscale del HP. La base no tiene puerto en
+`127.0.0.1`: para psql, `$C exec db psql -U cita -d cita`.
 
 ```sh
 cd deploy
