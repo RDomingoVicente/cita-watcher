@@ -1,7 +1,8 @@
 # Etapa 4: motores distribuidos (varios sitios, un solo CMS)
 
 **Estado: diseño aprobado el 19/12/2026 (preguntas respondidas: ver «Respuestas»). 4a
-implementada el 19/12/2026 (tests en verde el 19/12).**
+implementada el 19/12/2026 (tests en verde el 19/12). 4b implementada el 19/12/2026
+(tests en verde el 20/12).**
 
 ## Objetivo
 
@@ -259,7 +260,38 @@ Todo en `deploy/podman/`, con la misma imagen `watcher` de Harbor y versión fij
   - Tests: `tests/integration/test_motores.py`.
   - Al desplegar: `CITA_MOTOR=NAS` en el `.env` del NAS antes de `./actualizar`.
 - **4b. CMS de motores.** Pantalla Motores, asignación y reasignación de búsquedas, motor
-  en avisos.
+  en avisos. Plan aprobado el 19/12/2026 e implementado:
+  - **Motor parado** (respuesta 5: solo aviso). Motor 0033: clave `parado` en
+    `aviso_problema` (con motor) y parámetro `motor.parado_aviso_s` (600 s, de 180 a
+    3600; más que el reinicio de un `./actualizar`). Cada `vigilar`, en su vuelta, mira los
+    otros motores con búsquedas activas: sin latido en ese tiempo, «Motor parado · X»; al
+    volver, «Motor de vuelta · X». Deduplicado por la base (avisa uno solo). Un motor
+    solo no se vigila a sí mismo (como hoy).
+  - **CMS 0012:** `SELECT` en `motor`; `UPDATE (motor)` en `busqueda`; `INSERT (motor)` en
+    `reconocimiento`. El alta ya tiene `INSERT` en toda `busqueda`.
+  - **Pantalla Motores** (`/motores`, nueva sección; solo lectura: el alta sigue en la CLI):
+    por motor, sitio, estado (vivo, sin latido desde…, nunca arrancado), versión (aviso si
+    no es la del CMS), IP, ASN y cuándo se vio, arranque, breaker (abierto hasta o
+    cerrado; aperturas en 24 h), consultas de la última hora y en curso, búsquedas
+    asignadas (activas/total, con enlace) y reconocimientos en cola.
+  - **Búsquedas:** con más de un motor, columna «Motor», selector en «Nueva búsqueda» (por
+    defecto `NAS`) y «Cambiar de motor» en el detalle (`datos.busquedas.cambiar_motor`).
+    Si el destino no late, se hace igual y se avisa de que no se vigilará hasta que vuelva.
+  - **Reconocer:** con más de un motor, desplegable de motor en el perfil y en «Reconocer
+    la provincia»; el mensaje dice qué motor lo hará.
+  - **Cabecera:** breaker y salida por motor (el chip dice cuál; con uno, igual que hoy);
+    el «próximo no antes de», el más temprano de los motores.
+  - **Actividad:** el motor en las aperturas del breaker y en los problemas de salida, WAF
+    y parado; «cambio de motor» en los eventos de búsquedas (ya en la 4a).
+  - Sin cambios en la CLI salvo `breaker` por motor si hace falta para la cabecera.
+  - **Cualquier ASN** (añadido el 19/12/2026, decisión del usuario por un cambio de ISP):
+    `asn.esperado = 0` admite cualquier ASN; si el de un motor cambia, aviso «Salida
+    cambiada · X» y sigue. Cambia la regla de la comprobación previa de CLAUDE.md.
+  - **Al desplegar:** pasos en deploy/README.md, «Desplegar la etapa 4» y «Cambio de
+    proveedor (ISP)».
+  - **Tests:** motor (detección de motor parado, aviso y vuelta, deduplicado entre dos
+    motores); CMS (pantalla, permisos de `cita_cms`, columna y selector solo con dos
+    motores, cambio de motor con evento, reconocer con motor, chips y actividad con motor).
 - **4c. Logs en la base.** Handler, `log_motor`, purga, pestaña Logs desde la base.
 - **4d. Justificantes en la base.** Tabla sin cifrar con permisos justos, inserción con copia local hasta
   confirmar, CMS desde la base.

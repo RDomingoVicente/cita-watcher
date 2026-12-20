@@ -126,7 +126,8 @@ def atender(
 
     # 2. Salida (antes del turno: si falla, no se gasta).
     try:
-        salida = motores.comprobar_salida(conn, motor, comprobar, params.asn_esperado)
+        salida = motores.comprobar_salida(conn, motor, comprobar, params.asn_esperado,
+                                          al_cambiar=lambda t, c: _avisar(notificar, t, c, 4))
     except PreviaFallida as exc:
         return fallo(f"salida no verificada ({exc}); no se tocó ICP")
 

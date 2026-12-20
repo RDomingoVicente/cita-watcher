@@ -11,7 +11,8 @@ Claves: `salida`, `waf`, `pagina:<busqueda_id>`, `racha:<busqueda_id>` y, desde 
 
 Desde la 0032 (fase 4a) `salida` y `waf`, los que dependen de la IP, son **por motor**
 (`aviso_problema.motor`): el de cada motor se abre y se resuelve por separado. Sin
-`motor`, el de este proceso (CITA_MOTOR). Los de una búsqueda no llevan motor.
+`motor`, el de este proceso (CITA_MOTOR). Los de una búsqueda no llevan motor. Desde la
+0033 (4b), `parado`: lleva el motor que no late (lo abre otro motor).
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from cita_watcher import config
 
 SALIDA = "salida"
 WAF = "waf"
+PARADO = "parado"  # 0033: un motor sin latido (lleva el motor parado, no el que avisa)
 
 # Qué toca hacer tras `activar`.
 NUEVO = "nuevo"          # avisar del problema (aún no se avisó)
@@ -34,7 +36,7 @@ RECORDAR = "recordar"    # sigue activo y ha pasado el plazo del recordatorio
 NADA = "nada"
 
 
-POR_MOTOR = (SALIDA, WAF)  # 0032
+POR_MOTOR = (SALIDA, WAF, PARADO)  # 0032 y 0033
 
 
 def _motor_de(clave: str, motor: str | None) -> str | None:

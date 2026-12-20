@@ -24,7 +24,7 @@
     {% if f.fila.en_cola %}<span class="tag {{ f.fila.en_cola.1 }}">{{ f.fila.en_cola.0 }}</span>{% endif %}</div>
   <div class="relleno">
     {% if p.verificacion == "sin_reconocer" %}
-    <div class="banner aviso">{% icono "aviso" 16 %}<p>Sin reconocer: sus búsquedas no se pueden activar ni se vigilan hasta reconocerlo. El motor del NAS abre ICP, llega a acEntrada sin escribir ni enviar nada y compara el formulario con el perfil: si coincide, pasa a <span class="tag pausada">hasta acEntrada</span>. Lo hace en cuanto puede abrir un navegador nuevo (como mucho uno cada 10 minutos), nunca con el breaker abierto ni mientras una persona termina una reserva.</p></div>
+    <div class="banner aviso">{% icono "aviso" 16 %}<p>Sin reconocer: sus búsquedas no se pueden activar ni se vigilan hasta reconocerlo. El motor elegido (el del NAS, si no se elige otro) abre ICP, llega a acEntrada sin escribir ni enviar nada y compara el formulario con el perfil: si coincide, pasa a <span class="tag pausada">hasta acEntrada</span>. Lo hace en cuanto puede abrir un navegador nuevo (como mucho uno cada 10 minutos), nunca con el breaker abierto ni mientras una persona termina una reserva.</p></div>
     {% else %}
     <p class="k">Verificado {{ f.fila.verificacion.0 }}: no hace falta reconocerlo. Una versión nueva del perfil vuelve a necesitarlo.</p>
     {% endif %}
@@ -50,7 +50,7 @@
   {% if f.fila.puede_reconocer or f.fila.reconocimiento.estado == "pendiente" %}
   <div class="ph pie-formulario">
     {% if f.fila.puede_reconocer %}
-    <form method="post" action="{% url 'panel:perfil_reconocer' p.id %}">{% csrf_token %}<button type="submit" class="btn boton-corto">Reconocer</button></form>
+    <form method="post" action="{% url 'panel:perfil_reconocer' p.id %}" class="cambiar-motor">{% csrf_token %}{% if motores|length > 1 %}<label class="k" for="motor-reconocer">Motor</label> <select id="motor-reconocer" name="motor">{% for m in motores %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select> {% endif %}<button type="submit" class="btn boton-corto">Reconocer</button></form>
     {% endif %}
     {% if f.fila.reconocimiento.estado == "pendiente" %}
     <form method="post" action="{% url 'panel:perfil_cancelar' p.id %}">{% csrf_token %}<button type="submit" class="mod">Cancelar el reconocimiento en cola</button></form>

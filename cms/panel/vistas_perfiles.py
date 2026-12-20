@@ -198,18 +198,26 @@ def _no_existe(exc: ErrorUsuario, perfil_id: str) -> bool:
     return str(exc).startswith(("no existe el perfil", "id de perfil no válido", f"el perfil {perfil_id} no tiene versión"))
 
 
+def _motor_elegido(request: HttpRequest) -> str | None:
+    """El motor del formulario (4b); sin él, NAS. Uno que no existe lo rechaza la función de
+    datos (no existe el motor)."""
+    valor = request.POST.get("motor", "")[:40].strip().upper()
+    return valor or None
+
+
 @require_POST
 def perfil_reconocer(request: HttpRequest, perfil_id: str) -> HttpResponse:
+    motor = _motor_elegido(request)
     try:
-        servicios.pedir_reconocimiento(perfil_id)
+        servicios.pedir_reconocimiento(perfil_id, motor)
     except ErrorUsuario as exc:
         if _no_existe(exc, perfil_id):
             raise Http404("no existe ese perfil") from None
         messages.error(request, f"No se ha pedido: {exc}.")
     else:
         log.info("perfil %s: reconocimiento pedido desde el CMS", perfil_id)
-        messages.success(request, f"Reconocimiento de {perfil_id} en cola. Lo hace el motor del NAS en cuanto "
-                                  "pueda abrir un navegador nuevo (como mucho uno cada 10 minutos).")
+        messages.success(request, f"Reconocimiento de {perfil_id} en cola. Lo hace el motor {motor or 'NAS'} en "
+                                  "cuanto pueda abrir un navegador nuevo (como mucho uno cada 10 minutos).")
     return _ver_otra(reverse("panel:perfil", args=[perfil_id]) + "#reconocimiento")
 
 
@@ -235,14 +243,15 @@ def perfiles_reconocer(request: HttpRequest) -> HttpResponse:
     if provincia not in elegibles:
         messages.error(request, "Elige una provincia de la lista.")
         return _ver_otra(_url_perfiles())
+    motor = _motor_elegido(request)
     try:
-        ids = servicios.pedir_reconocimientos_provincia(provincia)
+        ids = servicios.pedir_reconocimientos_provincia(provincia, motor)
     except ErrorUsuario as exc:
         messages.error(request, f"No se ha pedido ninguno: {exc}.")
     else:
         log.info("%s: %d reconocimientos pedidos desde el CMS", provincia, len(ids))
         messages.success(request, f"{len(ids)} reconocimiento{'s' if len(ids) != 1 else ''} en cola: "
-                                  f"{', '.join(ids)}. El motor los hace de uno en uno, cada 10 minutos como mínimo.")
+                                  f"{', '.join(ids)}. El motor {motor or 'NAS'} los hace de uno en uno, cada 10 minutos como mínimo.")
     return _ver_otra(_url_perfiles(provincia))
 
 

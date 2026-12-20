@@ -18,6 +18,8 @@ PRIVADAS = [
     ("post", f"/busquedas/{datos.ACTIVA}/pausar"),
     ("post", f"/busquedas/{datos.ACTIVA}/activar"),
     ("post", f"/busquedas/{datos.ACTIVA}/accion"),
+    ("post", f"/busquedas/{datos.ACTIVA}/motor"),  # 4b
+    ("get", "/motores"),
 ]
 
 

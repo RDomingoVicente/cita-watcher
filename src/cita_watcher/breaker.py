@@ -101,7 +101,7 @@ def cerrar(conn: psycopg.Connection, antes_de: datetime | None = None, motor: st
 
 def abierto_hasta(conn: psycopg.Connection, motor: str | None = None) -> datetime | None:
     """Fin de la pausa vigente del motor, o None si puede tocar ICP. Sin `motor`, la de
-    cualquiera (lectura del CMS hasta la 4b): el motor siempre pasa el suyo."""
+    cualquiera: el motor siempre pasa el suyo (el CMS usa `abiertos`)."""
     fila = conn.execute(
         """
         SELECT abierto + espera FROM breaker_evento
@@ -111,3 +111,14 @@ def abierto_hasta(conn: psycopg.Connection, motor: str | None = None) -> datetim
         (motor, motor),
     ).fetchone()
     return fila[0] if fila else None
+
+
+def abiertos(conn: psycopg.Connection) -> dict[str, datetime]:
+    """Fin de la pausa vigente de cada motor con el breaker abierto (fase 4b: el CMS)."""
+    return dict(conn.execute(
+        """
+        SELECT DISTINCT ON (motor) motor, abierto + espera FROM breaker_evento
+        WHERE cerrado IS NULL AND abierto + espera > clock_timestamp()
+        ORDER BY motor, abierto DESC
+        """
+    ).fetchall())

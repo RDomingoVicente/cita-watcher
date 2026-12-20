@@ -342,6 +342,18 @@ de salida, con su nombre en `CITA_MOTOR` (obligatorio) y dado de alta en la tabl
   verificada»). Con más de un motor, los avisos de salida y WAF llevan su nombre.
 - `vigilar` registra arranque y versión y late en cada vuelta del coordinador
   (`motor listar`).
+- Salida con cualquier ASN (decisión del usuario, 19/12/2026, por un cambio de ISP):
+  `asn.esperado = 0` admite el ASN que tenga la línea; la salida tiene que poder
+  verificarse igual (IP y ASN). Si el ASN de un motor cambia respecto a su comprobación
+  anterior, aviso «Salida cambiada · X» y sigue consultando (un cambio de IP con el mismo
+  ASN solo se registra). El ASN propio de un motor (`motor alta --asn`) manda sobre el
+  parámetro.
+- Motor parado (4b, 0033): el primer motor que late (por nombre) revisa a los demás cada
+  minuto; uno con búsquedas activas sin latir desde `motor.parado_aviso_s` (600 s) da
+  «Motor parado · X», y al volver, «Motor de vuelta · X». Sus búsquedas no se mueven.
+- CMS (4b, CMS 0012): pantalla Motores (solo lectura), y con más de un motor, columna
+  «Motor», «Cambiar de motor», motor en el alta y al reconocer, y chips de salida,
+  breaker y parado por motor. El alta de motores sigue en la CLI.
 - **Sin verificar contra ICP real** con más de 1: cómo responde F5 a dos navegadores a la
   vez desde la misma IP. Con 1, nada cambia.
 

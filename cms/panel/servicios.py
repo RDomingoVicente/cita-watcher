@@ -21,9 +21,17 @@ ORIGEN = "cms"  # busqueda_evento.origen
 LONGITUD_NOMBRE = 40  # busqueda.nombre (0001)
 
 
-def alta(nombre: str, perfil: str, alias: str, accion: str = busquedas.RESERVAR) -> None:
+def alta(nombre: str, perfil: str, alias: str, accion: str = busquedas.RESERVAR, motor: str | None = None) -> None:
+    """`motor`: el que la vigilará (4b); None, NAS."""
     with conectar() as conn:
-        busquedas.alta(conn, nombre, perfil, alias, origen=ORIGEN, accion=accion)
+        busquedas.alta(conn, nombre, perfil, alias, origen=ORIGEN, accion=accion, motor=motor)
+
+
+def cambiar_motor(nombre: str, motor: str) -> bool:
+    """La pasa a otro motor (fase 4b, motor 0032; CMS 0012). False si ya era suyo. El que
+    la tenía cierra su trabajador como en una pausa; el nuevo la vigila en su próxima vuelta."""
+    with conectar() as conn:
+        return busquedas.cambiar_motor(conn, nombre, motor, origen=ORIGEN)
 
 
 def cambiar_accion(nombre: str, accion: str) -> bool:
@@ -187,15 +195,16 @@ def fijar_plantilla(alias: str, documento: str, campos: list[str]) -> None:
 
 # --- Reconocimientos (2f-3): el CMS los pide; los atiende vigilar (motor) -------------------
 
-def pedir_reconocimiento(perfil_id: str) -> int:
+def pedir_reconocimiento(perfil_id: str, motor: str | None = None) -> int:
+    """`motor`: el que lo hará (4b); None, NAS."""
     with conectar() as conn:
-        return reconocimientos.pedir(conn, perfil_id, origen=ORIGEN)
+        return reconocimientos.pedir(conn, perfil_id, origen=ORIGEN, motor=motor)
 
 
-def pedir_reconocimientos_provincia(provincia: str) -> list[str]:
+def pedir_reconocimientos_provincia(provincia: str, motor: str | None = None) -> list[str]:
     """Todos los sin reconocer de la provincia (todos o ninguno)."""
     with conectar() as conn:
-        return reconocimientos.pedir_provincia(conn, provincia, origen=ORIGEN)
+        return reconocimientos.pedir_provincia(conn, provincia, origen=ORIGEN, motor=motor)
 
 
 def cancelar_reconocimiento(perfil_id: str) -> None:

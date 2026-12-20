@@ -343,6 +343,71 @@ Tras migrar, se relanza `vigilar` sin reiniciar el contenedor:
 `migrar` también da login al rol de solo lectura `cita_ro` con `CITA_RO_PASSWORD`. Si está
 vacía, `cita_ro` queda sin login.
 
+### Desplegar la etapa 4 (motores, 4a y 4b): pasos extra
+
+La primera versión con las migraciones 0032 y 0033 (motor) y 0012 (CMS) pide, además de
+lo de siempre:
+
+1. **Antes de `./actualizar`**, añadir al `.env` del NAS:
+   ```sh
+   CITA_MOTOR=NAS
+   ```
+   Sin esa línea, `vigilar` no arranca («falta CITA_MOTOR») y `./cita salud` lo dice.
+2. `./actualizar vX.Y.Z` (completo: motor y CMS van juntos, las migraciones lo exigen).
+3. Comprobar:
+   ```sh
+   ./cita motor listar      # NAS, con latido de hace menos de un minuto y la versión nueva
+   ./cita motor ver NAS     # IP y ASN de salida tras la primera consulta
+   ```
+   En el CMS aparece la sección «Motores». Con un solo motor, Búsquedas y la cabecera se
+   ven como antes.
+4. Si se va a admitir cualquier proveedor (ver «Cambio de proveedor»), fijar
+   `asn.esperado` a 0 **después** de desplegar: las versiones anteriores rechazan el 0.
+
+Nada de esto toca el motor del local: llega con la 4e (`deploy/podman/`).
+
+### Cambio de proveedor (ISP): ASN de salida
+
+Antes de consultar ICP, el motor comprueba por qué red sale (IP y ASN). Si no es la
+esperada, no consulta («Salida no verificada»). Desde el 19/12/2026 (4b) hay dos formas
+de trabajar:
+
+- **ASN exacto** (como hasta ahora, `asn.esperado = 3352`, Movistar): al cambiar de
+  proveedor, el motor deja de consultar hasta que se cambie el número.
+- **Cualquier ASN** (`asn.esperado = 0`): vale la red que tenga la línea, siempre que la
+  salida se pueda verificar. Si el ASN de un motor cambia respecto a su comprobación
+  anterior, llega **«Salida cambiada · NAS»** («Sale por AS12479 (antes AS3352)…») y sigue
+  consultando. Si no es el proveedor nuevo (una VPN, el móvil, un nodo de salida de
+  Tailscale), hay que pararlo: `docker compose stop watcher`. Un cambio de IP con el mismo
+  ASN (IP dinámica) no avisa.
+
+Pasar a cualquier ASN (una vez, con la versión de la 4b o posterior desplegada):
+
+```sh
+./cita parametro fijar asn.esperado 0
+./cita parametro listar | grep asn     # comprobar
+```
+
+Lo que manda, por orden:
+
+1. El ASN propio de un motor, si se dio al hacer `motor alta --asn N`. Ninguno lo tiene ahora.
+   Si se le dio, ese motor sigue exigiendo ese ASN aunque el parámetro sea 0.
+2. El parámetro `asn.esperado` de la base (lo de arriba).
+3. `ASN_ESPERADO` del `.env`: **solo** si no se puede leer la base. Cambiarlo en el `.env`
+   o en `compose.yaml` no sirve mientras exista el parámetro.
+
+El día del cambio de línea:
+
+- La IP fija del NAS (95.123.36.176) cambia. No hay que tocar nada: el motor guarda la que
+  ve en cada comprobación (`./cita motor ver NAS`) y la comprobación de IP duplicada entre
+  motores usa esa.
+- Llegará un «Salida cambiada · NAS» con el ASN nuevo: es lo esperado.
+- Lo que no depende del motor y puede necesitar cambios: el acceso remoto por Tailscale
+  sigue igual (no depende de la IP pública), pero cualquier regla del router o del
+  proveedor (redirecciones de puertos, DNS dinámico) hay que rehacerla en el router nuevo.
+- Para volver a exigir un ASN concreto: `./cita parametro fijar asn.esperado <ASN nuevo>`
+  (se mira con `curl -s https://ipinfo.io/org` desde el NAS).
+
 ### Uso diario: `./cita`
 
 `./cita <orden>` equivale a `docker compose exec -e DISPLAY=:99 watcher python -m cita_watcher <orden>`

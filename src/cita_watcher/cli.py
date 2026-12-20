@@ -148,7 +148,7 @@ def orden_motor_ver(args: argparse.Namespace) -> int:
         hasta = breaker.abierto_hasta(conn, m.nombre)
     print(f"motor:          {m.nombre}")
     print(f"sitio:          {m.sitio or '—'}")
-    print(f"ASN esperado:   {m.asn_esperado or 'el de asn.esperado'}")
+    print(f"ASN esperado:   {m.asn_esperado or 'el de asn.esperado (0: cualquiera)'}")
     print(f"alta:           {local(m.alta)}")
     print(f"arranque:       {local(m.arranque) if m.arranque else '—'} (versión {m.version or '—'})")
     print(f"latido:         {local(m.latido) if m.latido else '—'}")

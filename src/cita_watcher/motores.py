@@ -9,6 +9,9 @@
   límites frente a F5 se cuentan por motor y dos motores en la misma IP los duplicarían).
 - `etiqueta`: con más de un motor dado de alta, los avisos que dependen de la IP llevan su
   nombre («ICP bloqueado · NAS»); con uno solo, como antes de la 4a.
+- Motor parado (4b, 0033): el `vigia` (el primer motor que late) revisa en su coordinador
+  los motores con búsquedas activas que no laten desde `motor.parado_aviso_s` y avisa
+  («Motor parado · X»); sus búsquedas no se mueven. Un motor solo no se vigila a sí mismo.
 """
 
 from __future__ import annotations
@@ -124,11 +127,20 @@ def asn_esperado(conn: psycopg.Connection, nombre: str, por_defecto: int) -> int
 
 
 def comprobar_salida(
-    conn: psycopg.Connection, nombre: str, comprobar: Callable[[int], Salida], asn_por_defecto: int
+    conn: psycopg.Connection,
+    nombre: str,
+    comprobar: Callable[[int], Salida],
+    asn_por_defecto: int,
+    al_cambiar: Callable[[str, str], object] | None = None,
 ) -> Salida:
     """Comprueba la salida con el ASN del motor, la registra y comprueba que ningún otro
-    motor vivo sale por la misma IP. PreviaFallida si algo falla: no se toca ICP."""
+    motor vivo sale por la misma IP. PreviaFallida si algo falla: no se toca ICP.
+
+    Si el ASN no es el de la comprobación anterior del motor (con `asn.esperado = 0` se
+    admite cualquiera), llama a `al_cambiar(titulo, cuerpo)` y sigue: «Salida cambiada».
+    Un cambio de IP con el mismo ASN solo se registra (las líneas con IP dinámica)."""
     salida = comprobar(asn_esperado(conn, nombre, asn_por_defecto))
+    antes = conn.execute("SELECT asn, host(ip_salida) FROM motor WHERE nombre = %s", (nombre,)).fetchone()
     otro = conn.execute(
         """
         SELECT nombre FROM motor
@@ -141,9 +153,68 @@ def comprobar_salida(
         "UPDATE motor SET ip_salida = %s::inet, asn = %s, salida_vista = clock_timestamp() WHERE nombre = %s",
         (salida.ip, salida.asn, nombre),
     )
+    if antes is not None and antes[0] is not None and antes[0] != salida.asn:
+        log.warning("motor %s: la salida cambia de AS%s a AS%s", nombre, antes[0], salida.asn)
+        if al_cambiar is not None:
+            try:
+                al_cambiar(f"Salida cambiada · {nombre}",
+                           f"Sale por AS{salida.asn} (antes AS{antes[0]}). Sigue consultando: si no es el "
+                           "proveedor de ese sitio (VPN, móvil, nodo de salida), páralo.")
+            except Exception as exc:  # noqa: BLE001 (un aviso fallido no para nada)
+                log.error("aviso de salida cambiada fallido: %s", type(exc).__name__)
+    elif antes is not None and antes[1] is not None and antes[1] != salida.ip:
+        log.info("motor %s: IP de salida nueva (mismo AS%s)", nombre, salida.asn)
     if otro is not None:
         raise PreviaFallida(
             f"el motor {otro[0]} sale por la misma IP ({salida.ip}): dos motores en una IP duplicarían "
             "los límites frente a F5"
         )
     return salida
+
+
+# --- Motor parado (fase 4b, migración 0033) --------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Parado:
+    nombre: str
+    latido: datetime | None  # None: nunca ha arrancado
+    activas: int
+
+
+def vigia(conn: psycopg.Connection) -> str | None:
+    """El motor que revisa a los demás: el primero por nombre de los que laten (latido
+    reciente). Así avisa uno solo aunque haya varios vivos."""
+    fila = conn.execute(
+        "SELECT min(nombre) FROM motor WHERE latido > clock_timestamp() - %s", (LATIDO_RECIENTE,)
+    ).fetchone()
+    return fila[0] if fila else None
+
+
+def parados(conn: psycopg.Connection, plazo_s: float) -> list[Parado]:
+    """Motores con búsquedas activas y sin latir desde hace más de `plazo_s` (o que nunca
+    han arrancado y se dieron de alta antes)."""
+    filas = conn.execute(
+        """
+        SELECT m.nombre, m.latido, count(b.id)
+        FROM motor m JOIN busqueda b ON b.motor = m.nombre AND b.activa
+        WHERE coalesce(m.latido, m.alta) < clock_timestamp() - make_interval(secs => %s)
+        GROUP BY m.nombre, m.latido ORDER BY m.nombre
+        """,
+        (plazo_s,),
+    ).fetchall()
+    return [Parado(*f) for f in filas]
+
+
+def con_aviso_de_parado(conn: psycopg.Connection) -> list[str]:
+    """Motores con el problema `parado` abierto."""
+    return [f[0] for f in conn.execute(
+        "SELECT motor FROM aviso_problema WHERE clave = 'parado' AND resuelto IS NULL ORDER BY motor"
+    )]
+
+
+def late(conn: psycopg.Connection, nombre: str) -> bool:
+    fila = conn.execute(
+        "SELECT latido > clock_timestamp() - %s FROM motor WHERE nombre = %s", (LATIDO_RECIENTE, nombre)
+    ).fetchone()
+    return bool(fila and fila[0])

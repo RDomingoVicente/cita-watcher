@@ -27,6 +27,7 @@ SECCIONES = (
     ("relevo", "Relevo", None, "2g"),
     ("consultas", "Consultas (todas)", None, None),  # sin decidir (09/12/2026)
     ("actividad", "Actividad del sistema", "panel:actividad", None),
+    ("motores", "Motores", "panel:motores", None),  # 4b
     ("parametros", "Parámetros", "panel:parametros", None),
     ("catalogo", "Catálogo y perfiles", "panel:perfiles", None),
 )
@@ -57,6 +58,8 @@ def _chips(cab: lecturas.Cabecera, ahora: datetime) -> list[dict[str, str]]:
         chips.append({"clase": "aviso" if viejo else "", "punto": "aviso" if viejo else "ok",
                       "texto": f"último recorrido {hora_o_fecha(cab.ultimo_recorrido, ahora)}",
                       "titulo": "Último recorrido contra ICP (icp_recorrido)"})
+    if len(cab.motores) > 1:  # 4b: salida, breaker y parados de cada motor
+        return chips + _chips_motores(cab, ahora)
     if cab.salida_ok is None:
         chips.append({"clase": "", "punto": "gris", "texto": "salida sin datos"})
     elif cab.salida_ok:
@@ -69,6 +72,11 @@ def _chips(cab: lecturas.Cabecera, ahora: datetime) -> list[dict[str, str]]:
                       "texto": f"breaker abierto hasta {hora_o_fecha(cab.breaker_hasta, ahora)}"})
     else:
         chips.append({"clase": "", "punto": "ok", "texto": "breaker cerrado"})
+    return chips + _chips_comunes(cab, ahora)
+
+
+def _chips_comunes(cab: lecturas.Cabecera, ahora: datetime) -> list[dict[str, str]]:
+    chips: list[dict[str, str]] = []
     if cab.franja:
         chips.append({"clase": "", "punto": "", "texto": f"franja {cab.franja}"})
     if cab.proximo is not None:
@@ -76,6 +84,24 @@ def _chips(cab: lecturas.Cabecera, ahora: datetime) -> list[dict[str, str]]:
                       "texto": f"próximo no antes de {hora_o_fecha(max(cab.proximo, ahora), ahora)}",
                       "titulo": "Calculado desde la base: el instante exacto lo sortea vigilar"})
     return chips
+
+
+def _chips_motores(cab: lecturas.Cabecera, ahora: datetime) -> list[dict[str, str]]:
+    """Con más de un motor (4b): cada chip dice de qué motor es; lo que va bien, en uno."""
+    chips: list[dict[str, str]] = []
+    for m in cab.parados:
+        chips.append({"clase": "error", "punto": "error", "texto": f"motor {m} parado"})
+    for m in cab.salida_mal:
+        chips.append({"clase": "error", "punto": "error", "texto": f"salida no verificada · {m}"})
+    if not cab.salida_mal:
+        chips.append({"clase": "", "punto": "ok", "texto": f"salida · {len(cab.motores)} motores",
+                      "titulo": "Ningún motor con la salida sin verificar"})
+    for m, hasta in sorted(cab.breakers.items()):
+        chips.append({"clase": "error", "punto": "error",
+                      "texto": f"breaker {m} abierto hasta {hora_o_fecha(hasta, ahora)}"})
+    if not cab.breakers:
+        chips.append({"clase": "", "punto": "ok", "texto": "breaker cerrado"})
+    return chips + _chips_comunes(cab, ahora)
 
 
 def version_estaticos() -> str:
@@ -94,6 +120,7 @@ def marco(request: HttpRequest) -> dict[str, object]:
         "nav_movil": _enlaces(NAV_MOVIL, activa),
         "chips": [],
         "atencion": 0,
+        "motores": [],
         "base_ok": True,
     }
     if not request.user.is_authenticated:
@@ -108,7 +135,10 @@ def marco(request: HttpRequest) -> dict[str, object]:
         datos["chips"] = [{"clase": "error", "punto": "error", "texto": "postgres"}]
         return datos
     datos["chips"] = _chips(cab, ahora)
-    datos["atencion"] = (cab.problemas_abiertos + cab.avisos_fallidos + (1 if cab.breaker_hasta else 0)
-                         + (1 if cab.salida_ok is False else 0))
+    varios = len(cab.motores) > 1
+    datos["atencion"] = (cab.problemas_abiertos + cab.avisos_fallidos
+                         + (len(cab.breakers) if varios else (1 if cab.breaker_hasta else 0))
+                         + (0 if varios else (1 if cab.salida_ok is False else 0)))
+    datos["motores"] = list(cab.motores)  # 4b: las plantillas enseñan el motor con más de uno
     datos["proximo_corto"] = hora_o_fecha(cab.proximo, ahora) if cab.proximo else None
     return datos

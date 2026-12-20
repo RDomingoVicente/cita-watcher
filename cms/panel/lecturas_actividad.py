@@ -38,7 +38,7 @@ TEXTO_EVENTO_BUSQUEDA = {
 }
 TEXTO_PROBLEMA = {"salida": "salida no verificada", "waf": "ICP bloqueado (WAF)",
                   "pagina": "página inesperada", "racha": "racha de errores de ICP",
-                  "trabajador": "fallo interno del motor"}
+                  "trabajador": "fallo interno del motor", "parado": "motor parado"}  # parado: 0033
 
 
 # --- Indicadores ---------------------------------------------------------------------------
@@ -171,12 +171,15 @@ class Evento:
 # componen en Python. La clave de los problemas de una búsqueda lleva su id: se cambia por
 # el nombre (nunca datos personales: el nombre de la búsqueda ya sale en los logs).
 _EVENTOS = """
-WITH ev AS (
-    SELECT abierto AS instante, 'breaker' AS tipo, causa AS quien, 'abierto' AS evento,
+WITH varios AS (SELECT count(*) > 1 AS si FROM motor),  -- 4b: con más de un motor, se dice cuál
+ev AS (
+    SELECT abierto AS instante, 'breaker' AS tipo,
+           causa || CASE WHEN (SELECT si FROM varios) THEN ' · ' || motor ELSE '' END AS quien, 'abierto' AS evento,
            extract(epoch FROM espera)::text AS detalle, 'motor' AS origen, true AS grave
     FROM breaker_evento
     UNION ALL
-    SELECT least(abierto + espera, coalesce(cerrado, 'infinity')), 'breaker', causa,
+    SELECT least(abierto + espera, coalesce(cerrado, 'infinity')), 'breaker',
+           causa || CASE WHEN (SELECT si FROM varios) THEN ' · ' || motor ELSE '' END,
            CASE WHEN cerrado IS NOT NULL AND cerrado < abierto + espera THEN 'cerrado' ELSE 'fin de la pausa' END,
            NULL, 'motor', false
     FROM breaker_evento WHERE least(abierto + espera, coalesce(cerrado, 'infinity')) <= now()
@@ -190,12 +193,14 @@ WITH ev AS (
     FROM parametro p
     UNION ALL
     SELECT a.desde, CASE WHEN a.clave = 'salida' THEN 'salida' ELSE 'problemas' END,
-           coalesce(b.nombre, ''), split_part(a.clave, ':', 1), 'abierto', 'motor', true
+           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave = 'parado' THEN a.motor END, ''),
+           split_part(a.clave, ':', 1), 'abierto', 'motor', true
     FROM aviso_problema a LEFT JOIN busqueda b
         ON b.id = CASE WHEN a.clave ~ ':' THEN split_part(a.clave, ':', 2)::int END
     UNION ALL
     SELECT a.resuelto, CASE WHEN a.clave = 'salida' THEN 'salida' ELSE 'problemas' END,
-           coalesce(b.nombre, ''), split_part(a.clave, ':', 1), 'resuelto', 'motor', false
+           coalesce(b.nombre, CASE WHEN (SELECT si FROM varios) OR a.clave = 'parado' THEN a.motor END, ''),
+           split_part(a.clave, ':', 1), 'resuelto', 'motor', false
     FROM aviso_problema a LEFT JOIN busqueda b
         ON b.id = CASE WHEN a.clave ~ ':' THEN split_part(a.clave, ':', 2)::int END
     WHERE a.resuelto IS NOT NULL

@@ -32,7 +32,7 @@
     <p class="big m tenue">—</p><p class="sub m">sin comprobaciones aún</p>
     {% else %}
     <p class="big m{% if i.salida_ok %} verde{% else %} rojo{% endif %}">AS{{ i.asn|default:"?" }}</p>
-    <p class="sub m">{% if i.salida_ok %}verificada{% else %}no verificada (se espera AS{{ i.asn_esperado }}){% endif %} {{ i.salida_instante|fecha_corta }} · {{ i.fallos_salida_hoy }} fallo{{ i.fallos_salida_hoy|pluralize }} hoy</p>
+    <p class="sub m">{% if i.salida_ok %}verificada{% else %}no verificada{% if i.asn_esperado %} (se espera AS{{ i.asn_esperado }}){% endif %}{% endif %} {{ i.salida_instante|fecha_corta }} · {{ i.fallos_salida_hoy }} fallo{{ i.fallos_salida_hoy|pluralize }} hoy</p>
     {% endif %}
   </div>
 </div>

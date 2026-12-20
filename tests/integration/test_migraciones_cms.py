@@ -197,7 +197,7 @@ def test_permisos_de_la_2d_citas(base_limpia: psycopg.Connection) -> None:
     db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
     assert _columnas(c, "cita_reservada", "UPDATE") == {"anulada", "motivo_anulacion", "origen_anulacion", "asistencia"}
     assert _columnas(c, "sesion_reserva", "UPDATE") == {"cerrada", "detalle"}
-    assert _columnas(c, "busqueda", "UPDATE") == {"activa", "anulada", "archivada", "accion"}  # accion: 0011
+    assert _columnas(c, "busqueda", "UPDATE") == {"activa", "anulada", "archivada", "accion", "motor"}  # 0011, 0012
     assert c.execute(
         "SELECT has_table_privilege('cita_cms', 'cita_reservada', 'INSERT'), "
         "has_table_privilege('cita_cms', 'cita_reservada', 'DELETE'), "
@@ -288,7 +288,7 @@ def test_permisos_de_la_2f_reconocimientos(base_limpia: psycopg.Connection) -> N
         "SELECT has_table_privilege('cita_cms', 'reconocimiento', 'SELECT'), "
         "has_table_privilege('cita_cms', 'reconocimiento', 'DELETE, TRUNCATE')"
     ).fetchone() == (True, False)
-    assert _columnas(c, "reconocimiento", "INSERT") == {"perfil_id", "perfil_version_id", "origen"}
+    assert _columnas(c, "reconocimiento", "INSERT") == {"perfil_id", "perfil_version_id", "origen", "motor"}  # 0012
     assert _columnas(c, "reconocimiento", "UPDATE") == {"estado", "terminado", "mensaje"}
     # Lo que el CMS necesita del motor para pedirlo, ya concedido antes: leer el catálogo y el
     # perfil, y cancelar la pendiente al abrir una versión nueva (datos.perfiles.guardar).
@@ -303,5 +303,21 @@ def test_permisos_de_la_3d_accion(base_limpia: psycopg.Connection) -> None:
     assert "accion" not in _columnas(c, "busqueda", "UPDATE")
     db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
     assert "accion" in _columnas(c, "busqueda", "UPDATE")
-    assert _columnas(c, "busqueda", "UPDATE") - {"activa", "anulada", "archivada"} == {"accion"}
+    assert _columnas(c, "busqueda", "UPDATE") - {"activa", "anulada", "archivada"} == {"accion", "motor"}  # motor: 0012
     assert c.execute("SELECT has_table_privilege('cita_cms', 'busqueda_evento', 'INSERT')").fetchone() == (True,)
+
+
+def test_permisos_de_la_4b_motores(base_limpia: psycopg.Connection) -> None:
+    """0012_motores (4b): el CMS lee los motores (motor 0032), cambia el motor de una búsqueda
+    y lo elige al pedir un reconocimiento. No da de alta motores ni los cambia."""
+    c = base_limpia
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'motor', 'SELECT')").fetchone() == (False,)
+    assert "motor" not in _columnas(c, "busqueda", "UPDATE")
+    db.migrar(c, MIGRACIONES_CMS, pista=db.CMS, dir_motor=MIGRACIONES)
+    assert c.execute(
+        "SELECT has_table_privilege('cita_cms', 'motor', 'SELECT'), "
+        "has_table_privilege('cita_cms', 'motor', 'INSERT, UPDATE, DELETE, TRUNCATE')"
+    ).fetchone() == (True, False)
+    assert "motor" in _columnas(c, "busqueda", "UPDATE")
+    assert "motor" in _columnas(c, "reconocimiento", "INSERT")
+    assert c.execute("SELECT has_table_privilege('cita_cms', 'busqueda', 'INSERT')").fetchone() == (True,)

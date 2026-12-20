@@ -1,7 +1,8 @@
 from django.urls import path
 
 from panel import (
-    vistas, vistas_actividad, vistas_catalogo, vistas_citas, vistas_logs, vistas_parametros, vistas_perfiles,
+    vistas, vistas_actividad, vistas_catalogo, vistas_citas, vistas_logs, vistas_motores, vistas_parametros,
+    vistas_perfiles,
 )
 
 app_name = "panel"
@@ -12,6 +13,7 @@ urlpatterns = [
     path("busquedas/<slug:nombre>/activar", vistas.activar, name="activar"),
     path("busquedas/<slug:nombre>/pausar", vistas.pausar, name="pausar"),
     path("busquedas/<slug:nombre>/accion", vistas.accion, name="accion"),
+    path("busquedas/<slug:nombre>/motor", vistas.motor, name="motor"),  # 4b
     path("busquedas/<slug:nombre>/horario", vistas.horario, name="horario"),
     path("busquedas/<slug:nombre>/horario/cancelar", vistas.cancelar_programado, name="cancelar_programado"),
     path("clientes", vistas.clientes, name="clientes"),
@@ -37,6 +39,8 @@ urlpatterns = [
     path("actividad/logs", vistas_logs.logs, name="actividad_logs"),
     path("actividad/logs/directo", vistas_logs.directo, name="actividad_logs_directo"),
     path("actividad/logs/descargar", vistas_logs.descargar, name="actividad_logs_descargar"),
+    # Fase 4b: motores (solo lectura).
+    path("motores", vistas_motores.motores, name="motores"),
     # Fase 2e-3: catálogo de trámites. «nuevo» e «importar», antes que el alias (reservados).
     path("tramites", vistas_catalogo.tramites, name="tramites"),
     path("tramites/nuevo", vistas_catalogo.tramite_nuevo, name="tramite_nuevo"),

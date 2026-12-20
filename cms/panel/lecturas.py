@@ -121,6 +121,7 @@ class FilaBusqueda:
     barras: list[dict[str, object]] = field(default_factory=list)
     resumen_barras: str = ""
     accion: str = busquedas.RESERVAR  # ante un HAY_CITA (motor 0029): reservar | detectar
+    motor: str = "NAS"  # qué motor la vigila (motor 0032; se ve con más de un motor, 4b)
 
 
 def _ids(conn: psycopg.Connection) -> dict[str, int]:
@@ -154,7 +155,7 @@ def busquedas_del_periodo(conn: psycopg.Connection, periodo: Periodo, ahora: dat
             id=bid, nombre=b.nombre, cliente=b.titular, perfil=b.perfil, tramite=catalogo.get(b.perfil),
             activa=b.activa, estado=estado, ventana=describir_ventana(b.vigente) if b.vigente else None,
             nota_ventana=nota, programado_desde=b.programado_desde, ultima_consulta=b.ultima_consulta,
-            accion=b.accion,
+            accion=b.accion, motor=b.motor,
         ))
     _contar(conn, filas, periodo)
     return filas
@@ -308,6 +309,11 @@ class Cabecera:
     proximo: datetime | None  # no antes de; None si nada en ventana
     problemas_abiertos: int
     avisos_fallidos: int = 0  # avisos de ntfy no entregados en 24 h (tabla aviso, 0021)
+    # Fase 4b: los motores dados de alta; con más de uno, breaker, salida y parados por motor.
+    motores: tuple[str, ...] = ("NAS",)
+    breakers: dict[str, datetime] = field(default_factory=dict)  # motor → fin de su pausa
+    salida_mal: tuple[str, ...] = ()  # motores con el problema de salida abierto
+    parados: tuple[str, ...] = ()  # motores con el aviso «Motor parado» abierto (0033)
 
 
 def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
@@ -326,18 +332,29 @@ def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
     asn_esperado = params.asn_esperado if params else parametros.asn_esperado(conn)
     salida_ok = None
     if salida is not None:
-        salida_ok = salida[2] != "PREVIA_FALLIDA" and salida[0] == asn_esperado
-    hasta = breaker.abierto_hasta(conn)
+        # asn.esperado = 0 (19/12/2026): cualquier ASN vale si la salida se pudo verificar.
+        salida_ok = salida[2] != "PREVIA_FALLIDA" and (asn_esperado == 0 or salida[0] == asn_esperado)
+    breakers = breaker.abiertos(conn)
+    hasta = max(breakers.values()) if breakers else None
+    motores = tuple(f[0] for f in conn.execute("SELECT nombre FROM motor ORDER BY nombre"))
     franja = proximo = None
     if params is not None:
         franja = planificador.franja_actual(ahora, params.franjas, params.por_defecto)
-        candidatas = [
-            planificador.Candidata(i, b.vigente, b.ultima_consulta, 0.0)  # u = 0: lo antes posible
-            for b, i in _activas(conn)
-        ]
-        siguiente = planificador.siguiente(candidatas, franja, ahora, ultimo, params.intervalo_minimo_s)
-        if siguiente is not None:
-            proximo = max(siguiente[1], hasta) if hasta else siguiente[1]
+        # Cada motor con su suelo y su breaker (0032): el próximo, el más temprano.
+        ultimos = dict(conn.execute("SELECT motor, max(inicio) FROM icp_recorrido GROUP BY motor").fetchall())
+        por_motor: dict[str, list[planificador.Candidata]] = defaultdict(list)
+        for b, i in _activas(conn):
+            por_motor[b.motor].append(planificador.Candidata(i, b.vigente, b.ultima_consulta, 0.0))  # u = 0: lo antes posible
+        for motor, candidatas in por_motor.items():
+            siguiente = planificador.siguiente(candidatas, franja, ahora, ultimos.get(motor), params.intervalo_minimo_s)
+            if siguiente is None:
+                continue
+            fin_breaker = breakers.get(motor)
+            instante = max(siguiente[1], fin_breaker) if fin_breaker else siguiente[1]
+            proximo = instante if proximo is None else min(proximo, instante)
+    abiertos_motor = conn.execute(
+        "SELECT clave, motor FROM aviso_problema WHERE resuelto IS NULL AND clave IN ('salida', 'parado') ORDER BY motor"
+    ).fetchall()
     abiertos = conn.execute("SELECT count(*) FROM aviso_problema WHERE resuelto IS NULL").fetchone()[0]  # type: ignore[index]
     fallidos = conn.execute(
         "SELECT count(*) FROM aviso WHERE NOT entregado AND instante > now() - interval '24 hours'"
@@ -353,6 +370,10 @@ def cabecera(conn: psycopg.Connection, ahora: datetime) -> Cabecera:
         proximo=proximo,
         problemas_abiertos=abiertos,
         avisos_fallidos=fallidos,
+        motores=motores,
+        breakers=breakers,
+        salida_mal=tuple(m for c, m in abiertos_motor if c == "salida"),
+        parados=tuple(m for c, m in abiertos_motor if c == "parado"),
     )
 
 

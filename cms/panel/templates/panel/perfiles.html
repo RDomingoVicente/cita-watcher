@@ -19,7 +19,7 @@
       </select>
       <button type="submit" class="mod">Ver</button>
     </form>
-    <p class="sub">Un perfil es la receta de una búsqueda en ICP: provincia, trámite (código y texto de su desplegable), documento y campos de acEntrada. Nace <span class="tag sin-horario">sin reconocer</span> y no se puede vigilar hasta reconocerlo contra ICP (lo hace el motor del NAS al pedirlo aquí); al llegar a acCitar pasa a <span class="tag activa">hasta acCitar</span>.</p>
+    <p class="sub">Un perfil es la receta de una búsqueda en ICP: provincia, trámite (código y texto de su desplegable), documento y campos de acEntrada. Nace <span class="tag sin-horario">sin reconocer</span> y no se puede vigilar hasta reconocerlo contra ICP (lo hace un motor al pedirlo aquí; el del NAS, si no se elige otro); al llegar a acCitar pasa a <span class="tag activa">hasta acCitar</span>.</p>
   </div>
 
   {% if provincia %}
@@ -44,8 +44,8 @@
     {% if por_reconocer %}
     <form method="post" action="{% url 'panel:perfiles_reconocer' %}" class="ph pie-formulario">
       {% csrf_token %}<input type="hidden" name="provincia" value="{{ provincia }}">
-      <p class="k">{{ por_reconocer|length }} sin reconocer y sin petición en cola: {{ por_reconocer|join:", " }}. El motor del NAS los reconoce de uno en uno, cada 10 minutos como mínimo.</p>
-      <button type="submit" class="btn boton-corto">Reconocer {% if por_reconocer|length == 1 %}el perfil sin reconocer{% else %}los {{ por_reconocer|length }} sin reconocer{% endif %}</button>
+      <p class="k">{{ por_reconocer|length }} sin reconocer y sin petición en cola: {{ por_reconocer|join:", " }}. El motor (el del NAS, si no se elige otro) los reconoce de uno en uno, cada 10 minutos como mínimo.</p>
+      <div class="cambiar-motor">{% if motores|length > 1 %}<label class="k" for="motor-reconocer">Motor</label> <select id="motor-reconocer" name="motor">{% for m in motores %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select> {% endif %}<button type="submit" class="btn boton-corto">Reconocer {% if por_reconocer|length == 1 %}el perfil sin reconocer{% else %}los {{ por_reconocer|length }} sin reconocer{% endif %}</button></div>
     </form>
     {% endif %}
     {% else %}

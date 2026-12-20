@@ -96,7 +96,9 @@ Antes de cualquier cambio, leer:
   `TPV-BAR-RESTAURANTE`, con Podman), una base y un CMS; cada búsqueda la vigila un solo
   motor. **4a** (identidad y límites por motor: tabla `motor`, `CITA_MOTOR` obligatorio,
   `busqueda.motor`, breaker y turnos por motor, IP duplicada; migración 0032) escrita el
-  19/12/2026, tests en verde.
+  19/12/2026, tests en verde. **4b** (CMS de motores: pantalla Motores, columna y cambio
+  de motor, alta y reconocer con motor, cabecera y Actividad por motor; aviso «Motor
+  parado», motor 0033 y CMS 0012) escrita el 19/12/2026, tests en verde el 20/12, en `main`; sin desplegar.
 
 ## Estructura
 
@@ -191,8 +193,11 @@ bloquea la IP de casa durante horas o días.
   catálogo en el HP mientras vigile el NAS (`herramientas/vigilar.sh parar` antes de
   arrancarlo allí), ni al revés. Una búsqueda solo cambia de motor a mano, nunca por un
   rechazo de F5.
-- Comprobación previa de salida (ASN de `parametro`, `.env` como respaldo) al abrir cada
-  sesión y cada `salida.revalidar_s`. Si falla o no se puede verificar, no se toca ICP.
+- Comprobación previa de salida (ASN del motor o de `parametro`, `.env` como respaldo) al
+  abrir cada sesión y cada `salida.revalidar_s`. Si no se puede verificar (sin IP o sin
+  ASN) o no es el ASN esperado, no se toca ICP. Con `asn.esperado = 0` (decisión del
+  usuario, 19/12/2026, cambio de ISP) vale cualquier ASN, y si el de un motor cambia se
+  avisa («Salida cambiada · X») y se sigue.
 - Los tests nunca contactan con ICP: se sirven las fixtures con `page.route`.
 - **Las pruebas contra ICP real las hace el usuario**: proponer el comando exacto y esperar
   el resultado. Nunca ejecutarlo por iniciativa propia.

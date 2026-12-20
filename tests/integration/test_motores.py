@@ -298,3 +298,139 @@ def test_dos_motores_consultan_a_la_vez_y_cada_uno_con_su_suelo(conn: psycopg.Co
         b.asentar()
     assert (f_nas.resultados, f_b.resultados) == (["turno"], ["turno"])
     assert sorted(_motor_de(conn, "icp_recorrido")) == [B, "NAS"]
+
+
+# --- Motor parado (fase 4b, migración 0033) ------------------------------------------------------
+
+
+def _sin_latido(conn: psycopg.Connection, nombre: str, hace_s: float) -> None:
+    conn.execute(
+        "UPDATE motor SET latido = clock_timestamp() - make_interval(secs => %s) WHERE nombre = %s", (hace_s, nombre)
+    )
+
+
+def test_parametro_y_clave_parado(conn: psycopg.Connection) -> None:
+    assert parametros.cargar(conn).motor_parado_aviso_s == 600
+    with pytest.raises(psycopg.errors.CheckViolation):  # parado lleva el motor
+        conn.execute("INSERT INTO aviso_problema (clave) VALUES ('parado')")
+
+
+def test_aviso_de_motor_parado_y_de_vuelta(conn: psycopg.Connection) -> None:
+    otro(conn)
+    varias(conn, 1)
+    busquedas.cambiar_motor(conn, "b1", B)
+    _sin_latido(conn, B, 700)
+    params = parametros.cargar(conn)
+    avisos = Avisos()
+    with coordinador(conn, lambda *_a: None, notificar=avisos) as nas:
+        motores.latir(conn, "NAS")
+        nas.revisar_motores(params)
+        assert avisos.titulos() == [("Motor parado · B", 4)]
+        assert "Sus 1 búsqueda(s) activa(s) no se vigilan" in avisos.enviados[0][1]
+        nas.revisar_motores(params)  # sigue parado: sin repetir (hasta el recordatorio)
+        assert len(avisos.enviados) == 1
+        assert conn.execute(
+            "SELECT clave, motor FROM aviso_problema WHERE resuelto IS NULL"
+        ).fetchall() == [(problemas.PARADO, B)]
+        motores.latir(conn, B)  # vuelve: ahora el vigía es B (va antes que NAS) y lo cierra él
+        nas.revisar_motores(params)
+        assert len(avisos.enviados) == 1
+    with coordinador(conn, lambda *_a: None, notificar=avisos, motor=B) as b:
+        b.revisar_motores(params)
+    assert avisos.titulos()[1:] == [("Motor de vuelta · B", 2)]
+    assert conn.execute("SELECT count(*) FROM aviso_problema WHERE resuelto IS NULL").fetchone() == (0,)
+
+
+def test_sin_busquedas_activas_o_dentro_del_plazo_no_avisa(conn: psycopg.Connection) -> None:
+    otro(conn)
+    varias(conn, 1)
+    busquedas.cambiar_motor(conn, "b1", B)
+    busquedas.desactivar(conn, "b1")
+    _sin_latido(conn, B, 7200)
+    params = parametros.cargar(conn)
+    avisos = Avisos()
+    with coordinador(conn, lambda *_a: None, notificar=avisos) as nas:
+        motores.latir(conn, "NAS")
+        nas.revisar_motores(params)  # sin búsquedas activas
+        busquedas.activar(conn, "b1")
+        _sin_latido(conn, B, 300)  # parado hace 5 min, por debajo de motor.parado_aviso_s
+        nas.revisar_motores(params)
+    assert avisos.enviados == []
+
+
+def test_motor_que_nunca_arranco(conn: psycopg.Connection) -> None:
+    otro(conn)
+    varias(conn, 1)
+    busquedas.cambiar_motor(conn, "b1", B)
+    conn.execute("UPDATE motor SET alta = clock_timestamp() - interval '1 hour' WHERE nombre = %s", (B,))
+    avisos = Avisos()
+    with coordinador(conn, lambda *_a: None, notificar=avisos) as nas:
+        motores.latir(conn, "NAS")
+        nas.revisar_motores(parametros.cargar(conn))
+    assert avisos.titulos() == [("Motor parado · B", 4)]
+    assert avisos.enviados[0][1].startswith("No ha arrancado nunca.")
+
+
+def test_avisa_solo_el_vigia(conn: psycopg.Connection) -> None:
+    """NAS y B laten; C está parado. Avisa B (el primero por nombre de los que laten)."""
+    otro(conn)
+    motores.alta(conn, "C")
+    varias(conn, 1)
+    busquedas.cambiar_motor(conn, "b1", "C")
+    _sin_latido(conn, "C", 700)
+    params = parametros.cargar(conn)
+    en_nas, en_b = Avisos(), Avisos()
+    with (coordinador(conn, lambda *_a: None, notificar=en_nas) as nas,
+          coordinador(conn, lambda *_a: None, notificar=en_b, motor=B) as b):
+        motores.latir(conn, "NAS")
+        motores.latir(conn, B)
+        assert motores.vigia(conn) == B
+        nas.revisar_motores(params)
+        b.revisar_motores(params)
+    assert en_nas.enviados == []
+    assert en_b.titulos() == [("Motor parado · C", 4)]
+
+
+def test_el_ciclo_revisa_los_motores(conn: psycopg.Connection) -> None:
+    otro(conn)
+    varias(conn, 1)
+    busquedas.cambiar_motor(conn, "b1", B)
+    _sin_latido(conn, B, 700)
+    avisos = Avisos()
+    with coordinador(conn, lambda *_a: None, notificar=avisos) as nas:
+        nas.ciclo(parametros.cargar(conn), datetime.now(UTC))
+    assert avisos.titulos() == [("Motor parado · B", 4)]
+
+
+# --- Cualquier ASN, con aviso si cambia (19/12/2026) -----------------------------------------------
+
+
+def test_aviso_si_cambia_el_asn_y_no_si_solo_cambia_la_ip(conn: psycopg.Connection) -> None:
+    cambios: list[tuple[str, str]] = []
+
+    def anotar(t: str, c: str) -> None:
+        cambios.append((t, c))
+
+    motores.comprobar_salida(conn, "NAS", lambda _a: Salida("83.58.51.9", 3352), 0, anotar)  # la primera: nada
+    motores.comprobar_salida(conn, "NAS", lambda _a: Salida("83.58.51.10", 3352), 0, anotar)  # IP dinámica
+    assert cambios == []
+    motores.comprobar_salida(conn, "NAS", lambda _a: Salida("90.160.1.2", 12479), 0, anotar)
+    assert cambios == [("Salida cambiada · NAS", "Sale por AS12479 (antes AS3352). Sigue consultando: si no es "
+                        "el proveedor de ese sitio (VPN, móvil, nodo de salida), páralo.")]
+    assert motores.ver(conn, "NAS").asn == 12479
+
+
+def test_recorrido_con_cualquier_asn_avisa_y_consulta(conn: psycopg.Connection) -> None:
+    from cita_watcher.datos import parametros as p
+
+    with conn.transaction(force_rollback=True):
+        p.fijar(conn, "asn.esperado", "0")
+        conn.execute("UPDATE motor SET asn = 12479 WHERE nombre = 'NAS'")  # la línea anterior
+        b = Banco(conn, [resultado(cl.SIN_CITA)])
+        assert b.params.asn_esperado == 0
+        b.comprobar = lambda _asn: Salida("83.58.51.9", 3352)  # type: ignore[method-assign]  # la línea nueva
+        avisos = Avisos()
+        assert b.consulta(notificar=avisos).estado == cl.SIN_CITA
+        assert avisos.titulos() == [("Salida cambiada · NAS", 4)]
+        assert "Sale por AS3352 (antes AS12479)" in avisos.enviados[0][1]
+        assert b.sesion.consultas == 1

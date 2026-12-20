@@ -188,6 +188,8 @@ class Coordinador:
         # trabajador quizá aún no ha registrado en icp_recorrido.
         self._ultimo_envio: datetime | None = None
         self._ultima_nueva_envio: datetime | None = None
+        # Motor parado (4b): última revisión de los otros motores (monotónico).
+        self._revision_motores: float | None = None
 
     # --- resultados ------------------------------------------------------------------
 
@@ -340,6 +342,61 @@ class Coordinador:
                         f"Vuelve a consultar con normalidad (fallo interno desde {local(p.desde)}).", 2, avisos.ESTADO,
                     )
 
+    def revisar_motores(self, params: Parametros) -> None:
+        """Motor parado (fase 4b, 0033): solo si este es el vigía (el primer motor que late),
+        avisa de los motores con búsquedas activas que no laten desde
+        `motor.parado_aviso_s` y de los que vuelven. Sus búsquedas no se mueven. Un fallo
+        se registra y no para la vigilancia."""
+        try:
+            if motores.vigia(self.conn) != self.motor:
+                return
+            parados = motores.parados(self.conn, params.motor_parado_aviso_s)
+            con_aviso = motores.con_aviso_de_parado(self.conn)
+        except psycopg.Error as exc:
+            log.error("no se pudo revisar los otros motores: %s", type(exc).__name__)
+            return
+        notificar = self.notificar_de(self.conn)
+        sin_sesion = recorrido.EstadoBusqueda()
+        for p in parados:
+            try:
+                activo = problemas.activar(
+                    self.conn, problemas.PARADO, params.avisos_recordatorio_s,
+                    {"latido": p.latido.isoformat() if p.latido else None, "activas": p.activas}, motor=p.nombre,
+                )
+            except psycopg.Error as exc:
+                log.error("no se pudo registrar el motor parado %s: %s", p.nombre, type(exc).__name__)
+                continue
+            if activo.accion == problemas.NADA:
+                continue
+            desde = f"sin latido desde {local(p.latido)}" if p.latido else "no ha arrancado nunca"
+            log.warning("motor %s parado (%s) con %d búsqueda(s) activa(s)", p.nombre, desde, p.activas)
+            titulo = f"Motor parado · {p.nombre}" + (" (sigue)" if activo.accion == problemas.RECORDAR else "")
+            cuerpo = (f"{desde[0].upper()}{desde[1:]}. Sus {p.activas} búsqueda(s) activa(s) no se vigilan "
+                      "hasta que vuelva (no se pasan a otro motor).")
+            if recorrido._notificar(notificar, sin_sesion, titulo, cuerpo, 4, avisos.ESTADO):
+                problemas.avisado(self.conn, activo.id)
+        siguen = {p.nombre for p in parados}
+        for nombre in con_aviso:
+            if nombre in siguen:
+                continue
+            try:
+                resueltos = problemas.resolver(self.conn, problemas.PARADO, motor=nombre)
+                vuelve = motores.late(self.conn, nombre)
+            except psycopg.Error as exc:
+                log.error("no se pudo cerrar el motor parado %s: %s", nombre, type(exc).__name__)
+                continue
+            for r in resueltos:
+                log.info("motor %s: %s (parado desde %s)", nombre, "de vuelta" if vuelve else "sin búsquedas activas",
+                         local(r.desde))
+                if not r.notificado:
+                    continue
+                if vuelve:
+                    titulo, cuerpo = f"Motor de vuelta · {nombre}", "Vuelve a latir: sus búsquedas siguen vigilándose."
+                else:
+                    titulo, cuerpo = (f"Motor parado sin búsquedas · {nombre}",
+                                      "Sigue sin latir, pero ya no tiene búsquedas activas.")
+                recorrido._notificar(notificar, sin_sesion, titulo, cuerpo, 2, avisos.ESTADO)
+
     def _navegadores(self, reservando: int | None) -> tuple[int, list[Trabajador]]:
         """(navegadores abiertos, los que se pueden cerrar del más viejo sin usar al más
         reciente: libres, ni de la persona ni reservando)."""
@@ -371,6 +428,9 @@ class Coordinador:
         reservando = en_curso[0] if en_curso else None
         self._supervisar(params, reservando)
         self._avisar(params)
+        if self._revision_motores is None or time.monotonic() - self._revision_motores >= LATIDO_S:
+            self._revision_motores = time.monotonic()
+            self.revisar_motores(params)
         if reservando is not None:  # el plazo de la persona cuenta desde el HAY_CITA
             self.en_manos_desde.setdefault(reservando, self._despachado.get(reservando, ahora))
 
@@ -619,7 +679,7 @@ def ejecutar(
     intervalo.abandonar(conn, nombre)  # recorridos que quedaron en curso al pararse (0031)
     params = parametros.cargar(conn)
     logs.fijar_retencion(params.logs_retencion_dias)  # 0022; sin CITA_LOGS_DIR no hace nada
-    log.warning("vigilar: motor %s, consultas a ICP según las franjas de la tabla parametro", nombre)
+    log.warning("vigilar: consultas a ICP según las franjas de la tabla parametro (motor %s)", nombre)
     log.info("plan inicial: %s", describir_plan(conn, nombre))
 
     # Cada trabajador avisa con el registro de su conexión (tabla aviso, 0021); los tests

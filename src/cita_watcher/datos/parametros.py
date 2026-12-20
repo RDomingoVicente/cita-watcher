@@ -64,6 +64,7 @@ NOMBRES = (
     "motor.navegadores_max",
     "motor.consulta_max_s",
     "motor.concurrencia_max",
+    "motor.parado_aviso_s",
 )
 
 
@@ -99,6 +100,7 @@ class Parametros:
     motor_navegadores_max: int  # navegadores abiertos a la vez en vigilar (0030)
     motor_consulta_max_s: float  # una consulta más larga se da por colgada (0030)
     motor_concurrencia_max: int  # consultas a ICP en curso a la vez, de 1 a 5 (0031)
+    motor_parado_aviso_s: float  # sin latido de otro motor tanto tiempo: aviso (0033)
 
     @classmethod
     def desde(cls, valores: dict[str, Any]) -> Parametros:
@@ -133,7 +135,7 @@ class Parametros:
         if maximo < espera:
             raise ErrorConfiguracion("breaker.max_s: debe ser ≥ breaker.espera_s")
         return cls(
-            asn_esperado=numero("asn.esperado", 1, entero=True),
+            asn_esperado=numero("asn.esperado", 0, entero=True),  # 0: cualquiera (19/12/2026)
             intervalo_minimo_s=numero("intervalo.minimo_s", INTERVALO_MINIMO_S),
             franjas=tuple(franja_desde_json(f) for f in franjas),
             por_defecto=franja_desde_json(leer("frecuencia.por_defecto"), con_horario=False),
@@ -163,6 +165,7 @@ class Parametros:
             motor_navegadores_max=numero("motor.navegadores_max", 1, entero=True),
             motor_consulta_max_s=numero("motor.consulta_max_s", 60),
             motor_concurrencia_max=numero("motor.concurrencia_max", 1, entero=True, maximo=5),
+            motor_parado_aviso_s=numero("motor.parado_aviso_s", 180, maximo=3600),
         )
 
 

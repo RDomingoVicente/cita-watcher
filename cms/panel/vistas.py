@@ -32,7 +32,7 @@ from cita_watcher.datos.nie import enmascarar_nie
 from cita_watcher.datos.horarios import Horario
 from cita_watcher.errores import ErrorMigracion, ErrorUsuario
 from cita_watcher.tiempo import MADRID
-from panel import formato, lecturas, servicios
+from panel import formato, lecturas, lecturas_motores, servicios
 from panel.bd import conectar
 from panel.filtros import (
     PERIODOS,
@@ -174,6 +174,7 @@ def _opciones_nueva(conn: psycopg.Connection) -> dict[str, object]:
         "sin_busqueda": [c for c in clientes if c.busquedas == 0],
         "con_busqueda": [c for c in clientes if c.busquedas > 0],
         "por_provincia": por_provincia,
+        "motores": lecturas_motores.nombres(conn),  # 4b: con más de uno, se elige
     }
 
 
@@ -182,7 +183,7 @@ def nueva(request: HttpRequest) -> HttpResponse:
     """Paso 2 por provincia (2f-2, sin JS): el desplegable de provincia y «Ver sus trámites»
     (POST con paso=provincia, que no crea nada) enseñan los perfiles de esa provincia."""
     request.seccion = "busquedas"  # type: ignore[attr-defined]
-    valores = {"cliente": "", "provincia": "", "perfil": "", "nombre": "", "accion": RESERVAR}
+    valores = {"cliente": "", "provincia": "", "perfil": "", "nombre": "", "accion": RESERVAR, "motor": "NAS"}
     errores: dict[str, str] = {}
     general: str | None = None
     with conectar() as conn:
@@ -197,6 +198,11 @@ def nueva(request: HttpRequest) -> HttpResponse:
     valores["provincia"] = datos.get("provincia", "") if datos.get("provincia") in por_provincia else ""
     if datos.get("accion") in ACCIONES:  # fase 3d (motor 0029)
         valores["accion"] = datos["accion"]
+    motores: list[str] = opciones["motores"]  # type: ignore[assignment]
+    if datos.get("motor") in motores:  # fase 4b (motor 0032); solo valores de la lista
+        valores["motor"] = datos["motor"]
+    elif motores and "NAS" not in motores:
+        valores["motor"] = motores[0]
     perfil = datos.get("perfil", "").strip()
     if perfil in provincia_de and (not valores["provincia"] or provincia_de[perfil] == valores["provincia"]):
         valores["perfil"] = perfil
@@ -213,7 +219,7 @@ def nueva(request: HttpRequest) -> HttpResponse:
         if not errores:
             nombre = nombre_escrito or servicios.nombre_sugerido(valores["perfil"], valores["cliente"])
             try:
-                servicios.alta(nombre, valores["perfil"], valores["cliente"], valores["accion"])
+                servicios.alta(nombre, valores["perfil"], valores["cliente"], valores["accion"], valores["motor"])
             except ErrorUsuario as exc:
                 texto = str(exc)
                 if texto.startswith(ERRORES_NOMBRE):
@@ -241,6 +247,7 @@ def nueva(request: HttpRequest) -> HttpResponse:
         "general": general,
         "sugerido": sugerido,
         "cliente_con_busqueda": valores["cliente"] in {c.alias for c in opciones["con_busqueda"]},  # type: ignore[attr-defined]
+        "lista_motores": motores,
     }
     return render(request, "panel/busqueda_nueva.html", contexto, status=estado)
 
@@ -277,6 +284,29 @@ def accion(request: HttpRequest, nombre: str) -> HttpResponse:
 
 
 TEXTO_ACCION = {RESERVAR: "reservar", DETECTAR: "solo avisar"}
+
+
+@require_POST
+def motor(request: HttpRequest, nombre: str) -> HttpResponse:
+    """La pasa a otro motor (fase 4b, motor 0032). Si el destino no late, se hace igual y
+    se avisa: no se vigila hasta que vuelva."""
+    destino = request.POST.get("motor", "")[:40].strip().upper()
+    try:
+        cambiada = servicios.cambiar_motor(nombre, destino)
+    except ErrorUsuario as exc:
+        messages.error(request, f"{exc}.")
+    else:
+        if not cambiada:
+            messages.info(request, f"{nombre}: ya la vigilaba {destino}.")
+        else:
+            with conectar() as conn:
+                vivo = lecturas_motores.late(conn, destino)
+            if vivo:
+                messages.success(request, f"{nombre}: ahora la vigila {destino}.")
+            else:
+                messages.warning(request, f"{nombre}: ahora es de {destino}, pero ese motor no late: "
+                                          "no se vigilará hasta que vuelva.")
+    return _ver_otra(_volver(request, reverse("panel:busquedas")))
 
 
 @require_POST

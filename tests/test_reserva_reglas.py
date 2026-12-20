@@ -113,6 +113,7 @@ def valores(**cambios: Any) -> dict[str, Any]:
         "motor.navegadores_max": 5,
         "motor.consulta_max_s": 180,
         "motor.concurrencia_max": 1,
+        "motor.parado_aviso_s": 600,
     }
     base.update(cambios)
     return base
@@ -126,6 +127,7 @@ def test_parametros_de_reserva() -> None:
     assert p.reserva_vigilar_durante is True  # 0028
     assert (p.motor_navegadores_max, p.motor_consulta_max_s) == (5, 180)  # 0030
     assert p.motor_concurrencia_max == 1  # 0031
+    assert Parametros.desde(valores(**{"asn.esperado": 0})).asn_esperado == 0  # cualquiera (19/12/2026)
     assert Parametros.desde(valores(**{"motor.concurrencia_max": 5})).motor_concurrencia_max == 5
     assert (p.reserva_captcha_quieto_s, p.reserva_captcha_min_caracteres) == (3, 4)
     assert Parametros.desde(valores(**{"reserva.automatica": False})).reserva_automatica is False
@@ -153,7 +155,10 @@ def test_parametros_de_reserva() -> None:
         ("motor.concurrencia_max", 0, "≥ 1"),  # 0031
         ("motor.concurrencia_max", 6, "≤ 5"),
         ("motor.concurrencia_max", 1.5, "entero"),
+        ("motor.parado_aviso_s", 179, "≥ 180"),  # 0033
+        ("motor.parado_aviso_s", 3601, "≤ 3600"),
         ("intervalo.minimo_s", 19, "≥ 20"),  # suelo duro, también al cargar (01/12/2026)
+        ("asn.esperado", -1, "≥ 0"),  # 0: cualquiera (19/12/2026)
     ],
 )
 def test_parametros_de_reserva_no_validos(nombre: str, valor: Any, mensaje: str) -> None:

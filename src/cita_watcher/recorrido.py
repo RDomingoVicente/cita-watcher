@@ -266,7 +266,10 @@ def ejecutar(
         or reloj() - estado.salida_desde >= params.salida_revalidar_s
     ):
         try:
-            estado.salida = motores.comprobar_salida(conn, motor, comprobar, params.asn_esperado)
+            estado.salida = motores.comprobar_salida(
+                conn, motor, comprobar, params.asn_esperado,
+                al_cambiar=lambda t, c: _notificar(notificar, estado, t, c, 4, avisos.ESTADO),
+            )
             estado.salida_desde = reloj()
         except PreviaFallida as exc:
             cerrar(estado)

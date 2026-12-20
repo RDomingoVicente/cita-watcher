@@ -1,0 +1,29 @@
+{% extends "panel/base.html" %}
+{% load cita %}
+{% block titulo %}Motores{% endblock %}
+{% block contenido %}
+<section class="pn" aria-labelledby="titulo-motores">
+  <div class="ph"><h1 id="titulo-motores" class="pt">Motores</h1></div>
+  <p class="sub relleno-x">Cada motor vigila sus búsquedas desde su sitio, con su IP de salida: el suelo entre consultas, las sesiones nuevas, la concurrencia y el breaker se cuentan por motor. Un motor nuevo se da de alta en el NAS con <span class="m">python -m cita_watcher motor alta NOMBRE</span>; la búsqueda cambia de motor desde Búsquedas.</p>
+</section>
+
+{% for m in fichas %}
+<section class="pn" aria-labelledby="motor-{{ m.nombre }}">
+  <div class="ph">
+    <h2 id="motor-{{ m.nombre }}" class="pt"><span class="m">{{ m.nombre }}</span>{% if m.sitio %} <span class="k">· {{ m.sitio }}</span>{% endif %}</h2>
+    {% if m.estado == "vivo" %}<span class="tag activa">VIVO</span>{% elif m.estado == "sin_latido" %}<span class="tag waf">SIN LATIDO</span>{% else %}<span class="tag sin-horario">NUNCA ARRANCADO</span>{% endif %}
+  </div>
+  {% if m.parado %}<div class="banner aviso relleno-x">{% icono "aviso" 16 %}<p>Aviso «Motor parado» abierto: sus búsquedas activas no se vigilan hasta que vuelva (no se pasan a otro motor).</p></div>{% endif %}
+  <dl class="ficha relleno">
+    <div><dt class="k">Último latido</dt><dd class="m">{% if m.latido %}{{ m.latido|relativa }}{% else %}—{% endif %}</dd></div>
+    <div><dt class="k">Arranque</dt><dd class="m">{% if m.arranque %}{{ m.arranque|fecha_corta }}{% else %}—{% endif %}</dd></div>
+    <div><dt class="k">Versión</dt><dd class="m">{{ m.version|default:"—" }}{% if m.version_distinta %} <span class="aviso">(el CMS es la {{ version_cms }})</span>{% endif %}</dd></div>
+    <div><dt class="k">Salida</dt><dd class="m">{% if m.ip_salida %}{{ m.ip_salida }} · AS{{ m.asn }} · {{ m.salida_vista|relativa }}{% else %}sin comprobar{% endif %}{% if m.salida_mal %} <span class="aviso">(no verificada)</span>{% endif %}{% if m.asn_esperado %}<span class="detalle-celda">ASN esperado AS{{ m.asn_esperado }}</span>{% endif %}</dd></div>
+    <div><dt class="k">Breaker</dt><dd class="m">{% if m.breaker_hasta %}<span class="rojo">abierto hasta {{ m.breaker_hasta|fecha_corta }}</span>{% else %}cerrado{% endif %} · {{ m.aperturas_24h }} apertura{{ m.aperturas_24h|pluralize }} en 24 h</dd></div>
+    <div><dt class="k">Consultas</dt><dd class="m">{{ m.consultas_1h }} en la última hora · {{ m.en_curso }} en curso</dd></div>
+    <div><dt class="k">Búsquedas</dt><dd>{% if m.total %}<span class="m">{{ m.activas }} activa{{ m.activas|pluralize }} de {{ m.total }}</span>: {% for nombre, activa in m.busquedas %}<a class="lk" href="{% url 'panel:busquedas' %}?busqueda={{ nombre }}">{{ nombre }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}ninguna{% endif %}</dd></div>
+    <div><dt class="k">Reconocimientos en cola</dt><dd class="m">{{ m.reconocimientos }}</dd></div>
+  </dl>
+</section>
+{% endfor %}
+{% endblock %}

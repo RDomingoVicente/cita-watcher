@@ -89,6 +89,14 @@
         <label class="opcion"><input type="radio" id="accion-detectar" name="accion" value="detectar"{% if valores.accion == "detectar" %} checked{% endif %}><span>Solo avisar</span><span class="k">avisa con los huecos, cierra el navegador y sigue vigilando</span></label>
       </div>
     </fieldset>
+
+    {% if lista_motores|length > 1 %}
+    <div class="grupo">
+      <label class="k" for="motor">5 · Motor</label>
+      <select id="motor" name="motor" aria-describedby="ayuda-motor">{% for m in lista_motores %}<option value="{{ m }}"{% if m == valores.motor %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+      <p class="k" id="ayuda-motor">El que la vigila, desde su sitio y con su IP. Se puede cambiar después desde el listado.</p>
+    </div>
+    {% else %}<input type="hidden" name="motor" value="{{ valores.motor }}">{% endif %}
   </div>
   <div class="ph pie-formulario">
     <a class="lk" href="{% url 'panel:busquedas' %}">Cancelar</a>

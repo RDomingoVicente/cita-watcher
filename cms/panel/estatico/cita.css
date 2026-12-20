@@ -320,3 +320,7 @@ table.logs details pre { margin: 6px 0 0; white-space: pre-wrap; color: var(--te
 
 /* Catálogo de trámites (2e-3): varios enlaces en la cabecera de un panel. */
 .fila-acciones { display: flex; flex-wrap: wrap; gap: 6px 16px; justify-content: flex-end; }
+
+/* Fase 4b: cambiar de motor desde el listado (solo con más de un motor). */
+.cambiar-motor { display: flex; gap: 4px; align-items: center; }
+.cambiar-motor select { font: inherit; font-size: 12px; height: 28px; }

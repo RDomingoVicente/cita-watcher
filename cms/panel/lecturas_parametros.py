@@ -45,7 +45,7 @@ GRUPOS = (
         ("icp.espera_challenge_s", "espera máxima al challenge de F5"),
     )),
     ("Salida", (
-        ("asn.esperado", "sistema autónomo por el que debe salir el tráfico"),
+        ("asn.esperado", "sistema autónomo por el que debe salir el tráfico; 0: cualquiera, con aviso si cambia"),
         ("salida.revalidar_s", "cada cuánto se vuelve a comprobar la salida"),
     )),
     ("Breaker", (
@@ -67,6 +67,7 @@ GRUPOS = (
     )),
     ("Motor", (
         ("motor.concurrencia_max", "consultas a ICP a la vez (1 a 5); se cambia con la CLI: parametro fijar"),
+        ("motor.parado_aviso_s", "otro motor sin latir este tiempo, con búsquedas activas: aviso «Motor parado» (180 a 3600)"),
         ("motor.navegadores_max", "navegadores abiertos a la vez; al llegar, se cierra el que lleva más sin usarse"),
         ("motor.consulta_max_s", "una consulta más larga se da por colgada: aviso y la búsqueda queda en pausa"),
     )),
