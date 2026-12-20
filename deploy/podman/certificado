@@ -1,0 +1,25 @@
+#!/bin/sh
+# Saca el certificado de Tailscale de este ordenador para noVNC (TS_NOMBRE del .env) y,
+# si ha cambiado, reinicia solo websockify dentro del contenedor (nunca el contenedor: se
+# cortaría una reserva). Lo lanza cita-cert.timer; también se puede lanzar a mano.
+# Requisito (una vez): sudo tailscale set --operator=$(id -un)
+set -eu
+cd "$(dirname "$0")"
+. ./comun.sh
+
+nombre="$(valor TS_NOMBRE)"
+[ -n "$nombre" ] || falla "falta TS_NOMBRE en .env"
+mkdir -p certs
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+tailscale cert --cert-file "$tmp/server.crt" --key-file "$tmp/server.key" "$nombre" >/dev/null
+if cmp -s "$tmp/server.crt" certs/server.crt 2>/dev/null; then
+    echo "certificado sin cambios"
+    exit 0
+fi
+install -m 0644 "$tmp/server.crt" certs/server.crt
+install -m 0600 "$tmp/server.key" certs/server.key
+echo "certificado nuevo en certs/ ($(openssl x509 -enddate -noout -in certs/server.crt 2>/dev/null || echo '?'))"
+if podman container exists cita-motor 2>/dev/null && [ "$(podman inspect -f '{{.State.Running}}' cita-motor)" = true ]; then
+    podman exec cita-motor supervisorctl -c /etc/supervisor/cita-watcher.conf restart websockify
+fi

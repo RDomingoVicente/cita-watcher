@@ -104,6 +104,11 @@ Antes de cualquier cambio, leer:
   `main`; sin desplegar. **4d** (justificantes en la tabla `justificante`, en claro; subida
   al reservar y reintento con aviso en `vigilar`; el CMS los sirve desde la base o, si no,
   desde `citas/`; motor 0035 y CMS 0014) escrita el 20/12/2026, tests en verde el 20/12, en `main`.
+  **4e** (motor remoto: grupo `cita_motor` con permisos justos, motor 0036; `motor alta
+  --remoto`, `motor clave`, `motor baja`; purga de logs solo en el NAS; PostgreSQL con TLS
+  en la IP del tailnet y `pg_hba`, `deploy/postgres/`; `deploy/podman/`; `actualizar` del
+  NAS para si hay remotos encendidos) escrita el 20/12/2026, tests en verde el 20/12, en
+  `main`; sin verificar en real. **Etapa 4 completa en código**: falta el tag y el despliegue único.
   **Despliegue único con la etapa 4 completa** (decisión del usuario, 20/12/2026:
   parar `vigilar` una sola vez); hasta entonces, sin tags.
 
@@ -147,6 +152,11 @@ Antes de cualquier cambio, leer:
   y objetos del esquema `cms`; **nunca** cambian el esquema `public`, hay un test). El CMS
   exige las dos exactas. Lo que necesite un cambio en tablas del motor va en la del motor.
 - Rol `cita_ro` de solo lectura; las vistas nuevas deben quedar legibles para él.
+- Grupo `cita_motor` (0036, etapa 4e): los usuarios `cita_motor_<nombre>` de los motores
+  remotos. Lee todo menos `justificante` y escribe solo lo que escribe `vigilar`, sin DDL.
+  Cada migración que cree una tabla o vista le concede `SELECT` (hay un test) y, si
+  `vigilar` escribe en ella, el `INSERT`/`UPDATE` justo; `test_rol_motor.py` ejecuta los
+  flujos de `vigilar` con ese usuario.
 - Rol `cita_cms` del CMS (0013): permisos justos, concedidos fase a fase en migraciones. Desde
   la 2c (03/12/2026) lee las columnas cifradas de `titular`, inserta, borra y edita (UPDATE
   de columnas, nunca el alias; CMS 0002, registro en `titular_evento`, motor 0018), con
@@ -246,4 +256,8 @@ bloquea la IP de casa durante horas o días.
 - Certificado de Tailscale en `certs/` de cada stack, renovado por
   `/volume1/scripts/renew-ts-cert.sh` (`deploy_ct`). `cita-watcher` va con orden:
   `supervisorctl … restart websockify` en lugar de `docker restart`, que cortaría una
-  reserva en curso (deploy/README.md).
+  reserva en curso (deploy/README.md). Desde la 4e, `cita-db` recarga el certificado de
+  PostgreSQL con `docker exec cita-db sh /cita/ssl.sh recargar`.
+- Motores remotos (4e): `deploy/podman/` (quadlet de Podman rootless, `instalar`,
+  `actualizar parar|vX.Y.Z`). Cada versión: parar los remotos, `./actualizar vX.Y.Z` en el
+  NAS (migra; para si ve un remoto encendido) y después cada remoto.

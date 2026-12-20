@@ -1,5 +1,6 @@
 """Fase 4c de la etapa 4: logs de los motores en `log_motor` (0034). El manejador con una
-conexión real a la base de test, la purga por retención y que solo purga el vigía."""
+conexión real a la base de test, la purga por retención y que solo purga quien puede
+borrar (el motor del NAS, 4e)."""
 
 from __future__ import annotations
 
@@ -72,31 +73,37 @@ def test_purga_por_trozos(conn: psycopg.Connection, monkeypatch: pytest.MonkeyPa
     assert _mensajes(conn) == []
 
 
-def test_solo_purga_el_vigia_y_como_mucho_cada_hora(conn: psycopg.Connection) -> None:
+def test_purga_quien_puede_borrar_y_como_mucho_cada_hora(
+    conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """4e (decisión del usuario, 20/12/2026): purga el motor que puede borrar en log_motor
+    (el del NAS, dueño de la base), sea o no el vigía; un remoto (cita_motor, sin DELETE)
+    no. Con el usuario remoto de verdad: test_rol_motor.py."""
     params = parametros.cargar(conn)
     motores.alta(conn, "B", "pruebas")
     conn.execute("UPDATE motor SET latido = clock_timestamp() WHERE nombre IN ('NAS', 'B')")
     _insertar(conn, "NAS", 31, "vieja")
-    # B late y va antes que NAS: el vigía es B; NAS no purga.
-    with coordinador(conn, lambda *_a: None) as nas:
-        nas.revisar_motores(params)
-    assert _mensajes(conn) == ["vieja"]
-    with coordinador(conn, lambda *_a: None, motor="B") as b:
-        b.revisar_motores(params)
+    # Solo este parche (monkeypatch.undo() quitaría también el CITA_MOTOR del fixture).
+    with coordinador(conn, lambda *_a: None, motor="B") as b, monkeypatch.context() as parche:
+        parche.setattr(motores, "puede_purgar", lambda _c: False)
+        b.purgar_logs(params)  # B es el vigía, pero sin permiso: no purga
+        assert _mensajes(conn) == ["vieja"]
+    with coordinador(conn, lambda *_a: None) as nas:  # NAS no es el vigía y purga
+        assert motores.vigia(conn) == "B"
+        nas.purgar_logs(params)
         assert _mensajes(conn) == []
         _insertar(conn, "NAS", 31, "otra vieja")
-        b.revisar_motores(params)  # dentro de PURGA_LOGS_S: no vuelve a purgar
+        nas.purgar_logs(params)  # dentro de PURGA_LOGS_S: no vuelve a purgar
         assert _mensajes(conn) == ["otra vieja"]
-        b._purga_logs = b._purga_logs - vigilar.PURGA_LOGS_S - 1  # type: ignore[operator]
-        b.revisar_motores(params)
+        nas._purga_logs = nas._purga_logs - vigilar.PURGA_LOGS_S - 1  # type: ignore[operator]
+        nas.purgar_logs(params)
         assert _mensajes(conn) == []
 
 
 def test_la_retencion_es_la_del_parametro(conn: psycopg.Connection) -> None:
     params = dataclasses.replace(parametros.cargar(conn), logs_retencion_dias=5)
-    conn.execute("UPDATE motor SET latido = clock_timestamp() WHERE nombre = 'NAS'")
     _insertar(conn, "NAS", 6, "de hace seis días")
     _insertar(conn, "NAS", 4, "de hace cuatro días")
     with coordinador(conn, lambda *_a: None) as nas:
-        nas.revisar_motores(params)
+        nas.purgar_logs(params)
     assert _mensajes(conn) == ["de hace cuatro días"]

@@ -12,22 +12,35 @@
 - Motor parado (4b, 0033): el `vigia` (el primer motor que late) revisa en su coordinador
   los motores con búsquedas activas que no laten desde `motor.parado_aviso_s` y avisa
   («Motor parado · X»); sus búsquedas no se mueven. Un motor solo no se vigila a sí mismo.
+- Motores remotos (4e, 0036): `dar_acceso` crea (o renueva) su usuario de base
+  `cita_motor_<nombre>`, miembro del grupo `cita_motor` (permisos justos, sin DDL), y
+  devuelve la contraseña, que no se guarda en ninguna parte; `quitar_acceso` le quita el
+  login y corta sus conexiones. Lo ejecuta el dueño de la base, en el NAS. Al arrancar,
+  `arrancar` comprueba que un usuario `cita_motor_*` es el de su CITA_MOTOR.
+- Purga de log_motor (4c): solo el motor que puede borrar en ella, el del NAS (decisión
+  del usuario, 20/12/2026): `puede_purgar`.
 """
 
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import psycopg
+from psycopg import sql
 
 from cita_watcher.config import PATRON_MOTOR
 from cita_watcher.errores import ErrorConfiguracion, ErrorUsuario
 from cita_watcher.salida import PreviaFallida, Salida
 
 log = logging.getLogger(__name__)
+
+# Usuarios de base de los motores remotos (0036): cita_motor_<nombre en minúsculas, con _>.
+GRUPO_MOTOR = "cita_motor"
+PREFIJO_ROL = GRUPO_MOTOR + "_"
 
 # Un motor con el latido más viejo no cuenta para la IP duplicada (decisión del 19/12/2026).
 LATIDO_RECIENTE = timedelta(minutes=3)
@@ -63,8 +76,8 @@ def normalizar(nombre: str) -> str:
 
 
 def alta(conn: psycopg.Connection, nombre: str, sitio: str | None = None, asn: int | None = None) -> str:
-    """Da de alta un motor. Devuelve su nombre normalizado. El rol de base para un motor
-    remoto llega en la 4e."""
+    """Da de alta un motor. Devuelve su nombre normalizado. El usuario de base de un motor
+    remoto lo crea después `dar_acceso`."""
     valor = normalizar(nombre)
     if asn is not None and asn <= 0:
         raise ErrorUsuario("el ASN tiene que ser un número positivo")
@@ -91,8 +104,76 @@ def existe(conn: psycopg.Connection, nombre: str) -> bool:
     return conn.execute("SELECT 1 FROM motor WHERE nombre = %s", (nombre,)).fetchone() is not None
 
 
+def rol_de(nombre: str) -> str:
+    """Usuario de base del motor remoto: cita_motor_tpv_bar_restaurante (sin comillas)."""
+    return PREFIJO_ROL + normalizar(nombre).lower().replace("-", "_")
+
+
+def dar_acceso(conn: psycopg.Connection, nombre: str) -> tuple[str, str]:
+    """Crea el usuario de base del motor remoto, o le pone contraseña nueva si ya existía
+    (también vuelve a darle el login). Devuelve (usuario, contraseña): se enseña una sola
+    vez y no se guarda. Solo el dueño de la base (en el NAS) puede hacerlo."""
+    valor = normalizar(nombre)
+    if not existe(conn, valor):
+        raise ErrorUsuario(f"no existe el motor {valor}: primero `motor alta {valor}`")
+    rol = rol_de(valor)
+    clave = secrets.token_urlsafe(24)
+    with conn.transaction():
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,)).fetchone():
+            conn.execute(sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(sql.Identifier(rol), sql.Literal(clave)))
+        else:
+            conn.execute(
+                sql.SQL("CREATE ROLE {} WITH LOGIN PASSWORD {} IN ROLE {}").format(
+                    sql.Identifier(rol), sql.Literal(clave), sql.Identifier(GRUPO_MOTOR)
+                )
+            )
+        conn.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(GRUPO_MOTOR), sql.Identifier(rol)))
+    log.info("motor %s: acceso a la base con el usuario %s", valor, rol)
+    return rol, clave
+
+
+def quitar_acceso(conn: psycopg.Connection, nombre: str) -> bool:
+    """Quita el login al usuario del motor remoto y corta sus conexiones. El motor y su
+    historial se conservan. False si no tenía usuario."""
+    rol = rol_de(nombre)
+    if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (rol,)).fetchone():
+        return False
+    conn.execute(sql.SQL("ALTER ROLE {} WITH NOLOGIN").format(sql.Identifier(rol)))
+    conn.execute(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s AND pid <> pg_backend_pid()",
+        (rol,),
+    )
+    log.info("motor %s: sin acceso a la base (usuario %s sin login)", normalizar(nombre), rol)
+    return True
+
+
+def tiene_acceso(conn: psycopg.Connection, nombre: str) -> bool | None:
+    """True/False si el motor tiene usuario remoto con o sin login; None si no tiene."""
+    fila = conn.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = %s", (rol_de(nombre),)).fetchone()
+    return None if fila is None else bool(fila[0])
+
+
+def comprobar_rol(conn: psycopg.Connection, nombre: str) -> None:
+    """Un usuario cita_motor_* solo puede arrancar como su motor (un .env mal copiado no
+    puede hacerse pasar por otro). El dueño de la base (el NAS) puede ser cualquiera."""
+    fila = conn.execute("SELECT current_user").fetchone()
+    usuario = fila[0] if fila else ""
+    if usuario.startswith(PREFIJO_ROL) and usuario != rol_de(nombre):
+        raise ErrorConfiguracion(
+            f"el usuario de base {usuario} no es el del motor {nombre} ({rol_de(nombre)}): revisa CITA_MOTOR y PGUSER"
+        )
+
+
+def puede_purgar(conn: psycopg.Connection) -> bool:
+    """Si este motor puede purgar log_motor: solo el que entra como dueño (el del NAS)."""
+    fila = conn.execute("SELECT has_table_privilege('log_motor', 'DELETE')").fetchone()
+    return bool(fila and fila[0])
+
+
 def arrancar(conn: psycopg.Connection, nombre: str, version: str) -> None:
-    """Al arrancar vigilar: el motor tiene que estar dado de alta (si no, no arranca)."""
+    """Al arrancar vigilar: el motor tiene que estar dado de alta (si no, no arranca) y,
+    con un usuario de motor remoto, ser el suyo (4e)."""
+    comprobar_rol(conn, nombre)
     fila = conn.execute(
         "UPDATE motor SET arranque = clock_timestamp(), latido = clock_timestamp(), version = %s "
         "WHERE nombre = %s RETURNING nombre",

@@ -368,6 +368,12 @@ de salida, con su nombre en `CITA_MOTOR` (obligatorio) y dado de alta en la tabl
   el CMS sí (solo `SELECT`) y la usa antes que `citas/`. El NAS conserva su copia en
   `citas/`; el remoto la borra tras confirmar (`CITA_JUSTIFICANTE_LOCAL=borrar`). Los
   anteriores a la 4d siguen solo en `citas/`.
+- Motor remoto (4e, 0036): entra en la base del NAS por Tailscale con TLS
+  (`PGSSLMODE=verify-full`) y su propio usuario `cita_motor_<nombre>` (grupo `cita_motor`:
+  lee todo menos `justificante`, escribe solo lo de `vigilar`, sin DDL ni purgas). Lo crea
+  `motor alta --remoto` en el NAS. PostgreSQL escucha también en la IP del NAS en el
+  tailnet y `pg_hba` solo admite a esos usuarios con TLS. Corre con Podman rootless
+  (`deploy/podman/`). Los logs los purga solo el NAS. **Sin verificar en real.**
 - **Sin verificar contra ICP real** con más de 1: cómo responde F5 a dos navegadores a la
   vez desde la misma IP. Con 1, nada cambia.
 

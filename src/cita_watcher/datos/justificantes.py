@@ -6,8 +6,8 @@ del NAS vea también los de los motores remotos. **Datos personales en claro**
 (decisión del usuario, 19/12/2026): lo protegen los permisos de la tabla.
 
 - `cerrar_sesion` (`datos/citas.py`) deja la sesión en `justificante = 'pendiente'`.
-- `subir`: inserta el PNG y el HTML (`ON CONFLICT DO NOTHING`, que no necesita leer la
-  tabla: el rol del motor remoto solo podrá insertar) y marca la sesión `en_base`, en una
+- `subir`: inserta el PNG y el HTML (`ON CONFLICT DO NOTHING`, sin columnas de conflicto:
+  así no necesita leer la tabla; el rol del motor remoto, 0036, solo puede insertar) y marca la sesión `en_base`, en una
   transacción. Después, con `CITA_JUSTIFICANTE_LOCAL=borrar` (motor remoto), borra la
   copia local; por defecto (`conservar`, el NAS) la deja.
 - `pendientes`: las sesiones de este motor que faltan por subir (reintento en `vigilar`).
@@ -99,7 +99,7 @@ def subir(
         conn.execute(
             """
             INSERT INTO justificante (consulta_id, motor, png, html) VALUES (%s, %s, %s, %s)
-            ON CONFLICT (consulta_id) DO NOTHING
+            ON CONFLICT DO NOTHING
             """,
             (consulta_id, motor, png, html),
         )

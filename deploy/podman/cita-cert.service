@@ -1,0 +1,9 @@
+# Certificado de Tailscale para el noVNC del motor remoto (deploy/podman/README.md).
+# Lo lanza cita-cert.timer. Si cambia, reinicia solo websockify (nunca el contenedor: una
+# reserva en curso se cortaría), como renew-ts-cert.sh en el NAS.
+[Unit]
+Description=cita-watcher: certificado de Tailscale del motor remoto
+
+[Service]
+Type=oneshot
+ExecStart=%h/cita-motor/certificado

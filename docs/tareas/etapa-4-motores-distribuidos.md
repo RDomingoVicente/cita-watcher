@@ -3,7 +3,8 @@
 **Estado: diseño aprobado el 19/12/2026 (preguntas respondidas: ver «Respuestas»). 4a
 implementada el 19/12/2026 (tests en verde el 19/12). 4b implementada el 19/12/2026
 (tests en verde el 20/12). 4c implementada el 20/12/2026 (tests en verde el 20/12, en `main`).
-4d implementada el 20/12/2026 (tests en verde el 20/12, en `main`).
+4d implementada el 20/12/2026 (tests en verde el 20/12, en `main`). 4e implementada el
+20/12/2026 (tests en verde el 20/12, en `main`; TLS, pg_hba y Podman sin verificar en real).
 Despliegue: una sola versión con la etapa 4 completa (decisión del usuario, 20/12/2026).**
 
 ## Objetivo
@@ -328,7 +329,34 @@ Todo en `deploy/podman/`, con la misma imagen `watcher` de Harbor y versión fij
   - En la 4e, `cita_motor` necesita `INSERT` en `justificante`, `SELECT` y `UPDATE
     (justificante)` en `sesion_reserva`.
 - **4e. Motor remoto.** Rol `cita_motor`, Postgres con TLS en el tailnet, `pg_hba`,
-  `deploy/podman/`. Primera prueba real (la hace el usuario).
+  `deploy/podman/`. Primera prueba real (la hace el usuario). Implementada el 20/12/2026
+  (plan aprobado con las tres decisiones: parámetros comunes a todos los motores por
+  ahora; `actualizar` del NAS para si hay un remoto encendido, `FORZAR=1` para seguir;
+  el ordenador remoto lleva `CITA_CLAVE_DATOS`):
+  - 0036: grupo `cita_motor` (NOLOGIN). `SELECT` en todo `public` salvo `justificante`;
+    escritura solo de `vigilar` (tablas y columnas en la migración); sin DDL, sin leer
+    justificantes, sin borrar en `log_motor`. Cada migración nueva le concede el `SELECT`
+    de sus tablas (test).
+  - `motores.dar_acceso` / `quitar_acceso` y la CLI `motor alta --remoto`, `motor clave`,
+    `motor baja` (quita el login y corta conexiones; el motor se queda). Usuario
+    `cita_motor_<nombre en minúsculas con _>`; la contraseña se enseña una vez.
+  - `motores.comprobar_rol` en `arrancar`: un usuario `cita_motor_*` solo arranca como su
+    motor. Purga de `log_motor`: solo quien puede borrar (`motores.puede_purgar`), el NAS,
+    sea o no el vigía (decisión del usuario, 20/12/2026).
+  - NAS: `deploy/postgres/ssl.sh` (entrypoint de `db`: copia el certificado de Tailscale
+    con dueño `postgres` y 0600, `ssl=on`; `recargar` para la renovación) y
+    `pg_hba.conf` (`+cita_motor` solo `hostssl`; los demás usuarios, no desde el rango del
+    tailnet). Puerto en `${NOVNC_BIND}:5432`; contenedor `cita-db`.
+  - `deploy/actualizar`: para si otro motor ha latido hace menos de 2 min (`FORZAR=1`) y
+    al final lista los motores con su versión.
+  - `deploy/podman/`: quadlet `cita-motor.container.in` (keep-id 10001, tmpfs, `--memory`,
+    noVNC y nombre del NAS fijados a las IPs del tailnet, healthcheck,
+    `PGSSLMODE=verify-full` con las CA del sistema), `.env.example` (sin comillas),
+    `instalar`, `actualizar parar|vX.Y.Z` (no para con una reserva abierta), `certificado`
+    con su timer de usuario, y README.
+  - Sin verificar: que libpq de la imagen valide el certificado con
+    `/etc/ssl/certs/ca-certificates.crt`; Podman rootless con Xvfb y Firefox en el
+    ordenador del local; `tailscale ip` desde el `ExecStartPre` del usuario.
 
 ## Tests
 

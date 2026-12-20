@@ -127,7 +127,37 @@ def orden_busqueda_motor(args: argparse.Namespace) -> int:
 def orden_motor_alta(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
         nombre = motores.alta(conn, args.nombre, args.sitio, args.asn)
+        acceso = motores.dar_acceso(conn, nombre) if args.remoto else None
     print(f"motor {nombre} dado de alta. En su .env: CITA_MOTOR={nombre}")
+    if acceso:
+        _decir_acceso(*acceso)
+    return 0
+
+
+def _decir_acceso(usuario: str, clave: str) -> None:
+    """La contraseña del motor remoto se enseña una sola vez (no se guarda en ninguna parte)."""
+    print("En el .env del motor remoto (deploy/podman/.env), y en ningún otro sitio:")
+    print(f"  PGUSER={usuario}")
+    print(f"  PGPASSWORD={clave}")
+    print("No se vuelve a mostrar: si se pierde, `motor clave` pone una nueva.")
+
+
+def orden_motor_clave(args: argparse.Namespace) -> int:
+    """4e: contraseña nueva para el usuario de base del motor remoto (lo crea si no existe)."""
+    with _conectar_al_dia() as conn:
+        usuario, clave = motores.dar_acceso(conn, args.nombre)
+    _decir_acceso(usuario, clave)
+    return 0
+
+
+def orden_motor_baja(args: argparse.Namespace) -> int:
+    """4e: el motor remoto deja de poder entrar en la base (el motor y su historial se quedan)."""
+    with _conectar_al_dia() as conn:
+        motores.ver(conn, args.nombre)  # existe
+        quitado = motores.quitar_acceso(conn, args.nombre)
+    nombre = motores.normalizar(args.nombre)
+    print(f"motor {nombre}: " + ("sin acceso a la base (conexiones cortadas)" if quitado
+                                  else "no tenía usuario de motor remoto; nada que quitar"))
     return 0
 
 
@@ -142,10 +172,15 @@ def orden_motor_listar(_: argparse.Namespace) -> int:
     return 0
 
 
+_ACCESO = {None: "no (entra como dueño de la base: el NAS)", True: "sí, usuario de motor remoto",
+           False: "quitado (motor baja)"}
+
+
 def orden_motor_ver(args: argparse.Namespace) -> int:
     with _conectar_al_dia() as conn:
         m = motores.ver(conn, args.nombre)
         hasta = breaker.abierto_hasta(conn, m.nombre)
+        acceso = motores.tiene_acceso(conn, m.nombre)
     print(f"motor:          {m.nombre}")
     print(f"sitio:          {m.sitio or '—'}")
     print(f"ASN esperado:   {m.asn_esperado or 'el de asn.esperado (0: cualquiera)'}")
@@ -154,6 +189,7 @@ def orden_motor_ver(args: argparse.Namespace) -> int:
     print(f"latido:         {local(m.latido) if m.latido else '—'}")
     print(f"salida:         {m.ip_salida or '—'} AS{m.asn or '—'} ({local(m.salida_vista) if m.salida_vista else 'sin ver'})")
     print(f"búsquedas:      {m.busquedas} activa(s)")
+    print(f"acceso remoto:  {_ACCESO[acceso]}")
     print(f"breaker:        {'abierto hasta ' + local(hasta) if hasta else 'cerrado'}")
     return 0
 
@@ -719,7 +755,15 @@ def construir_parser() -> argparse.ArgumentParser:
     ma.add_argument("nombre", help="mayúsculas, cifras y guiones: TPV-BAR-RESTAURANTE")
     ma.add_argument("--sitio", help="dónde está")
     ma.add_argument("--asn", type=int, help="ASN esperado de su salida (por defecto, el de asn.esperado)")
+    ma.add_argument("--remoto", action="store_true",
+                    help="crea además su usuario de base (cita_motor_…) y enseña la contraseña una vez")
     ma.set_defaults(func=orden_motor_alta)
+    mc = mot.add_parser("clave", help="contraseña nueva para el usuario de base de un motor remoto")
+    mc.add_argument("nombre")
+    mc.set_defaults(func=orden_motor_clave)
+    mb = mot.add_parser("baja", help="quita el acceso a la base a un motor remoto (conserva su historial)")
+    mb.add_argument("nombre")
+    mb.set_defaults(func=orden_motor_baja)
     mot.add_parser("listar", help="motores, latido, salida y búsquedas activas").set_defaults(func=orden_motor_listar)
     mv = mot.add_parser("ver")
     mv.add_argument("nombre")

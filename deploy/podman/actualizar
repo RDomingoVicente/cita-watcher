@@ -1,0 +1,59 @@
+#!/bin/sh
+# Actualiza o para el motor remoto (fase 4e, deploy/podman/README.md). Con el usuario del
+# motor, desde su directorio. Orden en cada versión (la base es común y la migra el NAS):
+#
+#   1. aquí:      ./actualizar parar
+#   2. en el NAS: ./actualizar vX.Y.Z   (copia, migra; para si ve un remoto en marcha)
+#   3. aquí:      ./actualizar vX.Y.Z   (fija WATCHER_TAG, descarga, arranca y espera)
+#
+#   ./actualizar parar     para el motor; si tiene una reserva abierta (la persona con el
+#                          CAPTCHA o una sesión que terminar a mano), no para: FORZAR=1
+#   ./actualizar vX.Y.Z    esa versión (siempre fija, nunca latest)
+#   ./actualizar           la versión del .env
+#
+# Un motor con otra versión que la base no arranca (exige sus migraciones exactas).
+set -eu
+cd "$(dirname "$0")"
+. ./comun.sh
+
+uso() {
+    echo "uso: $0 parar | vX.Y.Z | (sin nada: la versión del .env)" >&2
+    exit 2
+}
+[ $# -le 1 ] || uso
+requerir_env
+
+if [ "${1:-}" = parar ]; then
+    if podman container exists cita-motor 2>/dev/null && [ "${FORZAR:-0}" != 1 ]; then
+        abiertas="$(podman exec cita-motor python -c '
+from cita_watcher import config, db
+with db.conectar() as c:
+    print(c.execute("SELECT count(*) FROM sesion_reserva WHERE motor = %s AND cerrada IS NULL",
+                    (config.motor(),)).fetchone()[0])' 2>/dev/null || echo 0)"
+        if [ "${abiertas:-0}" != 0 ]; then
+            echo "error: el motor tiene $abiertas reserva(s) abierta(s) (CAPTCHA o sesión para la persona):" >&2
+            echo "       termínala o espera a que se cierre; o FORZAR=1 $0 parar" >&2
+            exit 1
+        fi
+    fi
+    systemctl --user stop cita-motor
+    echo "motor parado. Ahora, en el NAS: ./actualizar vX.Y.Z; después aquí: ./actualizar vX.Y.Z"
+    exit 0
+fi
+
+if [ $# -eq 1 ]; then
+    [ "$1" != latest ] || falla "el motor va siempre con versión fija (vX.Y.Z)"
+    es_version "$1" || uso
+    cp -p .env ".env.bak-$(date +%F-%H%M%S)"
+    fijar WATCHER_TAG "$1"
+    echo "WATCHER_TAG = $1 en .env"
+fi
+img="$(imagen)"
+echo "imagen: $img"
+podman pull "$img"
+escribir_quadlet
+systemctl --user restart cita-motor
+echo "esperando al healthcheck (60 s)…"
+sleep 60
+if podman healthcheck run cita-motor >/dev/null 2>&1; then estado="sano"; else estado="NO SANO (mira: journalctl --user -u cita-motor)"; fi
+echo "corriendo: motor $(version_corriendo) ($(valor CITA_MOTOR)), $estado"

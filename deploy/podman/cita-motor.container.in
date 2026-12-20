@@ -1,0 +1,56 @@
+# Motor remoto de cita-watcher (fase 4e de la etapa 4, deploy/podman/README.md): la misma
+# imagen `watcher` que el NAS, en Podman rootless, con la base del NAS por Tailscale y TLS.
+# Plantilla: `instalar` y `actualizar` la rellenan (@…@) y la dejan en
+# ~/.config/containers/systemd/cita-motor.container. No editar la copia instalada.
+
+[Unit]
+Description=cita-watcher: motor remoto (vigilar)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=cita-motor
+# Versión fija (WATCHER_TAG del .env), nunca latest; sin podman auto-update.
+Image=@IMAGEN@
+EnvironmentFile=@DIR@/.env
+# Rutas como en el NAS; logs también en la base; la copia local del justificante se borra
+# cuando la base confirma la subida (4d). Base del NAS con TLS verificado (certificado de
+# Tailscale, de Let's Encrypt: basta con las CA del sistema).
+Environment=CITA_CITAS_DIR=/citas CITA_CAPTURAS_DIR=/capturas CITA_LOGS_DIR=/logs CITA_LOGS_BASE=1
+Environment=CITA_JUSTIFICANTE_LOCAL=borrar TZ=Europe/Madrid
+Environment=PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt
+# El usuario del ordenador es el 10001 del contenedor: los ficheros de citas/ (datos
+# personales, 0700/0600) quedan suyos en el ordenador.
+UserNS=keep-id:uid=10001,gid=10001
+Volume=@DIR@/citas:/citas
+Volume=@DIR@/capturas:/capturas
+Volume=@DIR@/logs:/logs
+Volume=@DIR@/certs:/certs:ro
+# Perfil de Firefox y home en memoria (en disco, el challenge de F5 fallaba: 02/12/2026).
+Tmpfs=/tmp:rw,exec,mode=1777,size=1g
+Tmpfs=/home/app:rw,size=512m,uid=10001,gid=10001
+ShmSize=1g
+# Límites para convivir con el resto del ordenador (Odoo de preproducción).
+PodmanArgs=--memory=@MEMORIA@
+# El nombre del NAS en el tailnet, fijado a su IP (base, ntfy): como extra_hosts en el NAS.
+AddHost=@NAS_NOMBRE@:@NAS_TS_IP@
+# noVNC y captcha.html solo en la IP de este ordenador en el tailnet (nunca 0.0.0.0).
+PublishPort=@TS_IP@:8423:6080
+HealthCmd=python -m cita_watcher salud
+HealthInterval=60s
+HealthTimeout=15s
+HealthRetries=3
+HealthStartPeriod=30s
+# Más que la parada ordenada de vigilar (20 s).
+StopTimeout=30
+
+[Service]
+# Espera a que Tailscale tenga IP (la base y noVNC van por el tailnet).
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1'
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=300
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

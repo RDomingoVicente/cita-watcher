@@ -75,7 +75,7 @@ log = logging.getLogger(__name__)
 
 # Espera máxima sin hacer nada (y latido de la conexión mientras no llegan avisos).
 LATIDO_S = 60.0
-PURGA_LOGS_S = 3600.0  # el vigía purga log_motor como mucho cada hora (4c, 0034)
+PURGA_LOGS_S = 3600.0  # el NAS purga log_motor como mucho cada hora (4c, 0034; 4e)
 # Tras una consulta se vuelve a planificar enseguida.
 TRAS_CONSULTA_S = 1.0
 # La espera se trocea: la parada y los resultados de los trabajadores se ven en ≤ 1 s.
@@ -351,16 +351,15 @@ class Coordinador:
 
     def revisar_motores(self, params: Parametros) -> None:
         """Motor parado (fase 4b, 0033): solo si este es el vigía (el primer motor que late),
-        purga log_motor (4c) y avisa de los motores con búsquedas activas que no laten desde
-        `motor.parado_aviso_s` y de los que vuelven. Sus búsquedas no se mueven. Un fallo
-        se registra y no para la vigilancia."""
+        avisa de los motores con búsquedas activas que no laten desde `motor.parado_aviso_s`
+        y de los que vuelven. Sus búsquedas no se mueven. Un fallo se registra y no para la
+        vigilancia. La purga de log_motor va aparte (`purgar_logs`, solo el NAS)."""
         try:
             if motores.vigia(self.conn) != self.motor:
                 return
         except psycopg.Error as exc:
             log.error("no se pudo revisar los otros motores: %s", type(exc).__name__)
             return
-        self.purgar_logs(params)
         try:
             parados = motores.parados(self.conn, params.motor_parado_aviso_s)
             con_aviso = motores.con_aviso_de_parado(self.conn)
@@ -410,12 +409,16 @@ class Coordinador:
                 recorrido._notificar(notificar, sin_sesion, titulo, cuerpo, 2, avisos.ESTADO)
 
     def purgar_logs(self, params: Parametros) -> None:
-        """Fase 4c (0034): el vigía borra de `log_motor` lo de más de `logs.retencion_dias`
-        días, como mucho cada `PURGA_LOGS_S`. Un fallo se registra y no para nada."""
+        """Fase 4c (0034): borra de `log_motor` lo de más de `logs.retencion_dias` días, como
+        mucho cada `PURGA_LOGS_S`. Solo el motor que puede borrar en ella, el del NAS (4e:
+        decisión del usuario, 20/12/2026; los remotos no tienen DELETE), sea o no el vigía.
+        Un fallo se registra y no para nada."""
         if self._purga_logs is not None and time.monotonic() - self._purga_logs < PURGA_LOGS_S:
             return
         self._purga_logs = time.monotonic()
         try:
+            if not motores.puede_purgar(self.conn):
+                return
             borradas = logs.purgar_base(self.conn, params.logs_retencion_dias)
         except psycopg.Error as exc:
             log.error("no se pudo purgar log_motor: %s", type(exc).__name__)
@@ -529,6 +532,7 @@ class Coordinador:
         if self._revision_motores is None or time.monotonic() - self._revision_motores >= LATIDO_S:
             self._revision_motores = time.monotonic()
             self.subir_justificantes(params)
+            self.purgar_logs(params)
             self.revisar_motores(params)
         if reservando is not None:  # el plazo de la persona cuenta desde el HAY_CITA
             self.en_manos_desde.setdefault(reservando, self._despachado.get(reservando, ahora))

@@ -1,0 +1,11 @@
+[Unit]
+Description=cita-watcher: renovar el certificado de Tailscale del motor remoto
+
+[Timer]
+OnBootSec=5min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

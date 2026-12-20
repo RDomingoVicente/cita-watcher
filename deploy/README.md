@@ -5,7 +5,7 @@ Dos stacks hermanos en el NAS (docs/tareas/etapa-1-nas.md):
 | Stack | Directorio | Contenedores | Puerto (solo IP del tailnet) |
 |---|---|---|---|
 | ntfy (avisos) | `/volume1/docker/ntfy` (de `deploy/ntfy/`) | `cita-ntfy` | 8422 (HTTPS) |
-| motor | `/volume1/docker/cita-watcher` (de `deploy/`) | `db`, `cita-watcher` | 8423 (noVNC y `captcha.html`, HTTPS); PostgreSQL en `127.0.0.1:5435` |
+| motor | `/volume1/docker/cita-watcher` (de `deploy/`) | `cita-db`, `cita-watcher`, `cita-cms` | 8423 (noVNC y `captcha.html`, HTTPS); 8424 (CMS); PostgreSQL en `127.0.0.1:5435` y, desde la etapa 4, en 5432 de la IP del tailnet, solo con TLS y solo para los motores remotos |
 
 El watcher lleva bajo supervisord la pantalla virtual (Xvfb), x11vnc, noVNC (websockify)
 y `vigilar`. Cuando hay cita, la reserva se para en el CAPTCHA: llega un aviso con un botón
@@ -31,8 +31,9 @@ ICP recibe el doble de peticiones sin que ninguno lo sepa.
 - Para volver al HP, primero `docker compose stop watcher` en el NAS.
 
 Desde la etapa 4 (migración 0032) puede haber varios motores **en la misma base**, cada uno
-en un sitio con su IP (el del NAS se llama `NAS`). Ahí la regla la comprueba el propio
-motor: si otro motor vivo sale por su misma IP, no toca ICP. El HP no comparte base con el
+en un sitio con su IP (el del NAS se llama `NAS`; el del local, `TPV-BAR-RESTAURANTE`, con
+Podman: `deploy/podman/README.md`). Ahí la regla la comprueba el propio motor: si otro
+motor vivo sale por su misma IP, no toca ICP. El HP no comparte base con el
 NAS, así que con él sigue valiendo lo de arriba.
 
 **`CITA_MOTOR` en el `.env`** (obligatorio desde la versión con la 0032): el nombre de este
@@ -114,6 +115,10 @@ deploy_ct /volume1/docker/cita-watcher/certs cita-watcher \
   El script guarda la huella antes de la línea del watcher y, si ha cambiado, hace
   `docker restart cita-cms`; su comprobación final es `ct:cita-cms:8000` (nas-scripts,
   05fe457, 09/12/2026).
+- **La base (`cita-db`, 4e)** tampoco se reinicia: comparte `certs/` con el watcher y
+  recarga el certificado en caliente. En el script, junto al reinicio de `cita-cms` y con
+  la misma huella: `docker exec cita-db sh /cita/ssl.sh recargar` (copia el certificado
+  con el dueño `postgres` y lanza `pg_reload_conf()`; las conexiones abiertas siguen).
 - **El watcher no se reinicia nunca.** Un `docker restart` pararía `vigilar` y cortaría una
   reserva en curso, quizá con la persona escribiendo el CAPTCHA. Solo websockify (noVNC,
   8423) usa el certificado y no lo recarga solo, así que se reinicia únicamente ese
@@ -178,7 +183,10 @@ a aplicar en cada arranque. Para cambiar una contraseña, se cambia el hash y se
 
 ## Stack del motor (`/volume1/docker/cita-watcher`)
 
-Copiar `deploy/compose.yaml`, `deploy/cita` y `deploy/.env.example` del repo.
+Copiar del repo `deploy/compose.yaml`, `deploy/cita`, `deploy/actualizar`,
+`deploy/.env.example` y, desde la etapa 4, la carpeta `deploy/postgres/` (como `postgres/`).
+Ninguno va en las imágenes: cada cambio en ellos se copia a mano (cómo, en «Desplegar la
+etapa 4»).
 
 El servicio `watcher` monta `/tmp` y `/home/app` en memoria (`tmpfs`, hasta 1,5 GB de RAM):
 con el perfil de Firefox de cada sesión en el disco del NAS, el challenge de F5 no se
@@ -346,35 +354,120 @@ vacía, `cita_ro` queda sin login.
 ### Desplegar la etapa 4 (motores, 4a a 4e): pasos extra
 
 Decisión del usuario (20/12/2026): una sola versión con la etapa 4 completa, para parar
-`vigilar` una sola vez. La primera versión con las migraciones 0032 a 0035 (motor) y 0012
-a 0014 (CMS) pide, además de lo de siempre (y de lo que añada la 4e):
+`vigilar` una sola vez. La primera versión con las migraciones 0032 a 0036 (motor) y 0012
+a 0014 (CMS) pide, además de lo de siempre:
 
-0. **Copiar al NAS el `compose.yaml` nuevo** (no va en las imágenes). Desde la 4c el motor
-   lleva `CITA_LOGS_BASE: "1"` (logs también en la tabla `log_motor`) y el CMS ya no monta
-   `./logs`: la pestaña Logs lee de la base. `logs/` sigue en el NAS como respaldo del
-   motor. Lo anterior al despliegue no se ve en el CMS (solo en esos ficheros).
+Antes de empezar: sin reserva en curso (ningún aviso «HAY CITA» ni CAPTCHA pendiente),
+como en cualquier `./actualizar`, y con el CI de la versión en verde.
 
-1. **Antes de `./actualizar`**, añadir al `.env` del NAS:
+**0. Copiar los ficheros nuevos al NAS** (no van en las imágenes). Desde el PC, en el
+repositorio y con el tag de la versión (`git checkout vX.Y.Z`). Se copian a `/tmp` del
+NAS con tu usuario (SSH en el 40022; `-O` porque DSM no tiene SFTP):
+
+```sh
+scp -O -P 40022 -r deploy/compose.yaml deploy/actualizar deploy/cita deploy/postgres <tu-usuario>@rdv-nas:/tmp/
+```
+
+En el NAS (`ssh -p 40022 <tu-usuario>@rdv-nas`, luego `sudo -i`):
+
+```sh
+cd /volume1/docker/cita-watcher
+cp -p compose.yaml compose.yaml.bak-$(date +%F)          # para volver atrás
+cp /tmp/compose.yaml /tmp/actualizar /tmp/cita . && cp -r /tmp/postgres .
+rm -rf /tmp/compose.yaml /tmp/actualizar /tmp/cita /tmp/postgres
+chmod +x actualizar cita
+synoacltool -del postgres 2>/dev/null; chmod 0755 postgres; chmod 0644 postgres/*
+ls -l postgres/ssl.sh postgres/pg_hba.conf certs/server.crt certs/server.key   # los cuatro
+docker compose config >/dev/null && echo "compose ok"
+```
+
+Qué cambia con el `compose.yaml` nuevo:
+- **Motor (4c):** lleva `CITA_LOGS_BASE: "1"`, así que los logs también van a la tabla
+  `log_motor`. `logs/` sigue como respaldo del motor.
+- **CMS (4c):** ya no monta `./logs`; la pestaña Logs lee de la base. Lo anterior al
+  despliegue no se ve en el CMS, solo en esos ficheros.
+- **Base (4e):** el servicio `db` se llama `cita-db` y arranca con `postgres/ssl.sh`, que
+  da TLS con el certificado de `certs/` y el `pg_hba` de `postgres/`. Además publica el
+  5432 en `NOVNC_BIND` (la IP del NAS en el tailnet) para los motores remotos. **Sin
+  `postgres/`, la base no arranca** y con ella todo el stack: por eso el `ls` de arriba.
+
+**1. `.env` del NAS**, antes de `./actualizar`:
    ```sh
    CITA_MOTOR=NAS
    ```
    Sin esa línea, `vigilar` no arranca («falta CITA_MOTOR») y `./cita salud` lo dice.
-2. `./actualizar vX.Y.Z` (completo: motor y CMS van juntos, las migraciones lo exigen).
-3. Comprobar:
-   ```sh
-   ./cita motor listar      # NAS, con latido de hace menos de un minuto y la versión nueva
-   ./cita motor ver NAS     # IP y ASN de salida tras la primera consulta
-   ```
-   En el CMS aparece la sección «Motores». Con un solo motor, Búsquedas y la cabecera se
-   ven como antes. En Actividad › Logs salen las líneas del motor desde el arranque; si no
-   sale ninguna, `docker compose logs watcher | grep "sin guardar en la base"`.
-   Justificantes (4d): nada que hacer en el NAS (`CITA_JUSTIFICANTE_LOCAL` sin poner =
-   `conservar`; el CMS sigue montando `citas/` para los antiguos). Desde esta versión la
-   tabla `justificante` lleva datos personales en claro y va en las copias de `copias/`.
-4. Si se va a admitir cualquier proveedor (ver «Cambio de proveedor»), fijar
-   `asn.esperado` a 0 **después** de desplegar: las versiones anteriores rechazan el 0.
+   Opcional: `PG_PUERTO_REMOTO` (por defecto, 5432), el puerto de la base en el tailnet.
 
-Nada de esto toca el motor del local: llega con la 4e (`deploy/podman/`).
+**2. Actualizar:** `./actualizar vX.Y.Z`. Es el modo completo (motor y CMS van juntos, las
+   migraciones lo exigen). Hace la copia, migra de la 0032 a la 0036 y del CMS 0012 a la
+   0014, y recrea `db` (ahora `cita-db`), `watcher` y `cms`. La base se reinicia unos
+   segundos. La primera vez no hay motores remotos, así que no se detiene por eso.
+
+**3. Comprobar el motor y el CMS:**
+   ```sh
+   docker compose ps          # cita-db, cita-watcher y cita-cms «healthy»
+   ./cita motor listar        # NAS, con latido de hace menos de un minuto y la versión nueva
+   ./cita motor ver NAS       # IP y ASN de salida tras la primera consulta; acceso remoto: no
+   ```
+   - **Motores:** en el CMS aparece la sección «Motores». Con un solo motor, Búsquedas y la
+     cabecera se ven como antes.
+   - **Logs:** en Actividad › Logs salen las líneas del motor desde el arranque. Si no
+     sale ninguna: `docker compose logs watcher | grep "sin guardar en la base"`.
+   - **Justificantes (4d):** nada que hacer. `CITA_JUSTIFICANTE_LOCAL` sin poner equivale
+     a `conservar`, y el CMS sigue montando `citas/` para los antiguos. Desde esta versión
+     la tabla `justificante` lleva datos personales en claro y va en las copias de
+     `copias/` (sección «Datos personales en disco»).
+
+**4. Comprobar el TLS de la base (4e):**
+   ```sh
+   docker compose logs db | grep ssl.sh       # no debe decir «sin certificado»
+   docker exec cita-db psql -U cita -d cita -Atc "SHOW ssl"          # on
+   docker exec cita-db psql -U cita -d cita -Atc "SHOW hba_file"     # /cita/pg_hba.conf
+   ```
+   Desde el PC, en el tailnet:
+   ```sh
+   openssl s_client -starttls postgres -connect rdv-nas.tail1aac93.ts.net:5432 </dev/null 2>/dev/null | grep -E "subject=|Verify return code"
+   #   subject=CN = rdv-nas.tail1aac93.ts.net   y   Verify return code: 0 (ok)
+   psql "host=rdv-nas.tail1aac93.ts.net dbname=cita user=cita sslmode=require"
+   #   debe fallar: el dueño de la base no entra desde el tailnet (pg_hba)
+   ```
+   Si la última orden **conecta**, Docker no conserva la IP de origen al publicar el
+   puerto. No es grave, porque `cita` sigue pidiendo su contraseña, pero apúntalo: en ese
+   caso el límite es la ACL de Tailscale (sección «Acceso»).
+
+**5. Renovación del certificado de la base.** En `renew-ts-cert.sh` (repo
+   `homelab/nas-scripts`), junto al reinicio de `cita-cms`, se añade: si ha cambiado la
+   huella del certificado de `cita-watcher/certs`, lanzar
+   `docker exec cita-db sh /cita/ssl.sh recargar`. Copia el certificado y recarga
+   PostgreSQL sin cortar conexiones (sección «Renovación»).
+
+**6. Cualquier proveedor.** Si se va a admitir cualquier proveedor (ver «Cambio de
+   proveedor»), fijar `asn.esperado` a 0 **después** de desplegar: las versiones
+   anteriores rechazan el 0.
+
+**7. Motor remoto**, cuando todo lo anterior esté bien:
+   ```sh
+   ./cita motor alta TPV-BAR-RESTAURANTE --sitio local --asn 3352 --remoto
+   ```
+   Apunta `PGUSER` y `PGPASSWORD`: se enseñan una sola vez. Después sigue
+   `deploy/podman/README.md` en el ordenador del local. En la ACL de Tailscale, abre el
+   5432 del NAS **solo** a ese ordenador (sección «Acceso»).
+
+**Si la base no arranca** tras el paso 2 (`docker compose logs db`):
+- `can't open /cita/ssl.sh`: falta `postgres/` (paso 0). Cópiala y lanza
+  `docker compose up -d`.
+- `could not load private key file`: `certs/server.key` vacío o ilegible. Revisa
+  «Certificado de Tailscale».
+- `could not load pg_hba.conf`: `postgres/pg_hba.conf` no se puede leer (permisos del
+  paso 0).
+
+**Cada actualización con motores remotos**, desde esta versión:
+1. En cada remoto, `./actualizar parar`.
+2. En el NAS, `./actualizar vX.Y.Z`. Si ve un remoto que ha latido hace menos de 2 min,
+   para; `FORZAR=1` sigue igualmente.
+3. En cada remoto, `./actualizar vX.Y.Z`.
+
+Al final, el `actualizar` del NAS lista los motores con su versión.
 
 ### Cambio de proveedor (ISP): ASN de salida
 
@@ -474,17 +567,21 @@ docker compose exec -T db psql -U cita -d cita -c "DELETE FROM cita_reservada WH
   (`AAAA-MM-DD.jsonl`), sin datos personales. `vigilar` borra los de más de
   `logs.retencion_dias` días (30). Si el directorio no existe o no es del 10001, el motor
   sigue (solo por stderr) y lo dice una vez en `docker compose logs watcher`. Desde la 4c
-  es el respaldo local: el CMS lee la tabla `log_motor` (misma retención, la purga el
-  vigía).
-- `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados**. La clave
-  (`CITA_CLAVE_DATOS`) no debe viajar con ellos.
+  es el respaldo local: el CMS lee la tabla `log_motor` (misma retención; desde la 4e la
+  purga siempre el motor del NAS).
+- `copias/` y `pgdata/` llevan el NIE y el nombre **cifrados** en `titular`. La clave
+  (`CITA_CLAVE_DATOS`) no debe viajar con ellos. **Desde la 4d también llevan los
+  justificantes en claro** (tabla `justificante`, decisión del usuario del 19/12/2026):
+  `copias/` y `pgdata/` tampoco salen del NAS, igual que `citas/`.
 
 ### PostgreSQL y los logs
 
 La base usa la configuración de logs por defecto. **No activar `log_statement`**, ni
 `log_min_duration_statement`, ni `auto_explain` con parámetros: los parámetros de las
 consultas incluyen `CITA_CLAVE_DATOS` y el NIE en claro. El puerto 5435 solo escucha en
-`127.0.0.1` del NAS (psql, copias).
+`127.0.0.1` del NAS (psql, copias). Desde la 4e también escucha en el 5432 de la IP del
+tailnet, para los motores remotos: solo con TLS y solo los usuarios `cita_motor_*`
+(`postgres/pg_hba.conf`). El resto de usuarios no entra desde el rango del tailnet.
 
 ## CMS (etapa 2, servicio `cms`)
 
@@ -517,7 +614,7 @@ van en las imágenes.
 
 ```sh
 # .env (una sola vez): COMPOSE_PROFILES=cms y las variables del CMS
-# logs/ (una sola vez): logs JSON del motor, que el CMS lee (pestaña Logs)
+# logs/ (una sola vez): logs JSON del motor (hasta la 4c el CMS los leía de aquí)
 mkdir -p logs && synoacltool -del logs; chown 10001:10001 logs && chmod 0750 logs
 ./actualizar v0.4.2      # copia, pull de las dos, migrar (login de cita_cms), migraciones del CMS, up -d
 ```
@@ -548,15 +645,23 @@ cd /volume1/docker/ntfy && docker compose up -d
 cd /volume1/docker/cita-watcher && docker compose up -d
 ```
 
-Tras reiniciar el NAS, `docker compose ps` debe mostrar `cita-ntfy` y `cita-watcher` como
-`healthy`.
+Tras reiniciar el NAS, `docker compose ps` debe mostrar `cita-ntfy`, `cita-db`,
+`cita-watcher` y `cita-cms` como `healthy`. Desde la 4e la base también publica en la IP del
+tailnet (5432): sin esta espera tampoco arrancaría.
 
 ## Acceso: solo por el tailnet
 
 Nada se publica en `0.0.0.0`: compose exige `NOVNC_BIND` y `NTFY_BIND`. En la ACL de
-Tailscale conviene limitar los puertos 8422 y 8423 a tus dispositivos (el PC y el Pixel),
-como el 8421 de energia-monitor; ver su `deploy/README.md`, «Limitar el puerto… (ACL de
-Tailscale)». Comprobación de aceptación: desde fuera del tailnet, los dos puertos cerrados.
+Tailscale conviene limitar los puertos 8422, 8423 y 8424 a tus dispositivos (el PC y el
+Pixel), como el 8421 de energia-monitor; ver su `deploy/README.md`, «Limitar el puerto…
+(ACL de Tailscale)». Comprobación de aceptación: desde fuera del tailnet, los puertos
+cerrados.
+
+**Base de datos (5432, etapa 4e):** abrirla **solo a los ordenadores de los motores
+remotos**, por ejemplo con una etiqueta `tag:cita-motor` en esos ordenadores. Los motores
+remotos necesitan además llegar al 8422 (ntfy, sus avisos). Ni el PC ni el Pixel necesitan
+el 5432. Comprobación: desde el PC, `nc -zv rdv-nas.tail1aac93.ts.net 5432` tiene que
+fallar, y desde el ordenador del motor remoto, conectar.
 
 ## Desarrollo en local (HP, Fedora)
 

@@ -63,6 +63,11 @@ COPY tests ./tests
 COPY herramientas ./herramientas
 COPY docker ./docker
 COPY Dockerfile ./Dockerfile
+# Despliegue de los motores remotos (4e): solo lo que revisan los tests (deploy/ tiene
+# directorios de datos locales que no deben entrar en la imagen).
+COPY deploy/compose.yaml deploy/actualizar ./deploy/
+COPY deploy/postgres ./deploy/postgres
+COPY deploy/podman ./deploy/podman
 RUN pip install --no-cache-dir pytest && pytest -q -rs
 
 # Etapa de ejecución (por defecto)

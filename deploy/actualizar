@@ -22,6 +22,12 @@
 # cuente el .env (30/11/2026: un WATCHER_TAG=latest olvidado en la sesión), compose se
 # lanza con el entorno vacío (env -i), con solo PATH y HOME.
 #
+# Motores remotos (fase 4e): la base es común y el modo completo migra. Antes, si algún
+# otro motor ha latido en los últimos 2 minutos, para y pide pararlo primero (en el remoto,
+# `./actualizar parar`); FORZAR=1 ./actualizar … sigue igualmente. Al terminar, lista los
+# motores y su versión: los remotos se actualizan después (`./actualizar vX.Y.Z` allí) y no
+# arrancan con una versión distinta de la de la base.
+#
 # El modo completo corta una reserva en curso: no lanzarlo con un aviso «HAY CITA» o de
 # CAPTCHA pendiente. Volver a una versión anterior solo funciona si no trae migraciones de
 # menos: el esquema no se deshace.
@@ -62,6 +68,21 @@ from cita_watcher import db
 with db.conectar() as c:
     hechas = db.migrar(c, pista=db.CMS)
 print("migraciones del CMS aplicadas: " + (", ".join(hechas) or "ninguna (al día)"))'
+}
+# Consulta a la base del NAS con psql dentro del contenedor db (vacío si falla, p. ej.
+# antes de la 0032, sin tabla motor).
+sql_base() {
+    dc exec -T db psql -U "$(valor POSTGRES_USER | grep . || echo cita)" -d "$(valor POSTGRES_DB | grep . || echo cita)" \
+        -qAtF ' ' -c "$1" 2>/dev/null || true
+}
+remotos_vivos() {
+    sql_base "SELECT nombre || ' (' || coalesce(version, '?') || ')' FROM motor
+              WHERE nombre <> 'NAS' AND latido > now() - interval '2 minutes' ORDER BY nombre"
+}
+listar_motores() {
+    echo "motores (versión, último latido):"
+    sql_base "SELECT '  ' || nombre, coalesce(version, '—'), coalesce(to_char(latido AT TIME ZONE 'Europe/Madrid',
+              'DD/MM HH24:MI'), 'sin latido') FROM motor ORDER BY nombre"
 }
 version_corriendo() {
     docker exec "$1" python -c 'import cita_watcher; print(cita_watcher.__version__)' 2>/dev/null || echo "?"
@@ -122,6 +143,16 @@ servicios=watcher
 [ "$con_cms" = 0 ] || servicios="watcher cms"
 dc config 2>/dev/null | sed -n 's/^ *image: \(.*\/\(watcher\|cms\):.*\)$/imagen: \1/p'
 
+vivos="$(remotos_vivos)"
+if [ -n "$vivos" ] && [ "${FORZAR:-0}" != 1 ]; then
+    [ -z "$respaldo" ] || cp -p "$respaldo" .env
+    echo "error: hay motores remotos en marcha (latido de hace menos de 2 min):" >&2
+    echo "$vivos" | sed 's/^/         /' >&2
+    echo "       La base es común y esta actualización migra: páralos antes (en cada remoto," >&2
+    echo "       ./actualizar parar) o lanza FORZAR=1 $0 $*. El .env vuelve a estar como antes." >&2
+    exit 1
+fi
+
 copia_base
 # servicios sin comillas a propósito: una palabra por servicio.
 dc pull $servicios
@@ -138,3 +169,5 @@ sleep 60
 dc ps
 echo "corriendo: motor $(version_corriendo cita-watcher)"
 [ "$con_cms" = 0 ] || echo "corriendo: CMS $(version_corriendo cita-cms)"
+listar_motores
+echo "los motores remotos se actualizan ahora, en cada uno: ./actualizar $(valor WATCHER_TAG)"

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Instalación del motor remoto (fase 4e, deploy/podman/README.md). Una vez, como el usuario
+# propio del motor (no root), desde el directorio donde están estos ficheros y el .env:
+#
+#   ./instalar
+#
+# Comprueba los requisitos, crea los directorios (citas/ 0700: datos personales), deja el
+# quadlet en ~/.config/containers/systemd/ y el timer del certificado de Tailscale. No
+# arranca el motor: después, `./actualizar vX.Y.Z` (descarga la imagen y arranca).
+set -eu
+cd "$(dirname "$0")"
+. ./comun.sh
+
+[ "$(id -u)" != 0 ] || falla "no como root: con el usuario propio del motor (Podman rootless)"
+command -v podman >/dev/null || falla "falta podman"
+command -v tailscale >/dev/null || falla "falta tailscale"
+version="$(podman version --format '{{.Client.Version}}' 2>/dev/null || echo 0)"
+mayor="${version%%.*}"; resto="${version#*.}"; menor="${resto%%.*}"
+[ "$mayor" -gt 4 ] || { [ "$mayor" -eq 4 ] && [ "$menor" -ge 4 ]; } \
+    || falla "Podman $version: hace falta 4.4 o posterior (quadlets)"
+[ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] \
+    || falla "sin linger: el motor se pararía al cerrar la sesión (sudo loginctl enable-linger $(id -un))"
+requerir_env
+chmod 0600 .env
+
+mkdir -p citas capturas logs certs
+chmod 0700 citas
+chmod 0755 capturas logs
+
+escribir_quadlet
+mkdir -p "$UNIDADES_DIR"
+cp cita-cert.service cita-cert.timer "$UNIDADES_DIR/"
+systemctl --user daemon-reload
+systemctl --user enable --now cita-cert.timer
+./certificado || echo "aviso: sin certificado de Tailscale aún; noVNC irá sin TLS (mira ./certificado)" >&2
+
+echo "instalado en $DIR. Ahora: podman login $(valor HARBOR_REGISTRY) (una vez) y ./actualizar $(valor WATCHER_TAG | grep . || echo vX.Y.Z)"
