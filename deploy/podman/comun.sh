@@ -28,12 +28,17 @@ imagen() {
 
 ip_tailscale() { tailscale ip -4 2>/dev/null | head -n 1; }
 
+# Nombre de este ordenador en el tailnet, sin el punto final que trae `tailscale status`
+# (con él, `tailscale cert` responde «invalid domain»).
+nombre_ts() { valor TS_NOMBRE | sed 's/\.$//'; }
+
 # Rellena la plantilla del quadlet y recarga systemd (no arranca nada).
 escribir_quadlet() {
     ts_ip="$(ip_tailscale)"
     [ -n "$ts_ip" ] || falla "Tailscale no tiene IP en este ordenador (tailscale up)"
+    img="$(imagen)" || exit 1   # dentro de $(…) en sed, un fallo no pararía el script
     mkdir -p "$QUADLET_DIR"
-    sed -e "s|@IMAGEN@|$(imagen)|" -e "s|@DIR@|$DIR|g" -e "s|@MEMORIA@|$(valor MEMORIA | grep . || echo 3g)|" \
+    sed -e "s|@IMAGEN@|$img|" -e "s|@DIR@|$DIR|g" -e "s|@MEMORIA@|$(valor MEMORIA | grep . || echo 3g)|" \
         -e "s|@NAS_NOMBRE@|$(valor PGHOST)|" -e "s|@NAS_TS_IP@|$(valor NAS_TS_IP)|" -e "s|@TS_IP@|$ts_ip|" \
         cita-motor.container.in > "$QUADLET_DIR/cita-motor.container"
     systemctl --user daemon-reload

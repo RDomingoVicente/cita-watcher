@@ -7,8 +7,12 @@ set -eu
 cd "$(dirname "$0")"
 . ./comun.sh
 
-nombre="$(valor TS_NOMBRE)"
+nombre="$(nombre_ts)"
 [ -n "$nombre" ] || falla "falta TS_NOMBRE en .env"
+case "$nombre" in
+    *.ts.net) ;;
+    *) falla "TS_NOMBRE=$nombre: tiene que ser el nombre completo, p. ej. odoo-preprod.tail1aac93.ts.net" ;;
+esac
 mkdir -p certs
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

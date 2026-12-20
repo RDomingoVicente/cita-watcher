@@ -27,7 +27,8 @@ mkdir -p citas capturas logs certs
 chmod 0700 citas
 chmod 0755 capturas logs
 
-escribir_quadlet
+# El quadlet lleva la imagen: lo escribe ./actualizar vX.Y.Z, que fija WATCHER_TAG.
+if es_version "$(valor WATCHER_TAG)"; then escribir_quadlet; fi
 mkdir -p "$UNIDADES_DIR"
 cp cita-cert.service cita-cert.timer "$UNIDADES_DIR/"
 systemctl --user daemon-reload
