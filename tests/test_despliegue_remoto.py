@@ -79,6 +79,10 @@ def test_quadlet_todo_se_rellena() -> None:
     assert "UserNS=keep-id:uid=10001,gid=10001" in plantilla
     assert "0.0.0.0" not in plantilla.replace("nunca 0.0.0.0", "")
     assert re.search(r"^PublishPort=@TS_IP@:", plantilla, re.MULTILINE)
+    # Podman rechaza uid=/gid= en Tmpfs= («unknown mount option», 20/12/2026).
+    tmpfs = re.findall(r"^Tmpfs=.*$", plantilla, re.MULTILINE)
+    assert tmpfs and not any("uid=" in t or "gid=" in t for t in tmpfs)
+    assert "destination=/home/app" in plantilla and "chown=true" in plantilla
 
 
 def test_env_de_ejemplo_sin_comillas_ni_secretos() -> None:

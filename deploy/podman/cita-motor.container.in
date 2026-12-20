@@ -28,7 +28,9 @@ Volume=@DIR@/logs:/logs
 Volume=@DIR@/certs:/certs:ro
 # Perfil de Firefox y home en memoria (en disco, el challenge de F5 fallaba: 02/12/2026).
 Tmpfs=/tmp:rw,exec,mode=1777,size=1g
-Tmpfs=/home/app:rw,size=512m,uid=10001,gid=10001
+# Podman no admite uid=/gid= en un tmpfs (sí Docker, en el NAS): chown=true lo deja del
+# usuario del contenedor, el 10001 (verificado en odoo-preprod el 20/12/2026).
+Mount=type=tmpfs,destination=/home/app,tmpfs-size=512m,tmpfs-mode=0700,chown=true
 ShmSize=1g
 # Límites para convivir con el resto del ordenador (Odoo de preproducción).
 PodmanArgs=--memory=@MEMORIA@
