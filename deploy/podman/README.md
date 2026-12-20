@@ -56,6 +56,23 @@ tailscale ping rdv-nas    # llega al NAS
 En la consola de administración de Tailscale: **nombre fijo** para este ordenador (que no
 cambie al reinstalar) y **HTTPS activado** en el tailnet (ya lo está: lo usa el NAS).
 
+**ACL de Tailscale** (en la consola, en la misma política que limita los puertos del NAS):
+
+| Desde | Hacia | Puerto | Para qué |
+| --- | --- | --- | --- |
+| este ordenador (`tag:cita-motor`) | NAS | 5432 | la base (TLS) |
+| este ordenador (`tag:cita-motor`) | NAS | 8422 | ntfy: sus avisos |
+| el Pixel y el PC | **este ordenador** | **8423** | noVNC y `captcha.html`: el botón «Abrir» de sus avisos |
+
+El aviso de una cita que encuentra este motor llega por el ntfy del NAS, a la misma
+suscripción del móvil. Pero su botón abre el noVNC **de este ordenador** (`NOVNC_URL` del
+`.env`), no el del NAS. **Sin el permiso del 8423, el botón no abre y no se puede escribir
+el CAPTCHA.** Nadie más necesita ese puerto.
+
+Comprobación desde el móvil, en el tailnet y con el motor arrancado (paso 2.9): abrir
+`https://<TS_NOMBRE>:8423/captcha.html`. Tiene que pedir la contraseña de VNC de este
+motor (`VNC_PASSWORD`), no la del NAS.
+
 ### 2.2 Usuario propio del motor
 
 Un usuario solo para esto (no el de Odoo ni el tuyo), que siga corriendo sin sesión

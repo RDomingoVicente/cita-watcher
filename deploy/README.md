@@ -660,7 +660,9 @@ cerrados.
 **Base de datos (5432, etapa 4e):** abrirla **solo a los ordenadores de los motores
 remotos**, por ejemplo con una etiqueta `tag:cita-motor` en esos ordenadores. Los motores
 remotos necesitan además llegar al 8422 (ntfy, sus avisos). Ni el PC ni el Pixel necesitan
-el 5432. Comprobación: desde el PC, `nc -zv rdv-nas.tail1aac93.ts.net 5432` tiene que
+el 5432. Al revés, el Pixel y el PC sí tienen que llegar al **8423 de cada ordenador con
+motor remoto**: el botón «Abrir» de sus avisos va a su noVNC, no al del NAS (tabla de ACL
+en `deploy/podman/README.md`). Comprobación: desde el PC, `nc -zv rdv-nas.tail1aac93.ts.net 5432` tiene que
 fallar, y desde el ordenador del motor remoto, conectar.
 
 ## Desarrollo en local (HP, Fedora)
